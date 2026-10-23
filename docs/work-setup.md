@@ -4,18 +4,20 @@ Bring genericBuildTools' mods and plugins to the day-job machine (enterprise sea
 
 ## 1. Get the files there
 
-1. Copy the folder `C:\git\genericBuildTools` (without `.git`) to the work machine, for example `C:\tools\genericBuildTools`. Only `.claude-plugin/`, `mods/`, `plugins/` are needed.
-2. Add it as a folder marketplace, then install what you want at user scope:
+1. Copy the folder `C:\git\genericBuildTools` (without `.git`) to the work machine, for example `C:\tools\genericBuildTools`. Only `.claude-plugin/`, `mods/`, `plugins/` are needed. (The repo has a private remote, `BirchDesignLab/genericBuildTools`; cloning it at work only with a go-ahead on whether that is allowed.)
+2. Add it as a folder marketplace, then install at user scope. First wave (usage-meter and tiering-guard first, lean-gate to keep the prompt small):
 
 ```
 claude plugin marketplace add C:\tools\genericBuildTools
 claude plugin install usage-meter@generic-build-tools --scope user
-claude plugin install lean-gate@generic-build-tools --scope user
 claude plugin install tiering-guard@generic-build-tools --scope user
-claude plugin install lean-sessions@generic-build-tools --scope user
+claude plugin install lean-gate@generic-build-tools --scope user
 ```
 
+   Later, once the first wave holds: `papercut`, `radar`, `shadow-undo`, `coach`, `handoff`; `lean-sessions` and `sdd-kit` where you run managers or SDD; `inbox-batcher` only with managers. Each new mod needs `/lean on <name> all` while lean-gate is on.
+
 3. Check `claude --version` is 2.1.308 or later. Older builds do not load hooks modules (mods); skills plugins still work.
+4. Which client: mods draw in the terminal and the desktop app, not in VS Code (#99045). In VS Code they still act (guards, routing, the ledger) but show nothing.
 
 ## 2. Policy keys that can block it
 
@@ -69,7 +71,7 @@ Check the allowed model list with the admin before filling `typeModels`; a type 
 
 ## 7. Verify
 
-1. New session in a work repo: the band shows lean-gate's count, the status line shows usage-meter's figures.
+1. New session in a work repo: the band shows lean-gate's count (in the desktop, from the second prompt), the status entry shows usage-meter's figures (in the desktop, in the footer's popover).
 2. Dispatch a subagent with no model: tiering-guard assigns its type's model (or refuses, per `noModel`).
 3. `/meter` shows a ledger row for the session.
 4. Three or more concurrent lanes: use the `lean-manager` skill's rules (one lean manager on Sonnet, thresholds in the manager's own notes).
