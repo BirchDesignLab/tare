@@ -1,0 +1,271 @@
+import type { ModelUsage, On, SessionMessage } from 'claude-code'
+import { describe, expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import { dateOf, fit, freeName, newestOf, parseReply, resumePromptOf, search, spanText } from '../hooks/text'
+
+const MINUTE = 60_000
+const RECALL_TOOL = 'mcp__handoff__recall'
+const CMD = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
+const OCT_23 = Date.UTC(2026, 9, 23, 18, 0)
+const ROOT = 'C:/git/demo'
+const DIR = `${ROOT}/docs/handoffs`
+const SPANS = 'C:/Users/dev/.claude/handoff/compactions/sess-1'
+const WARM: ModelUsage = { input_tokens: 354, output_tokens: 4551, cache_read_input_tokens: 288_808, cache_creation_input_tokens: 13_261 }
+
+const REPLY = [
+  '<!-- file: 10-23-26-cache-pack -->',
+  '# Handoff 10-23-26: the cache pack',
+  '',
+  '## State',
+  '',
+  '- Nothing committed.',
+  '',
+  '## Resume prompt',
+  '',
+  '```',
+  'Continue the cache pack. Read {{HANDOFF}} first.',
+  '```',
+].join('\n')
+
+describe('reply and file names', () => {
+  test('the file line names the file; a fence and a short preamble go; the placeholder stays for the save', () => {
+    expect(parseReply(REPLY).name).toBe('10-23-26-cache-pack')
+    expect(parseReply(REPLY).body.startsWith('# Handoff 10-23-26')).toBe(true)
+    const wrapped = parseReply(`\`\`\`markdown\nHere it is:\n# Handoff\n\nbody\n\`\`\``)
+    expect(wrapped).toEqual({ body: '# Handoff\n\nbody\n' })
+  })
+
+  test('the resume prompt is the fenced block under the last Resume prompt heading', () => {
+    expect(resumePromptOf(parseReply(REPLY).body)).toBe('Continue the cache pack. Read {{HANDOFF}} first.')
+    expect(resumePromptOf('## P3-1 resume prompt\n\n```\nGo.\n```\n')).toBe('Go.')
+    expect(resumePromptOf('# Handoff\n\n## Open\n')).toBeNull()
+  })
+
+  test('a taken name gets a number; the newest handoff goes by the date in its name', () => {
+    expect(freeName('10-23-26-x', ['10-23-26-x.md', '10-23-26-x-2.md'])).toBe('10-23-26-x-3.md')
+    expect(
+      newestOf([
+        { name: '10-22-26-discovery.md', mtimeMs: 9 },
+        { name: '10-23-26-polish.md', mtimeMs: 2 },
+        { name: '10-23-26-radar.md', mtimeMs: 5 },
+        { name: 'notes.txt', mtimeMs: 99 },
+      ]),
+    ).toBe('10-23-26-radar.md')
+    expect(dateOf(Date.UTC(2026, 9, 24, 3, 0), 300)).toBe('10-23-26')
+  })
+
+  test('a long transcript keeps its opening and its latest messages', () => {
+    const entries = Array.from({ length: 100 }, (_, i) => `## user\nmessage ${i} ${'x'.repeat(80)}`)
+    const text = fit(entries, 2000)
+    expect(text.length).toBeLessThanOrEqual(2100)
+    expect(text).toContain('message 0 ')
+    expect(text).toContain('message 99 ')
+    expect(text).toMatch(/\[\.\.\. \d+ messages from the middle left out\]/)
+  })
+
+  test('recall ranks the passage holding every term and the phrase first, and returns them oldest first', () => {
+    const files = [
+      { file: 'a.md', text: '## user\nthe keeper pings\n## assistant\nthe fork refresh check passed at 65 minutes\n## user\nfork it' },
+      { file: 'b.md', text: '## assistant\nnothing here' },
+    ]
+    const found = search(files, 'fork refresh', 2)
+    expect(found.map(p => p.index)).toEqual([1, 2])
+    expect(found[0]?.text).toContain('fork refresh check')
+    expect(search(files, 'zebra', 3)).toEqual([])
+  })
+})
+
+const world = (on: On, files: Map<string, string>, toasts: string[], messages: SessionMessage[] = [], ownTools = false) => {
+  mock.store(on)
+  mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.id', () => ({ value: 'sess-1' }))
+  on('session.root', () => ({ value: 'C:\\git\\demo' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.messages', () => ({ value: messages }))
+  on('settings.read', () => ({ value: {} }))
+  // The engine hands the hooks Windows paths: the map keys them with forward slashes.
+  const key = (path: string) => path.replace(/\\/g, '/')
+  on('fs.read', (_, e) => {
+    const text = files.get(key(e.path))
+
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
+  })
+  on('fs.write', (_, e) => {
+    files.set(key(e.path), e.text)
+
+    return { value: undefined }
+  })
+  on('fs.list', (_, e) => {
+    const dir = `${key(e.path)}/`
+    const names = [...files.keys()].filter(p => p.startsWith(dir) && !p.slice(dir.length).includes('/'))
+
+    return { value: names.map(p => ({ name: p.slice(dir.length), kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })) }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  if (!ownTools) on('tool.register', (_, e) => ({ value: { tool: `mcp__handoff__${e.name}` } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  on('ui.log', () => ({ value: undefined }))
+}
+
+const PANE = {
+  plugin: 'handoff',
+  component: 'Pane',
+  requestId: 'handoff',
+  props: { title: 'Handoff', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+} as const
+
+const turn = ($: Engine, turnId: string) => $.turn.complete({ answer: 'ok', durationMs: 1000, isAborted: false, turnId, reason: 'answer' })
+
+test('a warm session hands off by fork: saved in the repo format, reviewed in the pane, Start fresh clears and fills the box', async ($, on) => {
+  const files = new Map<string, string>([[`${DIR}/10-23-26-polish.md`, '# Handoff 10-23-26: polish\n\n## State\n']])
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_23 })
+  world(on, files, toasts)
+  const forks: string[] = []
+  on('model.fork', (_, e) => {
+    forks.push(e.prompt)
+
+    return { value: { isAnswered: true, text: REPLY, usage: WARM } }
+  })
+  const ran: string[] = []
+  on('command.run', { command: 'clear' }, () => {
+    ran.push('clear')
+
+    return { text: '' }
+  })
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+
+    return { isFilled: true }
+  })
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await turn($, 't1')
+  await clock.advance(10 * MINUTE)
+  const answer = await $.command.run({ command: 'handoff', args: '', ...CMD })
+  expect(answer.text).toBe('writing the handoff from the cache (about a minute); it opens here for review.')
+  await clock.advance(1)
+
+  expect(forks).toHaveLength(1)
+  expect(forks[0]).toContain('The newest, 10-23-26-polish.md, is below as a sample')
+  expect(forks[0]).toContain('<!-- file: 10-23-26-<slug> -->')
+  const saved = files.get(`${DIR}/10-23-26-cache-pack.md`) ?? ''
+  expect(saved).toContain('Read docs/handoffs/10-23-26-cache-pack.md first.')
+  expect(saved.startsWith('# Handoff 10-23-26: the cache pack')).toBe(true)
+  expect(toasts).toContain('saved docs/handoffs/10-23-26-cache-pack.md: review it in the pane.')
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /written from the cache/ }))?.text).toBe(
+      'written from the cache (read 289k, wrote 13k) · 5k out · about $0.26 · 0 s · claude-opus-5-5',
+    )
+    expect(await ui.find({ key: 'fresh' })).toBeDefined()
+    if (surface === 'desktop') await ui.press({ key: 'fresh' })
+    await ui.unmount()
+  }
+  expect(ran).toEqual(['clear'])
+  expect(filled).toEqual(['Continue the cache pack. Read docs/handoffs/10-23-26-cache-pack.md first.'])
+})
+
+test('a cold cache hands off from the condensed transcript with one completion, never a fork', async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_23 })
+  const messages: SessionMessage[] = [
+    { role: 'user', text: 'Build the radar mod.', toolUses: [] },
+    {
+      role: 'assistant',
+      text: 'Running the tests.',
+      toolUses: [{ tool_use_id: 'tu1', tool: 'Bash', input: { command: 'claude plugin test mods/radar' }, text: '12 pass' }],
+    },
+  ]
+  world(on, files, [], messages)
+  let forks = 0
+  on('model.fork', () => {
+    forks += 1
+
+    return { value: { isAnswered: true, text: REPLY, usage: WARM } }
+  })
+  const asked: { model: string; prompt: string }[] = []
+  on('model.complete', (_, e) => {
+    asked.push({ model: e.model, prompt: e.prompt })
+
+    return { value: { isAnswered: true, text: REPLY.replace('cache-pack', 'radar'), usage: { input_tokens: 2000, output_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }
+  })
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await turn($, 't1')
+  await clock.advance(61 * MINUTE)
+  const answer = await $.command.run({ command: 'handoff', args: '', ...CMD })
+  expect(answer.text).toContain('from the transcript')
+  await clock.advance(1)
+
+  expect(forks).toBe(0)
+  expect(asked).toHaveLength(1)
+  expect(asked[0]?.model).toBe('claude-opus-5-5')
+  expect(asked[0]?.prompt).toContain('-> Bash command: claude plugin test mods/radar\n<- 12 pass')
+  expect(asked[0]?.prompt).toContain('The format (docs/handoffs/ holds no handoff yet):')
+  expect(files.has(`${DIR}/10-23-26-radar.md`)).toBe(true)
+})
+
+test('a compaction leaves the summary and its span in a file; a resumed session registers recall, which finds a passage', async ($, on) => {
+  const text = spanText({
+    at: '2026-10-23T17:00:00.000Z',
+    trigger: 'auto',
+    summary: 'Summary: radar built.',
+    messages: [
+      { role: 'user', text: 'why did lean-gate fail closed', toolUses: [] },
+      { role: 'assistant', text: 'lean-gate fails closed on MCP calls when its module does not load', toolUses: [] },
+    ],
+  })
+  expect(text.startsWith('# Compaction 2026-10-23T17:00:00.000Z (auto)\n\n## summary\nSummary: radar built.')).toBe(true)
+
+  const files = new Map<string, string>([[`${SPANS}/2026-10-23T17-00-00-000Z.md`, text]])
+  mock.clock(on, { now: OCT_23 })
+  world(on, files, [], [], true)
+  const registered: string[] = []
+  on('tool.register', (_, e) => {
+    registered.push(e.name)
+
+    return { value: { tool: `mcp__handoff__${e.name}` } }
+  })
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  expect(registered).toEqual(['recall'])
+  const results: string[] = []
+  // The mod registers the tool at run time; the declared MCP tools the type-check reads do not name it.
+  type CallInput = Parameters<typeof $.tool.call>[0]
+  for (const query of ['fails closed', 'zebra']) {
+    results.push(String((await $.tool.call({ tool: RECALL_TOOL, query, limit: 3 } as unknown as CallInput)).result))
+  }
+  expect(results[0]).toContain('lean-gate fails closed on MCP calls')
+  expect(results[1]).toBe('No passage matches "zebra" in 1 saved compaction. Try other words.')
+})
+
+test('a resume past the TTL on a big context says what the rebuild costs and offers /handoff', async ($, on) => {
+  const toasts: string[] = []
+  mock.clock(on, { now: OCT_23 })
+  world(on, new Map(), toasts)
+  on('classic.SessionStart', () => ({}))
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await $.classic.SessionStart({
+    source: 'resume',
+    prompt_cache_likely_expired: true,
+    context_tokens: 300_000,
+    estimated_cache_write_usd: 2.4,
+    model: 'claude-opus-5-5',
+  })
+  expect(toasts).toEqual([
+    'resumed cold at 300k: the first prompt writes it again, about $2.40. /handoff writes a handoff from the transcript instead, no rebuild, and starts fresh from it.',
+  ])
+})

@@ -132,8 +132,13 @@ export type Ledger = {
   keeper?: Keeper
 }
 
-/** `actions`: the cache alert's Keep warm and Let it go, in place of Hide. */
-export type Alert = { id: string; level: 'warn' | 'info'; text: string; actions?: readonly ('keep-warm' | 'let-go' | 'release')[] }
+/** `actions`: the cache alert's Keep warm and Let it go, the handover's Hand off (with Hide), in place of Hide. */
+export type Alert = {
+  id: string
+  level: 'warn' | 'info'
+  text: string
+  actions?: readonly ('keep-warm' | 'let-go' | 'release' | 'hand-off' | 'hide')[]
+}
 
 /** Another session's ledger, read from disk: not ended and written within the last 12 hours. */
 export type LiveRow = {

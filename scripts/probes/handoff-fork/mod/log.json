@@ -1,0 +1,20 @@
+{
+  "sessionId": "bd4896fb-b000-4db5-b474-2b6fd6f9a207",
+  "turn": {
+    "input_tokens": 2,
+    "output_tokens": 4,
+    "cache_read_input_tokens": 56280,
+    "cache_creation_input_tokens": 245786,
+    "model": "claude-opus-5-5"
+  },
+  "ms": 40792,
+  "fork": {
+    "isAnswered": true,
+    "usage": {
+      "input_tokens": 354,
+      "output_tokens": 4551,
+      "cache_read_input_tokens": 288808,
+      "cache_creation_input_tokens": 13261
+    }
+  }
+}

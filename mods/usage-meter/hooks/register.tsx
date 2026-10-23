@@ -60,7 +60,7 @@ import type { CacheTtl, PriceRow } from './pricing'
 import { buildReport, countPrs, parseShortstat } from './report'
 import type { RepoOutput } from './report'
 
-const VERSION = '1.2.0'
+const VERSION = '1.2.1'
 const PANE = 'usage-meter'
 const WASTE_PANE = 'usage-meter-waste'
 // The keeper's one question over the session's own transcript: four output tokens in the fork-refresh check.
@@ -200,6 +200,14 @@ const indexIn = (list: string[], value: string): number => {
 }
 
 const log = ($: Engine, text: string): void => $.ui.log(`usage-meter: ${text}`, { to: 'debug' })
+
+const ACTION_LABELS: Record<NonNullable<Alert['actions']>[number], string> = {
+  'keep-warm': 'Keep warm',
+  'let-go': 'Let it go',
+  release: 'Stop keeping',
+  'hand-off': 'Hand off',
+  hide: 'Hide',
+}
 
 const guard = ($: Engine, what: string, work: () => Promise<unknown>): void => {
   work().catch(err => log($, `${what}: ${String(err)}`))
@@ -433,6 +441,17 @@ const showStatus = async ($: Engine, now: number): Promise<void> => {
   )
 }
 
+// The handoff mod registers /handoff: the handover alert and the cold-send guard offer it while it is listed.
+let handoffSeen: { at: number; isListed: boolean } | undefined
+const hasHandoff = async ($: Engine, now: number): Promise<boolean> => {
+  if (handoffSeen === undefined || now - handoffSeen.at > MINUTE) {
+    const listed = await $.command.list().catch(() => [])
+    handoffSeen = { at: now, isListed: listed.some(command => command.name === 'handoff') }
+  }
+
+  return handoffSeen.isListed
+}
+
 const alertsFor = async ($: Engine, l: Ledger, now: number): Promise<Alert[]> => {
   const alerts: Alert[] = []
   const ctx = mainContext(l) ?? 0
@@ -441,6 +460,7 @@ const alertsFor = async ($: Engine, l: Ledger, now: number): Promise<Alert[]> =>
       id: 'handover',
       level: 'warn',
       text: `Context ${tok(ctx)} is past the ${tok(cfg.handoverTokens)} handover line: hand off or /compact before it grows.`,
+      ...((await hasHandoff($, now)) ? { actions: ['hand-off', 'hide'] as const } : {}),
     })
   }
   const t = ttl()
@@ -980,7 +1000,7 @@ const priceTag = async ($: Engine, command: string): Promise<'run' | 'later' | '
 }
 
 /** The cold-send guard: a prompt about to rewrite a big cold cache asks first. */
-const coldSend = async ($: Engine): Promise<'send' | 'compact' | 'cancel'> => {
+const coldSend = async ($: Engine): Promise<'send' | 'compact' | 'cancel' | 'handoff'> => {
   const l = await read($, ledgerAtom)
   const t = ttl()
   const cacheAt = l === null ? undefined : cacheAtOf(l)
@@ -989,14 +1009,15 @@ const coldSend = async ($: Engine): Promise<'send' | 'compact' | 'cancel'> => {
   if (cfg.coldSendTokens <= 0 || l === null || t === undefined || cacheAt === undefined) return 'send'
   if (now < cacheAt + ttlMs(t) || ctx < cfg.coldSendTokens) return 'send'
   const price = nextCallCost(prices, l.last.mainModel ?? '', ctx, t)
+  const canHandOff = await hasHandoff($, now)
   const answer = await $.ui
     .ask(
       `The cache is cold on ${tok(ctx)}: this prompt writes it again, about ${usd(price.cold)} (a warm call reads it for ${usd(price.warm)}). Send it?`,
-      ['Send', 'Compact first', 'Cancel'],
+      ['Send', 'Compact first', ...(canHandOff ? ['Hand off instead'] : []), 'Cancel'],
     )
     .catch(() => 'Send')
 
-  return answer === 'Compact first' ? 'compact' : answer === 'Cancel' ? 'cancel' : 'send'
+  return answer === 'Compact first' ? 'compact' : answer === 'Hand off instead' ? 'handoff' : answer === 'Cancel' ? 'cancel' : 'send'
 }
 
 const countPrompt = async ($: Engine, now: number): Promise<void> => {
@@ -1175,6 +1196,12 @@ export const register: Register = (on, options) => {
 
       return { drop: 'held back: the cache is cold. The prompt is back in the box.' }
     }
+    if (choice === 'handoff') {
+      await $.prompt.fill({ text: e.text }).catch(() => undefined)
+      $.clock.after(0, () => guard($, 'hand off', () => $.command.run({ command: 'handoff', args: 'transcript' })))
+
+      return { drop: 'held back: the cache is cold. /handoff writes the handoff from the transcript; the prompt is back in the box.' }
+    }
     if (choice === 'compact') {
       const compacted = await $.session.compact().catch(err => ({ skip: String(err) }))
       if ('skip' in compacted && compacted.skip !== undefined) log($, `compact first: ${compacted.skip}`)
@@ -1315,10 +1342,16 @@ export const register: Register = (on, options) => {
               alert.actions.map(action => (
                 <Button
                   key={`${action}-${alert.id}`}
-                  label={action === 'keep-warm' ? 'Keep warm' : action === 'let-go' ? 'Let it go' : 'Stop keeping'}
+                  label={ACTION_LABELS[action]}
                   plain
                   dimColor
-                  onPress={() => holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)}
+                  onPress={() =>
+                    action === 'hide'
+                      ? update($, dismissedAtom, ids => [...ids, alert.id])
+                      : action === 'hand-off'
+                        ? $.command.run({ command: 'handoff', args: '' }).catch(err => log($, `hand off: ${String(err)}`))
+                        : holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)
+                  }
                 />
               ))
             )}

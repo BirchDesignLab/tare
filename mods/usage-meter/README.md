@@ -11,11 +11,11 @@
 | Where | What |
 |---|---|
 | **Status entry** | `44k ctx · $0.02/call · session $0.05 · Oct $2,815 · 5h 22% · 7d 13% · cache 1h`: context, cost per call, the session, the month (of your budget, if set), rate limits, time left on the prompt cache (`kept` when the keeper will ping). A field shows only when known. |
-| **Band above the prompt** | Only when something needs action: context past the handover line, the cache about to expire on a big context (with the rebuild cost, or when the keeper pings; **Keep warm** and **Let it go**), a rate limit at 80% or more, the month on pace over budget, Fable or effort xhigh/max on the main thread. One toast per crossing; Hide dismisses it until it crosses again. |
+| **Band above the prompt** | Only when something needs action: context past the handover line (with **Hand off** when the handoff mod is loaded), the cache about to expire on a big context (with the rebuild cost, or when the keeper pings; **Keep warm** and **Let it go**), a rate limit at 80% or more, the month on pace over budget, Fable or effort xhigh/max on the main thread. One toast per crossing; Hide dismisses it until it crosses again. |
 | **`/meter` pane** | This session (calls by kind, the engine's cost beside the list-price estimate, cost per call by context size, cache hit, cache TTLs, the keeper's pings and the rebuilds they avoided, rebuilds by cause, rate limits), the **switchboard**: every live session on this machine with its context, warm minutes left or cold, the next call's price now and cold, idle time, the keeper's plan and what it waits on, with **Keep warm** and **Let go** per session; and the month by model, repo and day. Refresh, Write report, Close. |
 | **`/meter waste` pane** | The census live, for this session and the month: idle rebuilds, in-TTL rebuilds by cause, the keeper's pings against the rebuilds they avoided, polls, tool errors, carry by tool, priced. |
 | **Toasts** | A rebuild inside the TTL that cost $0.50 or more: its likely cause and price. |
-| **Asks** | Before `/model`, `/fast`, `/effort` (not on a 5.5 model), `/mcp` or `/reload-plugins` on a warm cache over the alert floor: run it now, after the next `/clear`, or not now. Before a prompt into a cold cache over 200k: send, compact first, or cancel (the prompt goes back in the box). |
+| **Asks** | Before `/model`, `/fast`, `/effort` (not on a 5.5 model), `/mcp` or `/reload-plugins` on a warm cache over the alert floor: run it now, after the next `/clear`, or not now. Before a prompt into a cold cache over 200k: send, compact first, hand off instead (with the handoff mod: `/handoff transcript`), or cancel (the prompt goes back in the box). |
 
 The first session after install says once, in a toast, where to look.
 

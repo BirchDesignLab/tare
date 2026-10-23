@@ -315,3 +315,51 @@ test('a prompt into a big cold cache asks first; Cancel holds it back and puts i
   expect(sent.drop).toBe('held back: the cache is cold. The prompt is back in the box.')
   expect(filled).toEqual(['carry on'])
 })
+
+const BAND = {
+  plugin: 'usage-meter',
+  component: 'AbovePrompt',
+  requestId: 'above-prompt',
+  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 9 }, view: {} },
+} as const
+
+test('with the handoff mod loaded, the handover row offers Hand off and the cold-send guard offers it too', async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD])
+  on('command.list', () => ({ value: [{ name: 'handoff', description: 'Hand off', source: 'plugin' }] }))
+  const ran: string[] = []
+  on('command.run', { command: 'handoff' }, (_, e) => {
+    ran.push(`handoff ${e.args}`.trim())
+
+    return { text: '' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('prompt.fill', () => ({ isFilled: true }))
+  const options: string[][] = []
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const question = e.questions[0]
+    options.push((question?.options ?? []).map(o => o.label))
+
+    return { result: { questions: e.questions, answers: { [question?.question ?? '']: 'Hand off instead' } } }
+  })
+
+  await $.session.start({ cwd: 'C:\git\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ key: 'hide-handover' })).toBeDefined()
+    if (surface === 'desktop') await ui.press({ key: 'hand-off-handover' })
+    await ui.unmount()
+  }
+  expect(ran).toEqual(['handoff'])
+
+  await clock.advance(61 * MINUTE)
+  const sent = await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' }, wait: false })
+  expect(options[0]).toEqual(['Send', 'Compact first', 'Hand off instead', 'Cancel'])
+  expect(sent.drop).toBe('held back: the cache is cold. /handoff writes the handoff from the transcript; the prompt is back in the box.')
+  await clock.advance(1)
+  expect(ran).toEqual(['handoff', 'handoff transcript'])
+})

@@ -1,0 +1,41 @@
+{
+  "name": "handoff",
+  "version": "0.1.0",
+  "description": "Hand off at the line: a fork writes the session's handoff from the prompt cache in the repo's own format, a pane to review it, then a fresh start with its resume prompt in the box. Compactions keep the span they drop, searchable with a recall tool.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "handoffDir": {
+      "type": "string",
+      "title": "Handoff folder",
+      "description": "Relative to the session's project root, or absolute. The newest handoff there is the sample of the format.",
+      "default": "docs/handoffs"
+    },
+    "transcriptModel": {
+      "type": "string",
+      "title": "Model for a cold handoff",
+      "description": "A cold cache (or a resumed session before its first turn) is handed off from the condensed transcript with one completion. Empty: the session's model.",
+      "default": ""
+    },
+    "recall": {
+      "type": "boolean",
+      "title": "File-backed compaction",
+      "description": "A compaction's summary takes the handoff's sections, the span it replaces is saved under <Claude config dir>/handoff/compactions/, and the recall tool searches it.",
+      "default": true
+    },
+    "coldOfferTokens": {
+      "type": "number",
+      "title": "Cold-resume offer (tokens)",
+      "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
+      "default": 150000
+    },
+    "cacheTtl": {
+      "type": "string",
+      "title": "Main-thread cache TTL",
+      "description": "auto reads CLAUDE_CODE_PROMPT_CACHE_TTL and the promptCacheTtl setting, else 1h. A fork runs only while the cache is warm.",
+      "default": "auto",
+      "options": ["auto", "5m", "1h"]
+    }
+  }
+}

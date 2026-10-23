@@ -1,0 +1,366 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, ModelUsage, Register } from 'claude-code'
+
+import type { Draft } from '../types'
+import { costOf, rebuildOf, tok, usd } from './price'
+import {
+  COMPACT_GUIDE,
+  TRANSCRIPT_SYSTEM,
+  dateOf,
+  entriesOf,
+  fillPath,
+  fit,
+  forkPrompt,
+  freeName,
+  newestOf,
+  parseReply,
+  resumePromptOf,
+  search,
+  spanText,
+  transcriptPrompt,
+} from './text'
+import type { Sample } from './text'
+
+type Engine = EngineInterface
+
+const PANE = 'handoff'
+const RECALL = 'mcp__handoff__recall'
+const MINUTE = 60_000
+const draftAtom = atom({ plugin: 'handoff', key: 'draft' } as const, null)
+const busyAtom = atom({ plugin: 'handoff', key: 'busy' } as const, null)
+
+type Ttl = '5m' | '1h'
+type Config = { dir: string; transcriptModel: string; recall: boolean; coldOfferTokens: number; cacheTtl: string }
+
+const str = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
+const num = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
+const asTtl = (value: unknown): Ttl | undefined => (value === '5m' || value === '1h' ? value : undefined)
+const slash = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
+
+let cfg: Config = { dir: 'docs/handoffs', transcriptModel: '', recall: true, coldOfferTokens: 150_000, cacheTtl: 'auto' }
+let ttl: Ttl = '1h'
+// The last main-thread turn this process completed: a fork needs one (a snapshot to share), and a warm cache.
+let lastMainAt: number | undefined
+let isRecallOn = false
+
+const log = ($: Engine, text: string): void => $.ui.log(text)
+
+const configDir = async ($: Engine): Promise<string> => {
+  const own = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (own !== undefined && own !== '') return slash(own)
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
+
+  return `${slash(home)}/.claude`
+}
+
+const spanDir = async ($: Engine): Promise<string> => `${await configDir($)}/handoff/compactions/${await $.session.id()}`
+
+const readTtl = async ($: Engine): Promise<Ttl> =>
+  asTtl(cfg.cacheTtl) ??
+  asTtl(await $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL')) ??
+  asTtl(await $.settings.read({ key: 'promptCacheTtl' }).catch(() => undefined)) ??
+  '1h'
+
+const listed = async ($: Engine, dir: string) => $.fs.list(dir).catch(() => [])
+
+const sampleIn = async ($: Engine, dir: string): Promise<Sample | undefined> => {
+  const name = newestOf((await listed($, dir)).filter(e => e.kind === 'file'))
+  if (name === undefined) return undefined
+  const text = await $.fs.read(`${dir}/${name}`).catch(() => undefined)
+
+  return typeof text === 'string' ? { name, text } : undefined
+}
+
+const registerRecall = async ($: Engine): Promise<void> => {
+  if (isRecallOn || !cfg.recall) return
+  await $.tool.register({
+    name: 'recall',
+    description:
+      "Search what this session's compactions summarized away: the transcript before each compaction is saved whole. Give words or a phrase you remember (a file name, an error, a decision, a number); returns the best matching passages, oldest first.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words or a phrase to find' },
+        limit: { type: 'number', description: 'Passages to return, 5 when left out (at most 12)' },
+      },
+      required: ['query'],
+    },
+    isDeferred: false,
+  })
+  isRecallOn = true
+}
+
+const start = async ($: Engine): Promise<void> => {
+  ttl = await readTtl($)
+  await $.command.register({
+    name: 'handoff',
+    description: "Write this session's handoff (from the cache), review it, start fresh with its resume prompt",
+    argumentHint: '[transcript | open]',
+  })
+  // A resumed session that compacted before: its saved spans are searchable again.
+  if (cfg.recall && (await listed($, await spanDir($))).length > 0) await registerRecall($)
+}
+
+// Opened under the person's command or press it is placed at any width; from a timer only on a wide terminal.
+const openPane = async ($: Engine, rows: number): Promise<boolean> =>
+  (await $.ui.open({ id: PANE, title: 'Handoff', rows: Math.min(Math.max(rows, 6), 40) }).catch(() => ({ isPlaced: false }))).isPlaced
+
+const isWarm = (now: number): boolean => lastMainAt !== undefined && now - lastMainAt < (ttl === '1h' ? 60 : 5) * MINUTE - MINUTE
+
+type Written = { reply: string; usage: ModelUsage; via: Draft['via']; model: string }
+
+const viaFork = async ($: Engine, prompt: string): Promise<Written | 'no-snapshot' | string> => {
+  const r = await $.model.fork({ prompt })
+  if (r.isAnswered) return { reply: r.text, usage: r.usage, via: 'fork', model: await $.session.model() }
+  if (r.reason === 'nothing-to-fork') return 'no-snapshot'
+
+  return r.reason === 'api-error' ? `the fork failed (${r.error}${r.status === null ? '' : ` ${r.status}`})` : `the fork came back with no text (${r.reason})`
+}
+
+const viaTranscript = async ($: Engine, o: { dir: string; today: string; sample?: Sample }): Promise<Written | string> => {
+  const messages = await $.session.messages()
+  if (messages.length === 0) return 'nothing to hand off yet'
+  const model = cfg.transcriptModel !== '' ? cfg.transcriptModel : await $.session.model()
+  const transcript = fit(entriesOf(messages, 600), 360_000)
+  const r = await $.model.complete({ model, system: TRANSCRIPT_SYSTEM, prompt: transcriptPrompt({ ...o, transcript }), maxTokens: 12_000 })
+  if (r.isAnswered) return { reply: r.text, usage: r.usage, via: 'transcript', model }
+
+  return r.reason === 'api-error' ? `the completion failed (${r.error}${r.status === null ? '' : ` ${r.status}`})` : `the completion came back with no text (${r.reason})`
+}
+
+/** Writes the handoff, saves it under the handoff folder, and opens it for review. */
+const writeHandoff = async ($: Engine, mode: 'auto' | 'transcript', over?: string): Promise<void> => {
+  if ((await read($, busyAtom)) !== null) return
+  const t0 = await $.clock.now()
+  const root = slash(await $.session.root())
+  const dirRel = slash(cfg.dir)
+  const dir = /^([a-zA-Z]:)?\//.test(dirRel) ? dirRel : `${root}/${dirRel}`
+  const useFork = mode === 'auto' && isWarm(t0)
+  await update($, busyAtom, () => (useFork ? 'Writing the handoff from the cache...' : 'Writing the handoff from the transcript...'))
+  await openPane($, 6)
+  try {
+    const sample = await sampleIn($, dir)
+    const today = dateOf(t0, new Date().getTimezoneOffset())
+    const o = { dir: dirRel, today, ...(sample === undefined ? {} : { sample }) }
+    let written: Written | 'no-snapshot' | string = useFork ? await viaFork($, forkPrompt(o)) : 'no-snapshot'
+    if (written === 'no-snapshot') {
+      await update($, busyAtom, () => 'Writing the handoff from the transcript...')
+      written = await viaTranscript($, o)
+    }
+    if (typeof written === 'string') {
+      $.ui.toast(`no handoff: ${written}.`, { timeoutMs: 8000 })
+      await $.ui.close({ id: PANE }).catch(() => undefined)
+
+      return
+    }
+    const { name = `${today}-session`, body } = parseReply(written.reply)
+    // Write again keeps the file it replaces; a new handoff takes a free name.
+    const path = over ?? `${dir}/${freeName(name, (await listed($, dir)).map(e => e.name))}`
+    const rel = path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path
+    const text = fillPath(body, rel)
+    await $.fs.write(path, text)
+    const now = await $.clock.now()
+    const u = written.usage
+    const draft: Draft = {
+      path,
+      rel,
+      text,
+      resume: resumePromptOf(text),
+      via: written.via,
+      model: written.model,
+      input: u.input_tokens,
+      read: u.cache_read_input_tokens,
+      written: u.cache_creation_input_tokens,
+      output: u.output_tokens,
+      cost: costOf(written.model, u, ttl),
+      ms: now - t0,
+      at: now,
+    }
+    await update($, draftAtom, () => draft)
+    const isShown = await openPane($, text.split('\n').length + 5)
+    $.ui.toast(`saved ${rel}: ${isShown ? 'review it in the pane' : '/handoff open reviews it'}.`, { timeoutMs: 8000 })
+  } finally {
+    await update($, busyAtom, () => null)
+  }
+}
+
+/** /clear, then the resume prompt in the box: the person reads it and presses Enter. */
+const startFresh = async ($: Engine): Promise<void> => {
+  const d = await read($, draftAtom)
+  if (d?.resume == null) return
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+  await $.command.run({ command: 'clear', args: '' })
+  const filled = await $.prompt.fill({ text: d.resume }).catch(() => ({ isFilled: false }))
+  if (!filled.isFilled) $.ui.toast(`cleared; the resume prompt is in ${d.rel} under "Resume prompt".`, { timeoutMs: 10_000 })
+}
+
+const viaLine = (d: Draft): string =>
+  [
+    d.via === 'fork' ? `written from the cache (read ${tok(d.read)}, wrote ${tok(d.written)})` : `written from the transcript (${tok(d.input + d.read + d.written)} in)`,
+    `${tok(d.output)} out`,
+    `about ${usd(d.cost)}`,
+    `${Math.round(d.ms / 1000)} s`,
+    d.model,
+  ].join(' · ')
+
+export const register: Register = (on, options) => {
+  cfg = {
+    dir: str(options.handoffDir, 'docs/handoffs').trim() || 'docs/handoffs',
+    transcriptModel: str(options.transcriptModel, '').trim(),
+    recall: options.recall !== false,
+    coldOfferTokens: num(options.coldOfferTokens, 150_000),
+    cacheTtl: str(options.cacheTtl, 'auto'),
+  }
+
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    try {
+      await start($)
+    } catch (err) {
+      log($, `handoff start: ${String(err)}`)
+    }
+
+    return started
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    if (e.agentId === undefined) lastMainAt = await $.clock.now()
+
+    return done
+  }).catch(($, e, next) => next(e))
+
+  // After a /clear there is nothing to fork until the next turn ends.
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear') lastMainAt = undefined
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A resume past the cache's TTL: the first prompt writes the whole context again. Say what a handoff costs instead.
+  on('classic.SessionStart', async ($, e, next) => {
+    const answered = await next(e)
+    const tokens = e.context_tokens ?? 0
+    if (e.source === 'resume' && e.prompt_cache_likely_expired === true && cfg.coldOfferTokens > 0 && tokens >= cfg.coldOfferTokens) {
+      const rebuild = e.estimated_cache_write_usd ?? rebuildOf(e.model ?? '', tokens, ttl)
+      $.ui.toast(
+        `resumed cold at ${tok(tokens)}: the first prompt writes it again, about ${usd(rebuild)}. /handoff writes a handoff from the transcript instead, no rebuild, and starts fresh from it.`,
+        { timeoutMs: 15_000 },
+      )
+    }
+
+    return answered
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: 'handoff' }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    if (arg === 'open') {
+      const d = await read($, draftAtom)
+      if (d === null) return { text: 'no handoff yet in this session: /handoff writes one.' }
+      await openPane($, d.text.split('\n').length + 5)
+
+      return { text: `${d.rel} opened.` }
+    }
+    if ((await read($, busyAtom)) !== null) return { text: 'a handoff is being written already.' }
+    const mode = arg === 'transcript' ? 'transcript' : 'auto'
+    const now = await $.clock.now()
+    // Opened here, under the person's command, so a narrow terminal places it too; the write fills it.
+    await openPane($, 6)
+    $.clock.after(0, () => {
+      void writeHandoff($, mode).catch(err => {
+        log($, `handoff write: ${String(err)}`)
+        $.ui.toast(`no handoff: ${String(err)}`, { timeoutMs: 8000 })
+      })
+    })
+
+    return {
+      text:
+        mode === 'auto' && isWarm(now)
+          ? 'writing the handoff from the cache (about a minute); it opens here for review.'
+          : 'writing the handoff from the transcript (the cache is cold or this process has no turn to fork); it opens here for review.',
+    }
+  })
+
+  // File-backed compaction: the summarizer writes a handoff-shaped summary, and the span it replaces is saved whole.
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId !== undefined || !cfg.recall || !Array.isArray(e.messages)) return next(e)
+    const compacted = await next({ ...e, instructions: [e.instructions, COMPACT_GUIDE].filter(Boolean).join('\n\n') })
+    if (e.trigger === 'precompute' || compacted.skip !== undefined) return compacted
+    try {
+      const dir = await spanDir($)
+      const now = await $.clock.now()
+      const stamp = new Date(now).toISOString().replace(/[:.]/g, '-')
+      await $.fs.write(
+        `${dir}/${stamp}.md`,
+        spanText({ at: new Date(now).toISOString(), trigger: e.trigger, summary: compacted.messages[0]?.text ?? '', messages: e.messages }),
+      )
+      await registerRecall($)
+    } catch (err) {
+      log($, `handoff compaction save: ${String(err)}`)
+    }
+
+    return compacted
+  }).catch(($, e, next) => next(e))
+
+  // By name, not a matcher: the tool is registered at run time, so the declared MCP tools do not type it.
+  on('tool.call', async ($, e, next) => {
+    if (String(e.tool) !== RECALL) return next(e)
+    const input = e as unknown as { query?: unknown; limit?: unknown }
+    const query = typeof input.query === 'string' ? input.query : ''
+    const limit = Math.min(Math.max(Math.round(num(input.limit, 5)), 1), 12)
+    const dir = await spanDir($)
+    const names = (await listed($, dir)).filter(f => f.name.endsWith('.md')).map(f => f.name).sort()
+    const files = (
+      await Promise.all(names.map(async file => ({ file, text: await $.fs.read(`${dir}/${file}`).catch(() => '') })))
+    ).map(f => ({ file: f.file, text: typeof f.text === 'string' ? f.text : '' }))
+    if (files.length === 0) return { result: 'Nothing saved yet: this session has not compacted.' }
+    const found = search(files, query, limit)
+    if (found.length === 0) return { result: `No passage matches "${query}" in ${files.length} saved compaction${files.length === 1 ? '' : 's'}. Try other words.` }
+
+    return {
+      result: found
+        .map(p => `[${p.file.replace(/\.md$/, '')} · entry ${p.index}]\n${p.text}`)
+        .join('\n\n---\n\n'),
+    }
+  }).catch(($, e, next) =>
+    next.called || String(e.tool) !== RECALL ? next(e) : { result: 'recall failed: the saved compactions could not be read.' },
+  )
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Markdown, Text } = $.ui.resolve(e)
+    const busy = await read($, busyAtom)
+    const d = await read($, draftAtom)
+    if (busy !== null) return <Text dimColor>{busy}</Text>
+    if (d === null) return <Text dimColor>No handoff yet in this session: /handoff writes one.</Text>
+
+    return (
+      <Box flexDirection="column">
+        <Text bold>{d.rel}</Text>
+        <Text dimColor wrap="wrap">
+          {viaLine(d)}
+        </Text>
+        <Box flexDirection="row" gap={1}>
+          {d.resume !== null && (
+            <Button key="fresh" label="Start fresh" variant="primary" onPress={() => void startFresh($)} />
+          )}
+          <Button
+            key="again"
+            label="Write again"
+            onPress={() => {
+              void writeHandoff($, 'auto', d.path).catch(err => log($, `handoff write: ${String(err)}`))
+            }}
+          />
+          <Button key="close" label="Close" role="dismiss" onPress={() => void $.ui.close({ id: PANE })} />
+        </Box>
+        {d.resume === null ? (
+          <Text color="warning">No resume prompt found (a fenced block under "Resume prompt"): Start fresh needs one.</Text>
+        ) : (
+          <Text dimColor wrap="wrap">
+            Start fresh runs /clear (this transcript stays on disk: /resume brings it back) and puts the resume prompt in the box.
+          </Text>
+        )}
+        <Markdown text={d.text} />
+      </Box>
+    )
+  })
+}

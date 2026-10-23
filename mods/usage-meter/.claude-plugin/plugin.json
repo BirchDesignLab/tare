@@ -1,6 +1,6 @@
 {
   "name": "usage-meter",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Local ledger of every model call, a status entry, an alerts band and a /meter pane; a cache keeper, price tags before cache breakers, a switchboard of live sessions and /meter waste. Nothing leaves the machine.",
   "author": { "name": "THobbs23" },
   "license": "MIT",
