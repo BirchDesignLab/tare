@@ -1,0 +1,36 @@
+{
+  "name": "tiering-guard",
+  "version": "1.0.0",
+  "description": "Subagent model and effort guard: a dispatch with no model gets its type's default (or is refused), Fable can be blocked, xhigh and max ask first, and tiered agent types ship with it.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "noModel": {
+      "type": "string",
+      "title": "Dispatch with no model",
+      "description": "default: give it its type's model from the table; refuse: refuse it; allow: let the engine decide (often the main model).",
+      "default": "default",
+      "options": ["default", "refuse", "allow"]
+    },
+    "typeModels": {
+      "type": "string",
+      "title": "Default model per agent type (JSON)",
+      "description": "Agent type to haiku, sonnet, opus, a full id, or keep (its definition decides). * is every other type. Empty: the built-in table.",
+      "default": ""
+    },
+    "blockFable": {
+      "type": "boolean",
+      "title": "Refuse Fable for subagents",
+      "description": "On at work, where Fable is not allowed.",
+      "default": false
+    },
+    "highEffort": {
+      "type": "string",
+      "title": "Effort xhigh or max",
+      "description": "ask: ask first; allow: let it run; refuse: refuse it.",
+      "default": "ask",
+      "options": ["ask", "allow", "refuse"]
+    }
+  }
+}

@@ -1,0 +1,136 @@
+// Pure rules: which model a subagent dispatch gets, what is refused, and the status text.
+import type { Mix } from '../types'
+
+export type NoModel = 'default' | 'refuse' | 'allow'
+export type HighEffort = 'ask' | 'allow' | 'refuse'
+export type Config = { noModel: NoModel; table: Record<string, string>; blockFable: boolean; highEffort: HighEffort }
+
+/** Built-in types run on the main model unless given one; `*` is every type the table does not name. */
+export const DEFAULT_TABLE: Record<string, string> = {
+  Explore: 'haiku',
+  'claude-code-guide': 'haiku',
+  'statusline-setup': 'haiku',
+  Plan: 'sonnet',
+  'general-purpose': 'sonnet',
+  '*': 'sonnet',
+}
+
+/** This plugin's own tiered types set their model in their definition. */
+export const OWN_PREFIX = 'tiering-guard:'
+export const KEEP = 'keep'
+
+export const EMPTY_MIX: Mix = { models: {}, defaulted: 0, refused: 0 }
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** The user's table merged over the built-in one; a bad JSON value keeps the built-in table and says why. */
+export const parseTable = (json: string): { table: Record<string, string>; error?: string } => {
+  if (json.trim() === '') return { table: DEFAULT_TABLE }
+  try {
+    const parsed: unknown = JSON.parse(json)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
+    const own: Record<string, string> = {}
+    for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string' && v !== '') own[k] = v
+    return { table: { ...DEFAULT_TABLE, ...own } }
+  } catch (err) {
+    return { table: DEFAULT_TABLE, error: `typeModels is not a JSON object of strings (${(err as Error).message}); using the built-in table` }
+  }
+}
+
+export const configOf = (options: Record<string, unknown>): { cfg: Config; error?: string } => {
+  const noModel = str(options.noModel)
+  const highEffort = str(options.highEffort)
+  const { table, error } = parseTable(str(options.typeModels))
+  return {
+    cfg: {
+      noModel: noModel === 'refuse' || noModel === 'allow' ? noModel : 'default',
+      table,
+      blockFable: options.blockFable === true,
+      highEffort: highEffort === 'allow' || highEffort === 'refuse' ? highEffort : 'ask',
+    },
+    ...(error === undefined ? {} : { error }),
+  }
+}
+
+export const isFable = (model: string | undefined): boolean => model !== undefined && /fable/i.test(model)
+
+/** haiku, sonnet, opus or fable for a known family, else the model as given. */
+export const family = (model: string): string => /(haiku|sonnet|opus|fable)/i.exec(model)?.[1]?.toLowerCase() ?? model
+
+export type SpawnFacts = {
+  subagentType: string
+  model?: string
+  parentModel: string
+  fork: boolean
+  isResume: boolean
+}
+
+export type Decision = { kind: 'pass' } | { kind: 'default'; model: string } | { kind: 'deny'; reason: string }
+
+const FABLE = 'Fable is blocked for subagents here (blockFable)'
+const HOW = 'Pass model (haiku, sonnet or opus) or use a tiering-guard:<tier> agent type.'
+
+export const decideSpawn = (cfg: Config, f: SpawnFacts): Decision => {
+  // A resumed agent keeps the model it ran on; a fork always inherits.
+  if (f.isResume) return { kind: 'pass' }
+  if (f.fork)
+    return cfg.blockFable && isFable(f.parentModel) ? { kind: 'deny', reason: `${FABLE}: a fork inherits ${f.parentModel}.` } : { kind: 'pass' }
+  if (f.model !== undefined && f.model !== 'inherit')
+    return cfg.blockFable && isFable(f.model) ? { kind: 'deny', reason: `${FABLE}. ${HOW}` } : { kind: 'pass' }
+  if (f.model === 'inherit')
+    return cfg.blockFable && isFable(f.parentModel)
+      ? { kind: 'deny', reason: `${FABLE}: inherit is ${f.parentModel}. ${HOW}` }
+      : { kind: 'pass' }
+
+  // No model given.
+  if (f.subagentType.startsWith(OWN_PREFIX)) return { kind: 'pass' }
+  const entry = cfg.table[f.subagentType] ?? cfg.table['*']
+  if (entry === KEEP) return { kind: 'pass' }
+  if (cfg.noModel === 'refuse') return { kind: 'deny', reason: `no model given for ${f.subagentType}. ${HOW}` }
+  if (cfg.noModel === 'allow' || entry === undefined)
+    return cfg.blockFable && isFable(f.parentModel)
+      ? { kind: 'deny', reason: `${FABLE}: with no model, ${f.subagentType} would run on ${f.parentModel}. ${HOW}` }
+      : { kind: 'pass' }
+  if (cfg.blockFable && isFable(entry))
+    return { kind: 'deny', reason: `${FABLE}: typeModels gives ${f.subagentType} ${entry}. ${HOW}` }
+  return { kind: 'default', model: entry }
+}
+
+const HIGH = /-(xhigh|max)$/
+
+/** The level when an Agent call asks for xhigh or max, by its effort or by a tiered type's name. */
+export const highEffortOf = (input: { effort?: string; subagent_type?: string }): string | null => {
+  if (input.effort === 'xhigh' || input.effort === 'max') return input.effort
+  return HIGH.exec(input.subagent_type ?? '')?.[1] ?? null
+}
+
+/** The same call at effort high: a tiered type of ours swapped for its -high twin, else the effort set to high. */
+export const lowered = <T extends { effort?: string; subagent_type?: string }>(input: T): T => {
+  const type = input.subagent_type ?? ''
+  if (type.startsWith(OWN_PREFIX) && HIGH.test(type)) return { ...input, subagent_type: type.replace(HIGH, '-high'), effort: undefined }
+  return { ...input, effort: 'high' }
+}
+
+export const counted = (mix: Mix, model: string, wasDefaulted: boolean): Mix => {
+  const key = family(model)
+  return {
+    ...mix,
+    models: { ...mix.models, [key]: (mix.models[key] ?? 0) + 1 },
+    defaulted: mix.defaulted + (wasDefaulted ? 1 : 0),
+  }
+}
+
+export const refusedOne = (mix: Mix): Mix => ({ ...mix, refused: mix.refused + 1 })
+
+const ORDER = ['haiku', 'sonnet', 'opus', 'fable']
+const rank = (m: string): number => (ORDER.indexOf(m) + 1 || 99)
+
+/** `agents haiku 3 · sonnet 1 · 1 defaulted · 1 refused`; undefined before the session's first dispatch. */
+export const statusText = (mix: Mix): string | undefined => {
+  const models = Object.entries(mix.models).sort(([a], [b]) => rank(a) - rank(b))
+  if (models.length === 0 && mix.refused === 0) return undefined
+  const parts = models.map(([m, n]) => `${m} ${n}`)
+  if (mix.defaulted > 0) parts.push(`${mix.defaulted} defaulted`)
+  if (mix.refused > 0) parts.push(`${mix.refused} refused`)
+  return `agents ${parts.join(' · ')}`
+}
