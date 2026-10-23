@@ -22,6 +22,23 @@ export const DEFAULT_ON: OnList = {
   off: { global: [], repos: {} },
 }
 
+/**
+ * The keys each defaults version turned on, for stores made before it: v1 stores (no `defaults` key) held only
+ * usage-meter. Kept in the store as `defaults`, so a key the person turns off later is not turned on again.
+ */
+export const ADDED_DEFAULTS: Record<number, readonly string[]> = { 2: ['mod:tiering-guard', 'plugin:tiering-guard'] }
+export const DEFAULTS_VERSION = 2
+
+/** The on-list with the defaults added since `from` turned on everywhere, except a key the person turned off somewhere. */
+export const migrateDefaults = (on: OnList, from: number): OnList => {
+  const offSomewhere = new Set([...on.off.global, ...Object.values(on.off.repos).flat()])
+  const added = Object.entries(ADDED_DEFAULTS)
+    .filter(([version]) => Number(version) > from)
+    .flatMap(([, keys]) => keys.filter(key => !on.global.includes(key) && !offSomewhere.has(key)))
+
+  return added.length === 0 ? on : { ...on, global: [...on.global, ...new Set(added)] }
+}
+
 /** Built-in tools whose description is at least this long are offered for deferral (Artifact's is 21.6k). */
 export const HEAVY_TOOL_CHARS = 5000
 

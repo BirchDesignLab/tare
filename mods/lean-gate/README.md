@@ -25,7 +25,7 @@ Turning something on mid-session keeps the prompt cache: the model is told besid
 
 **A reload changes no prompt**: `/reload-plugins` makes the engine ask again for what the conversation holds. lean-gate keeps every answer it gave in the session's state (`$.state`: the answers by what was asked, the held texts, the changes not yet told), and answers each ask as it did before, even after you turned something on or off; only what comes after follows the list as it stands. A `/clear` starts afresh.
 
-The on-list lives in the mod's store (`on`: everywhere and per repo root, and `off`: everywhere and per repo root). On by default in a new store: usage-meter and tiering-guard. An older store keeps its list: `/lean on tiering-guard all` there.
+The on-list lives in the mod's store (`on`: everywhere and per repo root, and `off`: everywhere and per repo root). On by default: usage-meter and tiering-guard (a guard that off would defeat). A store made before a default was added gets it turned on everywhere once, at the next load, unless it is off somewhere on purpose; the store's `defaults` number records that, so turning it off later sticks. lean-sessions, sdd-kit and the rest stay off until turned on.
 
 Not covered: a classic plugin's hooks still run (only their text is gated): turn the plugin off in `/plugin` to stop them. MCP servers still connect; only their tokens and calls are gated. The desktop app's servers are known by name. The desktop names claude.ai connectors by an id (`mcp:1a59c906-...`): lean-gate labels one from its instructions (`Claude Docs (MCP)`) or its first tools (`MCP ba367d0a (d1_database_create, ...)`).
 

@@ -53,3 +53,10 @@ Phase 1 sessions hand off to phase 2 once all have finished; the P2 prompt is in
 ```
 Continue genericBuildTools: lean-gate after v1. Read docs/handoffs/10-23-26-lean-gate-v1.md, then mods/lean-gate. Load the plugin-authoring skill first. lean-gate is live everywhere: edit in a scratch copy, test, then copy in; /reload-plugins only when green. Next: measure /reload-plugins in an interactive session with usage-meter's rows, and whatever the user picks from the For the user list. Commit your paths. Don't push.
 ```
+
+## Addendum (10-23-26): tiering-guard on by default, existing stores too
+
+- The user approved it ("have the lean-gate session add tiering-guard to lean-gate's default on-list, so the guard works without /lean on. lean-sessions and sdd-kit stay gated").
+- `DEFAULT_ON` holds `mod:tiering-guard` and `plugin:tiering-guard` (its tiered agent types group under the plugin). A one-time migration (`migrateDefaults`, `ADDED_DEFAULTS`, store key `defaults`, now 2) turns them on everywhere in a store made before, unless a key is off somewhere on purpose; once `defaults` is 2 a later `/lean off tiering-guard all` sticks. lean-sessions and sdd-kit stay off.
+- Checks: 24 tests pass (2 new), validate and type-check clean. Live: one headless load set this machine's store to `defaults: 2`; its list already held tiering-guard (turned on since v1), so nothing else changed; `/lean list` shows `on mod:tiering-guard`.
+- The "For the user" note about `/lean on tiering-guard all` no longer applies.

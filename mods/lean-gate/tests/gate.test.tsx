@@ -15,6 +15,7 @@ import {
   instructionsName,
   mcpGroup,
   modGroup,
+  migrateDefaults,
   parseOnList,
   withDeferredNames,
   skillGroup,
@@ -263,10 +264,14 @@ describe('policy', () => {
 // `session`: the session's id, which a new session or a /clear changes.
 const world = (
   on: On,
-  { turns = 0, session = () => 'sess-1' }: { turns?: number | (() => number); session?: () => string } = {},
+  {
+    turns = 0,
+    session = () => 'sess-1',
+    store = {},
+  }: { turns?: number | (() => number); session?: () => string; store?: Record<string, unknown> } = {},
 ): string[] => {
   const statuses: string[] = []
-  mock.store(on)
+  mock.store(on, store)
   mock.clock(on, { now: 1_792_700_000_000 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -562,4 +567,34 @@ test('the pane offers off here for a group on everywhere, and defer for a heavy 
     expect(await ui.find({ type: 'Button', key: 'all-plugin:caveman' })).toBeUndefined()
     await ui.unmount()
   }
+})
+
+test('defaults added since a store was made turn on once, unless turned off somewhere', () => {
+  const v1 = { global: ['mod:usage-meter', 'plugin:usage-meter'], repos: {}, off: { global: [], repos: {} } }
+  expect(migrateDefaults(v1, 1).global).toEqual([
+    'mod:usage-meter',
+    'plugin:usage-meter',
+    'mod:tiering-guard',
+    'plugin:tiering-guard',
+  ])
+  expect(migrateDefaults(v1, 2)).toBe(v1)
+  const offHere = { ...v1, off: { global: [], repos: { 'C:/git/demo': ['plugin:tiering-guard'] } } }
+  expect(migrateDefaults(offHere, 1).global).toEqual(['mod:usage-meter', 'plugin:usage-meter', 'mod:tiering-guard'])
+})
+
+const TIERING_AGENT = {
+  agent: 'tiering-guard:explore-haiku',
+  description: 'Read-only search on Haiku.',
+  source: 'plugin',
+  provider: { plugin: 'tiering-guard@generic-build-tools', tier: 'user' as const },
+}
+
+test('a store from before tiering-guard was a default gets it on everywhere, once', async ($, on) => {
+  world(on, { store: { on: { global: ['mod:usage-meter', 'plugin:usage-meter'], repos: {} } } })
+  await $.session.start(START)
+  expect((await $.agent.offer(TIERING_AGENT)).isOffered).toBe(true)
+  // Turned off afterwards, it stays off: the store now says its defaults are current.
+  await $.command.run(lean('off tiering-guard all'))
+  await $.session.start(START)
+  expect((await $.agent.offer(TIERING_AGENT)).isOffered).toBe(false)
 })

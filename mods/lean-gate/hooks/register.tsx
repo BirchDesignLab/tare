@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Answer, Answers, GateView, GroupRow, OnList } from '../types'
 import {
+  DEFAULTS_VERSION,
   DEFAULT_ON,
   HEAVY_TOOL_CHARS,
   agentGroup,
@@ -22,6 +23,7 @@ import {
   isIdName,
   isOnState,
   kindOf,
+  migrateDefaults,
   mcpGroup,
   modGroup,
   normalize,
@@ -93,8 +95,11 @@ const guard = ($: Engine, what: string, work: () => Promise<unknown>): void => {
 
 const load = async ($: Engine): Promise<void> => {
   const stored = parseOnList(await $.store.get('on'))
-  onList = stored ?? DEFAULT_ON
-  if (stored === null) await $.store.set('on', onList)
+  const defaults = await $.store.get('defaults')
+  const from = stored === null ? DEFAULTS_VERSION : typeof defaults === 'number' ? defaults : 1
+  onList = stored === null ? DEFAULT_ON : migrateDefaults(stored, from)
+  if (stored === null || onList !== stored) await $.store.set('on', onList)
+  if (defaults !== DEFAULTS_VERSION) await $.store.set('defaults', DEFAULTS_VERSION)
   const repo = await $.session.repo()
   repoRoot = repo === null ? null : slash(repo.root)
   enabled = enabledKeys(onList, repoRoot)
