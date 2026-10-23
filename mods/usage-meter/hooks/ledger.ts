@@ -225,6 +225,8 @@ export const liveRow = (l: Ledger): LiveRow => ({
   label: sessionLabel(l),
   ctx: l.engine.ctxTokens ?? l.last.mainCtx ?? 0,
   cost: l.engine.costUsd ?? l.totals.cost,
+  ...(l.engine.costUsd === undefined ? {} : { engineCost: l.engine.costUsd }),
+  estCost: l.totals.cost,
   lastMainAt: l.last.mainAt ?? l.updatedAt,
   updatedAt: l.updatedAt,
 })

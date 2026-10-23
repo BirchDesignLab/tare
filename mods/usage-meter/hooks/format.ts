@@ -62,6 +62,15 @@ export const cacheHit = (acc: Acc): number => {
   return input === 0 ? 0 : (acc.cr / input) * 100
 }
 
+/** The engine's session cost beside the list-price estimate, and how far apart they are. */
+export const versus = (engine: number | undefined, est: number): string => {
+  if (engine === undefined) return `est. ${usd(est)} (no engine figure yet)`
+  const gap = engine > 0 ? ((est - engine) / engine) * 100 : 0
+  const side = Math.round(gap) === 0 ? 'est. matches' : `est. ${pct(Math.abs(gap))} ${gap > 0 ? 'above' : 'below'}`
+
+  return `engine ${usd(engine)} · est. ${usd(est)}${engine > 0 ? ` (${side})` : ''}`
+}
+
 export const mainContext = (l: Ledger): number | undefined => l.engine.ctxTokens ?? l.last.mainCtx
 
 export type Glance = {
@@ -132,7 +141,9 @@ export type PaneInput = {
   tzOffset: number
   budget: number
   ttl: CacheTtl | undefined
-  ttlSource: 'config' | 'learned' | 'not learned yet'
+  ttlSource: 'config' | 'settings' | 'learned' | 'not learned yet'
+  subagentTtl: CacheTtl
+  subagentTtlSource: 'settings' | 'default'
 }
 
 export type Section = { heading: string; rows: string[] }
@@ -156,11 +167,7 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
     return acc !== undefined && acc.calls > 0 ? [{ kind, acc }] : []
   })
   rows.push(`${count(l.totals.calls)} calls${kinds.map(({ kind, acc }) => ` · ${kind} ${count(acc.calls)}`).join('')}`)
-  rows.push(
-    l.engine.costUsd === undefined
-      ? `${usd(l.totals.cost)} list-price est.`
-      : `${usd(l.engine.costUsd)} engine · ${usd(l.totals.cost)} list-price est.`,
-  )
+  rows.push(`cost: ${versus(l.engine.costUsd, l.totals.cost)}`)
   if (l.totals.cost > 0) {
     rows.push(`split ${kinds.map(({ kind, acc }) => `${kind} ${usd(acc.cost)} (${pct((acc.cost / l.totals.cost) * 100)})`).join(' · ')}`)
   }
@@ -176,7 +183,9 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
   if (l.last.mainCosts.length > 1) {
     rows.push(`main $/call ${sparkline(l.last.mainCosts)} last ${usd(l.last.mainCosts.at(-1) ?? 0)}`)
   }
-  rows.push(`cache TTL ${p.ttl ?? '?'} (${p.ttlSource}) · ${cacheState(l.last.mainAt, p.ttl, p.now)}`)
+  rows.push(
+    `cache TTL main ${p.ttl ?? '?'} (${p.ttlSource}) · ${cacheState(l.last.mainAt, p.ttl, p.now)} · agents ${p.subagentTtl} (${p.subagentTtlSource})`,
+  )
   rows.push(
     l.engine.rateLimits.length === 0
       ? `rate limits: none reported${l.engine.rateLimitKinds.length > 0 ? ` now (seen: ${l.engine.rateLimitKinds.join(', ')})` : ''}`
@@ -196,12 +205,15 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
 
 const liveSection = (l: Ledger | null, m: MonthView | null, p: PaneInput): Section => {
   const rows: string[] = []
-  const line = (label: string, ctx: number, cost: number, lastAt: number) =>
-    `${label} · ${tok(ctx)} · ${usd(cost)} · idle ${dur(p.now - lastAt)} · ${cacheState(lastAt, p.ttl, p.now)}`
+  const line = (label: string, ctx: number, cost: string, lastAt: number) =>
+    `${label} · ${tok(ctx)} · ${cost} · idle ${dur(p.now - lastAt)} · ${cacheState(lastAt, p.ttl, p.now)}`
   if (l !== null) {
-    rows.push(line(`${sessionLabel(l)} (this)`, mainContext(l) ?? 0, l.engine.costUsd ?? l.totals.cost, l.last.mainAt ?? l.startedAt))
+    rows.push(line(`${sessionLabel(l)} (this)`, mainContext(l) ?? 0, versus(l.engine.costUsd, l.totals.cost), l.last.mainAt ?? l.startedAt))
   }
-  for (const row of m?.live ?? []) rows.push(line(row.label, row.ctx, row.cost, row.lastMainAt))
+  // A row from a ledger read before v0.2 has only `cost`.
+  for (const row of m?.live ?? []) {
+    rows.push(line(row.label, row.ctx, row.estCost === undefined ? usd(row.cost) : versus(row.engineCost, row.estCost), row.lastMainAt))
+  }
   if (rows.length <= 1) rows.push('no other live sessions in the ledgers')
 
   return { heading: 'Live sessions', rows }

@@ -29,6 +29,8 @@ export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type Ledger = {
   v: 1
+  /** `backfill`: built from the transcripts by `/meter backfill`; absent: recorded live. */
+  source?: 'backfill'
   sessionId: string
   /** The file this ledger is written to; fixed when the session's first ledger is made. */
   path: string
@@ -75,7 +77,10 @@ export type LiveRow = {
   sessionId: string
   label: string
   ctx: number
+  /** What the engine reported, else the estimate. */
   cost: number
+  engineCost?: number
+  estCost?: number
   lastMainAt: number
   updatedAt: number
 }

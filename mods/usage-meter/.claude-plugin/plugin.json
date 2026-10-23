@@ -1,6 +1,6 @@
 {
   "name": "usage-meter",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Local ledger of every model call, an at-a-glance status entry, an alerts band and a /meter pane. Zero model tokens; nothing leaves the machine.",
   "author": { "name": "THobbs23" },
   "license": "MIT",

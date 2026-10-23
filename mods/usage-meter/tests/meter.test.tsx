@@ -2,10 +2,10 @@ import type { ModelUsage, On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import type { Ledger } from '../types'
-import { statusText, usd } from '../hooks/format'
+import { statusText, usd, versus } from '../hooks/format'
 import { applyStep, buildMonthView, dayKey, newLedger, pace, withAgent } from '../hooks/ledger'
 import { LIST_PRICES, callCost, parseOverrides, rebuildCost } from '../hooks/pricing'
-import { buildReport, parseShortstat } from '../hooks/report'
+import { buildReport, countPrs, parseShortstat } from '../hooks/report'
 
 const OCT_22 = Date.UTC(2026, 9, 22, 18, 0)
 const USAGE: ModelUsage = {
@@ -45,6 +45,11 @@ describe('pricing', () => {
     const table = [...parseOverrides('{"opus-5-5":{"in":1,"out":1,"read":1}}'), ...LIST_PRICES]
     near(callCost(table, 'claude-opus-5-5', USAGE, '5m'), (10 + 2500 + 150_000 + 1000) / 1e6, 9)
     expect(parseOverrides('{not json')).toEqual([])
+  })
+
+  test('a transcript\'s 1h part of a cache write is priced at 2x, the rest at the TTL given', () => {
+    // 1500 of the 2000 written at 2x, 500 at 1.25x
+    near(callCost(LIST_PRICES, 'claude-opus-5-5', USAGE, '5m', 1500), (40 + 500 * 5 + 1500 * 8 + 30_000 + 20_000) / 1e6, 9)
   })
 
   test('a cold cache costs the write over the read', () => {
@@ -119,6 +124,34 @@ describe('format and report', () => {
     // The seven-day window has reset since: it is left out.
     expect(month.rateLimits).toEqual([other.engine.rateLimits[0]])
     expect(statusText({ ledger: fresh, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06 · 5h 23%')
+  })
+
+  test('engine versus estimate says how far apart they are', () => {
+    expect(versus(undefined, 1.2)).toBe('est. $1.20 (no engine figure yet)')
+    expect(versus(2, 2.2)).toBe('engine $2.00 · est. $2.20 (est. 10% above)')
+    expect(versus(2, 1.5)).toBe('engine $2.00 · est. $1.50 (est. 25% below)')
+    expect(versus(2, 2.001)).toBe('engine $2.00 · est. $2.00 (est. matches)')
+  })
+
+  test('the report counts PRs from gh and leaves them out where gh could not say', () => {
+    expect(countPrs('[{"number":1},{"number":2}]')).toBe(2)
+    expect(countPrs('no git remotes found')).toBeUndefined()
+    const l = { ...ledgerWith(2), repo: { root: 'C:/git/demo', name: null, branch: 'main' } }
+    const report = buildReport({
+      month: '2026-10',
+      ledgers: [l],
+      output: [
+        { root: 'C:/git/demo', commits: 4, added: 100, removed: 20, prs: { opened: 3, merged: 2 } },
+        { root: 'C:/git/local', commits: 1, added: 1, removed: 0, prError: 'no git remote' },
+      ],
+      generatedAt: OCT_22,
+      tzOffset: 0,
+      ledgerRoot: '/m',
+      version: 'test',
+    })
+    expect(report.md).toContain('| PRs opened / merged (yours, gh) | 3 / 2 (1 of 2 repos) |')
+    expect(report.md).toContain('| Spend per merged PR | $0.06 |')
+    expect(report.md).toContain('No PR counts for `C:/git/local`: no git remote')
   })
 
   test('git shortstat output counts commits and lines', () => {
@@ -210,4 +243,48 @@ test('a model call is priced, shown and written to the ledger', async ($, on) =>
   expect(ledger.totals.calls).toBe(1)
   expect(ledger.byKind.main?.calls).toBe(1)
   expect(ledger.repo?.branch).toBe('main')
+})
+
+test('a session with no model calls writes no ledger', async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await clock.advance(60_000)
+  await $.session.end({ sessionId: 'sess-1', reason: 'other', resume: { id: 'sess-1' } })
+  await clock.settle()
+  expect([...files.keys()]).toEqual([])
+})
+
+test('the cache TTL in the settings prices main and agent cache writes', async ($, on) => {
+  const files = new Map<string, string>()
+  const statuses: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, statuses)
+  on('settings.read', () => ({ value: { promptCacheTtl: '1h', subagentPromptCacheTtl: '1h' } }))
+  on('turn.step', async function* (_, e) {
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: 'ok',
+      toolUses: [],
+      stopReason: 'end_turn' as const,
+      usage: { ...USAGE, model: 'claude-opus-5-5' },
+    }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  for (const agentId of [undefined, 'a1']) {
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 1, ...(agentId === undefined ? {} : { agentId }) })
+    let read = await stream.next()
+    while (read.done !== true) read = await stream.next()
+  }
+  await clock.advance(15_000)
+  const ledger = JSON.parse(files.get('C:\\Users\\dev\\.claude\\usage-meter\\2026-10\\sess-1.json') ?? '{}') as Ledger
+  near(ledger.byKind.main?.cost, 0.06604, 6)
+  near(ledger.agents.a1?.acc.cost, 0.06604, 6)
 })

@@ -2,11 +2,12 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register, TurnStepInput, TurnUsage } from 'claude-code'
 
 import type { AgentKind, Alert, Ledger } from '../types'
-import { clockTime, dur, mainContext, monthName, paneSections, rateLabel, statusText, tok, ttlMs, usd } from './format'
+import { clockTime, count, dur, mainContext, monthName, paneSections, rateLabel, statusText, tok, ttlMs, usd } from './format'
 import {
   applyStep,
   buildMonthView,
   dayKey,
+  daysInMonth,
   monthCost,
   monthKey,
   newLedger,
@@ -19,10 +20,10 @@ import {
 } from './ledger'
 import { LIST_PRICES, callCost, contextOf, parseOverrides, rebuildCost } from './pricing'
 import type { CacheTtl, PriceRow } from './pricing'
-import { buildReport, parseShortstat } from './report'
+import { buildReport, countPrs, parseShortstat } from './report'
 import type { RepoOutput } from './report'
 
-const VERSION = '0.1.0'
+const VERSION = '1.0.0'
 const PANE = 'usage-meter'
 const MINUTE = 60_000
 const FLUSH_MS = 15_000
@@ -74,6 +75,10 @@ let prices: readonly PriceRow[] = LIST_PRICES
 let root = ''
 let tzOffset = 0
 let learnedTtl: CacheTtl | undefined
+// From the settings (`promptCacheTtl`, `subagentPromptCacheTtl`) or CLAUDE_CODE_PROMPT_CACHE_TTL, read at start.
+let settingsTtl: CacheTtl | undefined
+let settingsAgentTtl: CacheTtl | undefined
+let isBackfilling = false
 let isWorking = false
 let isDirty = false
 let lastCallsFlush = 0
@@ -83,12 +88,20 @@ let agentIds: string[] = []
 
 const slash = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
 const callsPath = (path: string): string => path.replace(/\.json$/, '.calls.json')
-const ttl = (): CacheTtl | undefined => (cfg.cacheTtl === 'auto' ? learnedTtl : cfg.cacheTtl)
+const ttl = (): CacheTtl | undefined => (cfg.cacheTtl === 'auto' ? (settingsTtl ?? learnedTtl) : cfg.cacheTtl)
+// Subagents, workflow agents, forks and teammates write the 5m cache unless the settings say otherwise.
+const agentTtl = (): CacheTtl => settingsAgentTtl ?? '5m'
 
-const ttlOf = (stored: unknown): CacheTtl | undefined => {
-  const value = typeof stored === 'object' && stored !== null ? (stored as { ttl?: unknown }).ttl : undefined
+const asTtl = (value: unknown): CacheTtl | undefined => (value === '5m' || value === '1h' ? value : undefined)
 
-  return value === '5m' || value === '1h' ? value : undefined
+const ttlOf = (stored: unknown): CacheTtl | undefined =>
+  asTtl(typeof stored === 'object' && stored !== null ? (stored as { ttl?: unknown }).ttl : undefined)
+
+const readSetting = async ($: Engine, key: string): Promise<unknown> => $.settings.read({ key }).catch(() => undefined)
+
+const readSettingsTtl = async ($: Engine): Promise<void> => {
+  settingsTtl = asTtl(await $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL')) ?? asTtl(await readSetting($, 'promptCacheTtl'))
+  settingsAgentTtl = asTtl(await readSetting($, 'subagentPromptCacheTtl'))
 }
 
 const indexIn = (list: string[], value: string): number => {
@@ -223,7 +236,8 @@ const ensureLedger = async ($: Engine): Promise<Ledger | null> => {
 
 const flush = async ($: Engine, isFinal: boolean): Promise<void> => {
   const l = await read($, ledgerAtom)
-  if (l === null || (!isDirty && !isFinal)) return
+  // A session that never called a model leaves no ledger behind.
+  if (l === null || (!isDirty && !isFinal) || l.totals.calls === 0) return
   isDirty = false
   try {
     await $.fs.write(l.path, JSON.stringify(l))
@@ -365,7 +379,7 @@ const tick = async ($: Engine): Promise<void> => {
 
 // Learns the main thread's cache TTL from a pause: a cache read after more than 5 minutes means 1h.
 const learnTtl = async ($: Engine, held: Ledger, model: string, usage: TurnUsage, now: number): Promise<void> => {
-  if (cfg.cacheTtl !== 'auto' || held.last.mainAt === undefined || held.last.mainModel !== model) return
+  if (cfg.cacheTtl !== 'auto' || settingsTtl !== undefined || held.last.mainAt === undefined || held.last.mainModel !== model) return
   const gap = now - held.last.mainAt
   const ctx = contextOf(usage)
   if (gap < 5.5 * MINUTE || gap > 55 * MINUTE || ctx < 20_000) return
@@ -385,7 +399,7 @@ const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage): Promis
   const model = usage.model === '' ? e.model : usage.model
   const effort = e.effort === undefined ? undefined : String(e.effort)
   if (kind === 'main') await learnTtl($, held, model, usage, now)
-  const cost = callCost(prices, model, usage, kind === 'main' ? ttl() : '5m')
+  const cost = callCost(prices, model, usage, kind === 'main' ? ttl() : agentTtl())
   await update($, ledgerAtom, l =>
     l === null || l.sessionId !== held.sessionId
       ? l
@@ -432,10 +446,88 @@ const gitOutput = async ($: Engine, repoRoot: string, month: string): Promise<Re
     )
     if (ran.exitCode !== 0) return { ...empty, error: ran.stderr.trim().slice(0, 200) }
 
-    return { ...empty, ...parseShortstat(ran.stdout), ...(email === '' ? {} : { author: email }) }
+    return { ...empty, ...parseShortstat(ran.stdout), ...(email === '' ? {} : { author: email }), ...(await prOutput($, repoRoot, month)) }
   } catch (err) {
     return { ...empty, error: String(err).slice(0, 200) }
   }
+}
+
+// The month's pull requests by the gh user, opened and merged, from the repo's own remote.
+const prOutput = async ($: Engine, repoRoot: string, month: string): Promise<Pick<RepoOutput, 'prs' | 'prError'>> => {
+  try {
+    const remotes = await $.process.run(['git', '-C', repoRoot, 'remote'], { timeoutMs: 5000 })
+    if (remotes.exitCode !== 0 || remotes.stdout.trim() === '') return { prError: 'no git remote' }
+    const range = `${month}-01..${month}-${String(daysInMonth(month)).padStart(2, '0')}`
+    const counts: number[] = []
+    for (const search of [`created:${range}`, `merged:${range}`]) {
+      const ran = await $.process.run(
+        ['gh', 'pr', 'list', '--author', '@me', '--state', 'all', '--search', search, '--json', 'number', '--limit', '1000'],
+        { cwd: repoRoot, timeoutMs: 30_000 },
+      )
+      const found = ran.exitCode === 0 ? countPrs(ran.stdout) : undefined
+      if (found === undefined) return { prError: (ran.stderr.trim().split(/\r?\n/)[0] ?? '').slice(0, 200) || 'gh gave no list' }
+      counts.push(found)
+    }
+
+    return { prs: { opened: counts[0] ?? 0, merged: counts[1] ?? 0 } }
+  } catch (err) {
+    return { prError: `gh not run: ${String(err).slice(0, 160)}` }
+  }
+}
+
+const BACKFILL_FLAGS = ['--force', '--dry-run']
+
+type BackfillDone = { written?: number; kept?: number; calls?: number; cost?: number; ms?: number; dryRun?: boolean }
+
+/** Runs the shipped Node script over the transcripts; it writes the ledgers itself and prints a JSON summary last. */
+const backfill = async ($: Engine, args: readonly string[]): Promise<string> => {
+  const month = args.find(arg => /^\d{4}-\d{2}$/.test(arg))
+  const flags = args.filter(arg => BACKFILL_FLAGS.includes(arg))
+  const version = await $.process.run(['node', '--version'], { timeoutMs: 10_000 }).catch(() => undefined)
+  if (version === undefined || version.exitCode !== 0) return 'Backfill needs Node 23.6 or later on PATH: node was not found.'
+  const [major = 0, minor = 0] = version.stdout.trim().replace(/^v/, '').split('.').map(Number)
+  if (major < 23 || (major === 23 && minor < 6)) return `Backfill needs Node 23.6 or later on PATH (found ${version.stdout.trim()}).`
+  await flush($, true)
+  const ran = await $.process.run(
+    [
+      'node', `${slash($.plugin.root)}/scripts/backfill.mjs`,
+      '--ledger', root, '--projects', `${slash(await configDir($))}/projects`,
+      '--skip', await $.session.id(), '--tz-offset', String(tzOffset),
+      ...(month === undefined ? [] : ['--month', month]), ...flags,
+    ],
+    { timeoutMs: 600_000 },
+  )
+  const last = ran.stdout.trim().split(/\r?\n/).at(-1) ?? ''
+  let done: BackfillDone | undefined
+  try {
+    done = JSON.parse(last) as BackfillDone
+  } catch {
+    done = undefined
+  }
+  if (ran.exitCode !== 0 || done === undefined) {
+    return `Backfill failed (exit ${ran.exitCode}): ${(ran.stderr.trim() || last).slice(0, 300)}`
+  }
+  await refreshMonth($)
+
+  return `Backfill${done.dryRun === true ? ' (dry run)' : ''}${month === undefined ? '' : ` ${month}`}: ${count(done.written ?? 0)} sessions ${done.dryRun === true ? 'to write' : 'written'}, ${count(done.calls ?? 0)} calls, ${usd(done.cost ?? 0)} list-price; ${count(done.kept ?? 0)} kept as they were; ${dur(done.ms ?? 0)}.`
+}
+
+const runBackfill = async ($: Engine, args: readonly string[]): Promise<void> => {
+  try {
+    $.ui.toast(await backfill($, args), { timeoutMs: 15_000 })
+  } catch (err) {
+    $.ui.toast(`Backfill failed: ${String(err).slice(0, 300)}`, { timeoutMs: 15_000 })
+  } finally {
+    isBackfilling = false
+  }
+}
+
+const startBackfill = ($: Engine, args: readonly string[]): string => {
+  if (isBackfilling) return 'Backfill is already running.'
+  isBackfilling = true
+  $.clock.after(0, () => guard($, 'backfill', () => runBackfill($, args)))
+
+  return 'Backfill started: reading the transcripts. A toast says when it is done.'
 }
 
 const writeReport = async ($: Engine, wanted: string | undefined): Promise<string> => {
@@ -466,10 +558,11 @@ const start = async ($: Engine): Promise<void> => {
   root = slash(cfg.ledgerDir === '' ? `${await configDir($)}/usage-meter` : cfg.ledgerDir)
   tzOffset = await readTzOffset($, now)
   learnedTtl = ttlOf(await $.store.get('learnedTtl'))
+  await readSettingsTtl($)
   await $.command.register({
     name: 'meter',
     description: 'Usage meter pane: this session, live sessions, the month',
-    argumentHint: '[refresh | report [YYYY-MM]]',
+    argumentHint: '[refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait]]',
   })
   await $.command.register({
     name: 'meter-report',
@@ -595,8 +688,10 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'meter' }, async ($, e) => {
-    const [sub, arg] = e.args.trim().split(/\s+/)
-    if (sub === 'report') return { text: await writeReport($, arg) }
+    const [sub, ...rest] = e.args.trim().split(/\s+/)
+    if (sub === 'report') return { text: await writeReport($, rest[0]) }
+    // --wait answers when the backfill is done, for `claude -p`, which exits before a toast.
+    if (sub === 'backfill') return { text: rest.includes('--wait') ? await backfill($, rest) : startBackfill($, rest) }
     if (sub === 'refresh') {
       await refreshMonth($)
 
@@ -649,7 +744,10 @@ export const register: Register = (on, options) => {
       tzOffset,
       budget: cfg.budget,
       ttl: t,
-      ttlSource: cfg.cacheTtl !== 'auto' ? 'config' : t === undefined ? 'not learned yet' : 'learned',
+      ttlSource:
+        cfg.cacheTtl !== 'auto' ? 'config' : settingsTtl !== undefined ? 'settings' : t === undefined ? 'not learned yet' : 'learned',
+      subagentTtl: agentTtl(),
+      subagentTtlSource: settingsAgentTtl === undefined ? 'default' : 'settings',
     })
 
     return (

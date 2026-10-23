@@ -55,17 +55,20 @@ export const priceOf = (table: readonly PriceRow[], model: string, ctx: number):
 
 export const writeMultiplier = (ttl: CacheTtl | undefined): number => (ttl === '1h' ? 2 : 1.25)
 
+/** `cw1h`: the part of the cache write a transcript says went to the 1h cache; the rest is priced at `ttl`. */
 export const callCost = (
   table: readonly PriceRow[],
   model: string,
   u: ModelUsage,
   ttl: CacheTtl | undefined,
+  cw1h = 0,
 ): number => {
   const p = priceOf(table, model, contextOf(u))
 
   return (
     (u.input_tokens * p.in +
-      u.cache_creation_input_tokens * p.in * writeMultiplier(ttl) +
+      (u.cache_creation_input_tokens - cw1h) * p.in * writeMultiplier(ttl) +
+      cw1h * p.in * 2 +
       u.cache_read_input_tokens * p.read +
       u.output_tokens * p.out) /
     1e6

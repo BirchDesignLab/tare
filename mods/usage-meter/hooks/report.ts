@@ -10,6 +10,20 @@ export type RepoOutput = {
   added: number
   removed: number
   error?: string
+  /** Pull requests by `gh pr list --author @me`: opened and merged in the month; absent when gh could not say. */
+  prs?: { opened: number; merged: number }
+  prError?: string
+}
+
+/** The length of `gh pr list --json number` output, or undefined when it is not a JSON array. */
+export const countPrs = (stdout: string): number | undefined => {
+  try {
+    const value: unknown = JSON.parse(stdout)
+
+    return Array.isArray(value) ? value.length : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export const parseShortstat = (stdout: string): { commits: number; added: number; removed: number } => {
@@ -125,6 +139,11 @@ export const buildReport = (r: ReportInput): { md: string; csv: string; total: n
   const commits = r.output.reduce((sum, o) => sum + o.commits, 0)
   const added = r.output.reduce((sum, o) => sum + o.added, 0)
   const removed = r.output.reduce((sum, o) => sum + o.removed, 0)
+  const withPrs = r.output.filter(o => o.prs !== undefined)
+  const opened = withPrs.reduce((sum, o) => sum + (o.prs?.opened ?? 0), 0)
+  const merged = withPrs.reduce((sum, o) => sum + (o.prs?.merged ?? 0), 0)
+  const prsOf = (o: RepoOutput | undefined): string =>
+    o?.prs === undefined ? '-' : `${count(o.prs.opened)} / ${count(o.prs.merged)}`
   const engineParts = parts.filter(p => p.l.engine.costUsd !== undefined)
   const engineCost = engineParts.reduce((sum, p) => sum + (p.l.engine.costUsd ?? 0), 0)
   const rateKinds = [...new Set(parts.flatMap(p => p.l.engine.rateLimitKinds))]
@@ -153,6 +172,8 @@ export const buildReport = (r: ReportInput): { md: string; csv: string; total: n
         ['Commits (yours, all branches, no merges)', count(commits)],
         ['Lines added / removed', `+${count(added)} / -${count(removed)}`],
         ['Spend per commit', commits === 0 ? '-' : usd(total.cost / commits)],
+        ['PRs opened / merged (yours, gh)', withPrs.length === 0 ? 'not available' : `${count(opened)} / ${count(merged)} (${withPrs.length} of ${r.output.length} repos)`],
+        ['Spend per merged PR', merged === 0 ? '-' : usd(total.cost / merged)],
       ],
     ),
     '',
@@ -181,7 +202,7 @@ export const buildReport = (r: ReportInput): { md: string; csv: string; total: n
     '## By repo',
     '',
     table(
-      ['Repo', 'Sessions', 'Calls', 'Spend', 'Commits', 'Lines +/-'],
+      ['Repo', 'Sessions', 'Calls', 'Spend', 'Commits', 'Lines +/-', 'PRs opened / merged'],
       Object.entries(byRepo)
         .sort((a, b) => b[1].cost - a[1].cost)
         .map(([name, repo]) => {
@@ -194,6 +215,7 @@ export const buildReport = (r: ReportInput): { md: string; csv: string; total: n
             usd(repo.cost),
             o === undefined || o.error !== undefined ? '-' : count(o.commits),
             o === undefined || o.error !== undefined ? '-' : `+${count(o.added)} / -${count(o.removed)}`,
+            prsOf(o),
           ]
         }),
     ),
@@ -217,6 +239,8 @@ export const buildReport = (r: ReportInput): { md: string; csv: string; total: n
     `- Rate-limit kinds the engine reported: ${rateKinds.length === 0 ? 'none' : rateKinds.join(', ')}.`,
     '- Commits and lines come from `git log --all --no-merges` in each repo the sessions ran in, by the repo\'s `user.email`.',
     ...failed.map(o => `- git log failed in \`${o.root}\`: ${o.error ?? ''}`),
+    '- PRs come from `gh pr list --author @me --state all` with `created:` and `merged:` searches over the month, in each repo with a remote.',
+    ...r.output.flatMap(o => (o.prError === undefined ? [] : [`- No PR counts for \`${o.root}\`: ${o.prError}`])),
     '',
   ].join('\n')
 
