@@ -1,0 +1,1 @@
+{ "name": "describe-dump", "version": "0.1.0", "description": "Writes every tool description a session renders to DESCRIBE_DUMP_OUT, for lean-gate's trims." }

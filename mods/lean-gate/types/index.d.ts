@@ -1,7 +1,7 @@
 // lean-gate's $.state contract: what the band, the pane and the status entry draw from, and what a reload
 // must find again. The on-list itself is kept in $.store as `on`, last session's figures per repo as `last:<repo root>`.
 
-export type GroupKind = 'plugin' | 'mcp' | 'skills' | 'agents' | 'mod' | 'tool'
+export type GroupKind = 'plugin' | 'mcp' | 'skills' | 'agents' | 'mod' | 'tool' | 'trim'
 
 /** One way a key can stand. */
 export type Where = 'global' | 'repo' | 'off' | 'off-repo'
@@ -27,7 +27,7 @@ export type GroupRow = {
   mods: number
   /** Hook contexts the group's classic hooks wrote. */
   hooks: number
-  /** Characters the group puts in a request while on, about four to a token. */
+  /** Characters the group puts in a request while on, about four to a token; for a trim, the characters it saves. */
   chars: number
   state: Where
 }
@@ -44,10 +44,18 @@ export type GateView = {
    * already in the conversation stay as sent, since rewriting them would cost a full prompt-cache rebuild.
    */
   isLate: boolean
+  /** Built-in tools whose description is trimmed here, and the characters that saves. */
+  trimmed: number
+  trimmedChars: number
+  /** Tools sessions in this repo loaded late through ToolSearch, newest first: the band's tip to put them in front. */
+  lateLoads: { tool: string; tokens: number; at: number }[]
 }
 
-/** What lean-gate answered one ask: the engine's own, a text of its own (null: left out), or the tool moved behind ToolSearch. */
-export type Answer = 'as-given' | { text: string | null } | { isDeferred: true }
+/**
+ * What lean-gate answered one ask: the engine's own, a text of its own (null: left out), or a tool moved behind
+ * ToolSearch or in front, its description trimmed, or both.
+ */
+export type Answer = 'as-given' | { text: string | null } | { isDeferred?: boolean; description?: string }
 
 /**
  * The answers given in one conversation, by what was asked (an attachment by its text's fingerprint, a tool by

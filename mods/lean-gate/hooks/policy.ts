@@ -147,11 +147,44 @@ export const modGroup = (e: { name: string; tier: string }): string | null => (e
 export const kindOf = (key: string): GroupKind => {
   const kind = prefixOf(key)
 
-  return kind === 'mcp' || kind === 'skills' || kind === 'agents' || kind === 'mod' || kind === 'tool' ? kind : 'plugin'
+  return kind === 'mcp' || kind === 'skills' || kind === 'agents' || kind === 'mod' || kind === 'tool' || kind === 'trim'
+    ? kind
+    : 'plugin'
 }
 
-/** A built-in tool (`tool:<name>`) stays in front unless deferred; everything else is off until turned on. */
-export const isDefaultOn = (key: string): boolean => key.startsWith('tool:')
+/**
+ * A built-in tool (`tool:<name>`) stays in front unless deferred; everything else is off until turned on: an MCP
+ * tool's `tool:mcp__...` key on puts that tool in front, a `trim:` key on trims descriptions.
+ */
+export const isDefaultOn = (key: string): boolean => key.startsWith('tool:') && !key.startsWith('tool:mcp__')
+
+/** The row that trims every built-in description lean-gate has a trim for; `trim:<tool>` trims one. */
+export const TRIM_GROUP = 'trim:builtins'
+
+/** A late ToolSearch load at this context or more is worth a tip: it rewrites the cache from the tool list on. */
+export const LATE_TIP_TOKENS = 30_000
+
+/** Whether `tool`'s description is trimmed in `repo`: the trim row or the tool's own key is on. */
+export const isTrimOn = (on: OnList, repo: string | null, tool: string): boolean =>
+  isOnState(effective(on, repo, TRIM_GROUP)) || isOnState(effective(on, repo, `trim:${tool}`))
+
+/** A tool loaded late through ToolSearch, the context it was loaded at, and when. */
+export type LateLoad = { tool: string; tokens: number; at: number }
+
+const LATE_DAYS = 14
+
+/** Late loads kept per repo: the newest per tool, the last 14 days, at most 20. */
+export const mergeLate = (stored: unknown, loads: readonly LateLoad[], now: number): LateLoad[] => {
+  const byTool = new Map<string, LateLoad>()
+  for (const one of [...(Array.isArray(stored) ? stored : []), ...loads] as Partial<LateLoad>[]) {
+    if (typeof one?.tool !== 'string' || typeof one.tokens !== 'number' || typeof one.at !== 'number') continue
+    if (now - one.at > LATE_DAYS * 86_400_000) continue
+    const before = byTool.get(one.tool)
+    if (before === undefined || one.at >= before.at) byTool.set(one.tool, { tool: one.tool, tokens: one.tokens, at: one.at })
+  }
+
+  return [...byTool.values()].sort((a, b) => b.at - a.at).slice(0, 20)
+}
 
 export const isOnState = (where: Where): boolean => where === 'global' || where === 'repo'
 
@@ -179,10 +212,23 @@ export const groupLabel = (key: string): string => {
     case 'mod':
       return `${rest} (mod)`
     case 'tool':
-      return `${rest} (built-in tool)`
+      return rest.startsWith('mcp__') ? `${rest} (MCP tool)` : `${rest} (built-in tool)`
+    case 'trim':
+      return rest === 'builtins' ? 'Built-in tool descriptions, trimmed' : `${rest} description, trimmed`
     default:
       return `${rest} (plugin)`
   }
+}
+
+/**
+ * Whether `key` has a word of its own putting it on in `repo` (not the default): a tool fronted on purpose, which
+ * for a tool the engine defers itself means in front from a session's start.
+ */
+export const hasOnWord = (on: OnList, repo: string | null, key: string): boolean => {
+  if (repo !== null && (on.repos[repo] ?? []).includes(key)) return true
+  if (repo !== null && (on.off.repos[repo] ?? []).includes(key)) return false
+
+  return on.global.includes(key)
 }
 
 /** The extension keys on in `repo`: on everywhere and not off here, or on here. */
@@ -240,7 +286,8 @@ export const withKey = (on: OnList, key: string, where: Where, repo: string | nu
   if (!isRepoWord) {
     global = without(global, key)
     offGlobal = without(offGlobal, key)
-    if (where !== 'off' && where !== 'off-repo' && !isDefaultOn(key)) global = [...global, key]
+    // A default-on key keeps the word too: `/lean front Monitor all` fronts a tool the engine defers itself.
+    if (where !== 'off' && where !== 'off-repo') global = [...global, key]
     if ((where === 'off' || where === 'off-repo') && isDefaultOn(key)) offGlobal = [...offGlobal, key]
   }
   if (repo !== null) {

@@ -20,7 +20,10 @@ import {
   withDeferredNames,
   skillGroup,
   withKey,
+  mergeLate,
 } from '../hooks/policy'
+import { TRIMS, applyCuts } from '../hooks/trims'
+import { ENGINE_DESCRIPTIONS } from './fixtures/descriptions'
 
 // As caveman ships it: its hooks inline in plugin.json.
 const CAVEMAN_MANIFEST = {
@@ -233,7 +236,8 @@ describe('policy', () => {
     expect(effective(deferred, 'C:/git/demo', 'tool:Artifact')).toBe('off')
     const frontHere = withKey(deferred, 'tool:Artifact', 'repo', 'C:/git/demo')
     expect(effective(frontHere, 'C:/git/demo', 'tool:Artifact')).toBe('repo')
-    expect(withKey(deferred, 'tool:Artifact', 'global', 'C:/git/demo')).toEqual(empty)
+    // Fronted everywhere on purpose keeps the word: for a tool the engine defers itself, it means in front.
+    expect(withKey(deferred, 'tool:Artifact', 'global', 'C:/git/demo')).toEqual({ ...empty, global: ['tool:Artifact'] })
     expect(parseOnList({ global: ['mod:usage-meter'], repos: {} })).toEqual({ ...empty, global: ['mod:usage-meter'] })
   })
 
@@ -259,6 +263,10 @@ describe('policy', () => {
     expect(fingerprint('abc')).not.toBe(fingerprint('abd'))
   })
 })
+
+// Toasts the last world showed.
+const toasts: string[] = []
+const logs: string[] = []
 
 // `turns`: the prompts the session had sent when lean-gate loaded; more than none is a mid-session load.
 // `session`: the session's id, which a new session or a /clear changes.
@@ -302,10 +310,24 @@ const world = (
 
     return { value: undefined }
   })
-  on('ui.toast', () => ({ value: undefined }))
-  on('ui.log', () => ({ value: undefined }))
+  toasts.length = 0
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  on('ui.log', (_, e) => {
+    logs.push(e.text)
+
+    return { value: undefined }
+  })
   on('ui.open', () => ({ value: { isPlaced: false, reason: 'test' } }))
-  on('tool.call', () => ({ result: {} }))
+  // ToolSearch loads what a select: query names.
+  on('tool.call', (_, e) =>
+    e.tool === 'ToolSearch'
+      ? { result: { matches: e.query.replace(/^select:/, '').split(','), query: e.query, total_deferred_tools: 40 } }
+      : { result: {} },
+  )
   on('agent.offer', () => ({ isOffered: true }))
   on('prompt.attachment', (_, e) => ({ text: e.text }))
   on('prompt.submit', (_, e) => ({ text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }))
@@ -609,4 +631,125 @@ test('a store from before tiering-guard was a default gets it on everywhere, onc
   await $.command.run(lean('off tiering-guard all'))
   await $.session.start(START)
   expect((await $.agent.offer(TIERING_AGENT)).isOffered).toBe(false)
+})
+
+// Phrases each trim must keep: the rules a tool needs, picked from what its cuts rewrite.
+const KEPT: Record<string, string[]> = {
+  PowerShell: ['&&', 'if ($?)', '120000', '600000', '7200000', 'run_in_background', "'@", 'New-Item -Force', '--no-verify', 'Glob', 'Select-String', '$env:NAME', 'HKLM:', 'call operator', 'Start-Sleep', 'newlines'],
+  Artifact: ['artifact-design', 'artifact-capabilities', 'quickstart', 'try/catch', 'writer', 'first-party', '"should we ship this?"', '.docx', '16MB', '255 files', '`null` removes', 'from_url', 'asset_ids', 'Edit call(s) first', 'action: "read"', '/artifacts', 'ArtifactComments', 'ArtifactData', '`db` capability', 'impersonates'],
+  Agent: ['fork', 'in doubt', 'SendMessage', 'run_in_background: false', 'not your conclusion', 'narrow scope'],
+  Workflow: ['ultracode', 'export const meta', 'workflow-authoring', 'PURE LITERAL', 'under 10 agents'],
+  ScheduleWakeup: ['[60, 3600]', '1200s+', '1200-1800s', '<<autonomous-loop-dynamic>>', 'stop: true', 'noop', '5-minute TTL', 'telemetry'],
+}
+
+describe('trims', () => {
+  for (const [tool, cuts] of Object.entries(TRIMS)) {
+    test(`${tool}: every cut applies to the engine's text, it gets shorter, and the rules stay`, () => {
+      const text = ENGINE_DESCRIPTIONS[tool] ?? ''
+      const trimmed = applyCuts(text, cuts, fingerprint)
+      expect(trimmed.missed).toEqual([])
+      expect(trimmed.applied).toBe(cuts.length)
+      expect(trimmed.text.length).toBeLessThan(text.length * 0.9)
+      for (const phrase of KEPT[tool] ?? []) expect(trimmed.text).toContain(phrase)
+    })
+  }
+
+  test('a cut whose span changed is left out, and the rest still apply', () => {
+    const text = (ENGINE_DESCRIPTIONS.PowerShell ?? '').replace('  - For git commands:', '  - For git commands:\n    - A new rule.')
+    const trimmed = applyCuts(text, TRIMS.PowerShell ?? [], fingerprint)
+    expect(trimmed.missed).toEqual(['  - For git commands:'])
+    expect(trimmed.text).toContain('A new rule.')
+    expect(trimmed.applied).toBe((TRIMS.PowerShell ?? []).length - 1)
+  })
+
+  test('late loads keep the newest per tool, the last 14 days', () => {
+    const now = 1_792_700_000_000
+    const stored = [
+      { tool: 'Artifact', tokens: 90_000, at: now - 20 * 86_400_000 },
+      { tool: 'Monitor', tokens: 40_000, at: now - 1000 },
+    ]
+    expect(mergeLate(stored, [{ tool: 'Monitor', tokens: 60_000, at: now }], now)).toEqual([{ tool: 'Monitor', tokens: 60_000, at: now }])
+  })
+})
+
+const POWERSHELL = {
+  tool: 'PowerShell',
+  description: ENGINE_DESCRIPTIONS.PowerShell ?? '',
+  provider: { plugin: 'engine', tier: 'core' as const },
+}
+
+test('trims are off until turned on, start with the next session, and a reload answers as the session began', async ($, on) => {
+  let session = 'sess-1'
+  world(on, { session: () => session })
+  await $.session.start(START)
+  expect((await $.tool.describe(POWERSHELL)).description).toBe(POWERSHELL.description)
+  expect((await $.command.run(lean('list'))).text).toMatch(/full\s+trim:builtins\s+1 tool\s+~/)
+
+  const ran = await $.command.run(lean('trim all'))
+  expect(ran.text).toContain('Built-in tool descriptions, trimmed on everywhere. From the next session')
+  await $.session.start(START)
+  expect((await $.tool.describe(POWERSHELL)).description).toBe(POWERSHELL.description)
+
+  session = 'sess-2'
+  await $.session.start(START)
+  const trimmed = (await $.tool.describe(POWERSHELL)).description
+  expect(trimmed.length).toBeLessThan(POWERSHELL.description.length)
+  expect(trimmed).toContain('No needless `Start-Sleep`')
+  expect((await $.command.run(lean('list'))).text).toContain('1 description trimmed')
+  // /reload-plugins after /lean untrim: the session keeps what it was sent.
+  await $.command.run(lean('untrim all'))
+  await $.session.start(START)
+  expect((await $.tool.describe(POWERSHELL)).description).toBe(trimmed)
+})
+
+test('one tool trimmed in one repo, and an unknown name says which trims exist', async ($, on) => {
+  let session = 'sess-1'
+  world(on, { session: () => session })
+  await $.session.start(START)
+  expect((await $.command.run(lean('trim Bash'))).text).toContain('No trim for "Bash". Trims: Artifact, PowerShell')
+  expect((await $.command.run(lean('trim powershell'))).text).toContain('PowerShell description, trimmed on in this repo.')
+  session = 'sess-2'
+  await $.session.start(START)
+  expect((await $.tool.describe(POWERSHELL)).description.length).toBeLessThan(POWERSHELL.description.length)
+})
+
+test('a late ToolSearch load at a big context is told once, and the next session here tips to put it in front', async ($, on) => {
+  let session = 'sess-1'
+  world(on, { session: () => session })
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>beneath</Text>
+  })
+  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 120_000, window: 200_000 }, rateLimits: [] } }))
+  await $.session.start(START)
+  const search = { tool: 'ToolSearch', tool_use_id: 't1', query: 'select:Artifact', max_results: 5 } as const
+  await $.tool.call(search)
+  await $.tool.call({ ...search, tool_use_id: 't2' })
+  expect(toasts.filter(t => t.includes('loaded late'))).toEqual([
+    'Artifact loaded late at ~120k tokens of context: the prompt cache is rewritten from the tool list on. If sessions here use it, /lean front Artifact here has it in front from the start.',
+  ])
+
+  session = 'sess-2'
+  await $.session.start(START)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.find({ type: 'Text', text: /late through ToolSearch/ }))?.text).toContain(
+    'sessions here loaded Artifact late through ToolSearch',
+  )
+  await band.unmount()
+})
+
+test('an MCP tool put in front by its own key is in front from the next session, while its server is on', async ($, on) => {
+  let session = 'sess-1'
+  world(on, { session: () => session })
+  await $.session.start(START)
+  await $.command.run(lean('on mcp:claude_ai_Gmail all'))
+  await $.command.run(lean('front mcp__claude_ai_Gmail__search_threads'))
+  session = 'sess-2'
+  await $.session.start(START)
+  expect((await $.tool.describe({ ...GMAIL_TOOL, isDeferred: true })).isDeferred).toBe(false)
+  await $.command.run(lean('off mcp:claude_ai_Gmail all'))
+  session = 'sess-3'
+  await $.session.start(START)
+  expect((await $.tool.describe({ ...GMAIL_TOOL, isDeferred: true })).isDeferred).toBe(true)
 })

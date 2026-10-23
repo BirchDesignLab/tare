@@ -6,6 +6,8 @@ import {
   DEFAULTS_VERSION,
   DEFAULT_ON,
   HEAVY_TOOL_CHARS,
+  LATE_TIP_TOKENS,
+  TRIM_GROUP,
   agentGroup,
   effective,
   enabledKeys,
@@ -21,8 +23,11 @@ import {
   isAllowed,
   isHostServer,
   isIdName,
+  hasOnWord,
   isOnState,
+  isTrimOn,
   kindOf,
+  mergeLate,
   migrateDefaults,
   mcpGroup,
   modGroup,
@@ -34,12 +39,13 @@ import {
   withDeferredNames,
   withKey,
 } from './policy'
-import type { CommandRow, HookOwner, Provider, Where } from './policy'
+import type { CommandRow, HookOwner, LateLoad, Provider, Where } from './policy'
+import { TRIMS, applyCuts } from './trims'
 
 const SELF = 'lean-gate'
 const PANE = 'lean-gate'
 const SNAPSHOT = 'snapshot'
-const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent|tool):\S+$/
+const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent|tool|trim):\S+$/
 
 const viewAtom = atom({ plugin: 'lean-gate', key: 'view' } as const, null)
 const bandHiddenAtom = atom({ plugin: 'lean-gate', key: 'isBandHidden' } as const, false)
@@ -85,9 +91,13 @@ let servers = new Set<string>()
 let sessionId: string | null = null
 let lateSession: string | null = null
 let isLateUntold = false
+// Tools sessions in this repo loaded late through ToolSearch (the band's tip), and those this session told about.
+let lateLoads: LateLoad[] = []
+let toldLate = new Set<string>()
 
 const slash = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
 const snapshotKey = (): string => `last:${repoRoot ?? '-'}`
+const lateKey = (): string => `late:${repoRoot ?? '-'}`
 
 const log = ($: Engine, text: string): void => $.ui.log(`lean-gate: ${text}`, { to: 'debug' })
 
@@ -352,7 +362,7 @@ const buildView = (): GateView => {
       kind: kindOf(g.key),
       // Before the listing, the command list's count; after it, the listing's own (it names synced skills right).
       skills: hasListed ? [...g.chars.keys()].filter(id => id.startsWith('skills:')).length : g.items.skills.size,
-      tools: [...g.items.tools].filter(item => item.startsWith('mcp__')).length,
+      tools: kindOf(g.key) === 'trim' ? g.items.tools.size : [...g.items.tools].filter(item => item.startsWith('mcp__')).length,
       agents: g.items.agents.size,
       mods: g.items.mods.size,
       hooks: g.items.hooks.size,
@@ -366,13 +376,18 @@ const buildView = (): GateView => {
     }
   }
   rows.sort((a, b) => b.chars - a.chars || a.key.localeCompare(b.key))
-  const off = rows.filter(row => !isOnState(row.state))
+  // A trim row is not something kept out: what it saves counts only while it is on.
+  const off = rows.filter(row => row.kind !== 'trim' && !isOnState(row.state))
+  const trims = [...(groups.get(TRIM_GROUP)?.chars ?? [])].filter(([id]) => id.startsWith('tools:') && isTrimOn(onList, repoRoot, id.slice('tools:'.length)))
 
   return {
     repoRoot,
     groups: rows,
     offCount: off.length,
     offChars: off.reduce((sum, row) => sum + row.chars, 0),
+    trimmed: trims.length,
+    trimmedChars: trims.reduce((sum, [, n]) => sum + n, 0),
+    lateLoads: lateLoads.filter(load => !isFront(load.tool)),
     isEstimate: !hasListed && ([...groups.values()].some(g => g.chars.has(SNAPSHOT)) || lastRows.some(row => !groups.has(row.key))),
     isLate: isLate(),
   }
@@ -384,9 +399,9 @@ const statusOf = (view: GateView): string | undefined =>
     ? undefined
     : view.isLate
       ? `${view.offCount} off · prompt trimmed from next session`
-      : view.offChars === 0
+      : view.offChars + view.trimmedChars === 0
         ? `${view.offCount} off`
-        : `${view.offCount} off · ~${tokens(view.offChars)} tok kept out`
+        : `${view.offCount} off · ~${tokens(view.offChars + view.trimmedChars)} tok kept out`
 
 const refreshView = async ($: Engine): Promise<void> => {
   isViewQueued = false
@@ -417,6 +432,32 @@ const noteBuiltin = (name: string, chars: number): void => {
   note(key, 'tools', name, chars, `${name} (built-in tool)`)
 }
 
+/** Whether a tool is in front from a session's start by the on-list: a built-in not deferred, an MCP tool put in front. */
+const isFront = (tool: string): boolean => hasOnWord(onList, repoRoot, `tool:${tool}`)
+
+/** The trimmed description of a built-in lean-gate has a trim for, counted into the trim row; null where no cut applies. */
+const trimOf = ($: Engine, tool: string, description: string): string | null => {
+  const cuts = TRIMS[tool]
+  if (cuts === undefined) return null
+  const trimmed = applyCuts(description, cuts, fingerprint)
+  if (trimmed.missed.length > 0) log($, `trim ${tool}: ${trimmed.missed.length} of ${cuts.length} cuts left out (text changed)`)
+  if (trimmed.applied === 0) return null
+  note(TRIM_GROUP, 'tools', tool, description.length - trimmed.text.length)
+
+  return trimmed.text
+}
+
+/** A describe answer applied to what the engine described. */
+const described$ = (described: { description: string; isDeferred?: boolean }, answer: Answer): { description: string; isDeferred?: boolean } => {
+  if (answer === 'as-given' || 'text' in answer) return described
+
+  return {
+    ...described,
+    ...(answer.isDeferred === undefined ? {} : { isDeferred: answer.isDeferred }),
+    ...(answer.description === undefined ? {} : { description: answer.description }),
+  }
+}
+
 /** The tools connected now: the heavy built-ins, the MCP tools by group, and their servers' names. */
 const learnTools = async ($: Engine): Promise<void> => {
   for (const t of await $.tool.list()) {
@@ -436,6 +477,8 @@ const survey = async ($: Engine): Promise<void> => {
     if (group !== null) groupOf(group).items.skills.add(c.name)
   }
   await learnTools($)
+  lateLoads = mergeLate(await $.store.get(lateKey()), [], await $.clock.now())
+  toldLate = new Set()
   const last = await $.store.get(snapshotKey())
   lastRows = []
   if (Array.isArray(last)) {
@@ -458,10 +501,19 @@ const start = async ($: Engine): Promise<void> => {
   await $.command.register({
     name: 'lean',
     description: 'Lean gate: what this session may use (MCP servers, skills, agents, mods)',
-    argumentHint: '[on | off | defer | front <group> [all] | list]',
+    argumentHint: '[on | off | defer | front <group> [all] | trim | untrim [<tool>] [all] | list]',
   })
   await survey($)
   await refreshView($)
+}
+
+const frontCommand = (tool: string): string => `/lean front ${tool}`
+
+/** The toast after a late load: what it rewrote, and the command that keeps the tool in front from a session's start. */
+const lateTip = (tools: readonly string[], tokens: number): string => {
+  const names = tools.length <= 3 ? tools.join(', ') : `${tools.slice(0, 3).join(', ')} and ${tools.length - 3} more`
+
+  return `${names} loaded late at ~${tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : tokens} tokens of context: the prompt cache is rewritten from the tool list on. If sessions here use ${tools.length === 1 ? 'it' : 'them'}, ${frontCommand(tools[0] ?? '')} here has it in front from the start.`
 }
 
 const offNote = (group: string): string =>
@@ -503,7 +555,7 @@ const setState = async ($: Engine, key: string, where: Where): Promise<string> =
   enabled = enabledKeys(onList, repoRoot)
   const isOn = isOnState(stateOf(key))
   const kind = kindOf(key)
-  if (isOn !== wasOn && kind !== 'mod' && kind !== 'tool') {
+  if (isOn !== wasOn && kind !== 'mod' && kind !== 'tool' && kind !== 'trim') {
     pending = [...pending.filter(p => p.key !== key), { key, isOn }]
     isDirty = true
     await persist($)
@@ -514,7 +566,7 @@ const setState = async ($: Engine, key: string, where: Where): Promise<string> =
   const when =
     kind === 'mod'
       ? ' It changes after /reload-plugins.'
-      : kind === 'tool'
+      : kind === 'tool' || kind === 'trim'
         ? ' From the next session: the tool list already sent stays, so the prompt cache holds.'
         : isOn !== wasOn
           ? ' The model hears on your next prompt.'
@@ -548,21 +600,25 @@ const counts = (row: GroupRow): string =>
     .filter(Boolean)
     .join(', ') || (row.kind === 'tool' ? '' : hasListed ? 'seen' : 'last session')
 
-const STATE_WORDS: Record<Where, [string, string]> = {
-  global: ['on', 'front'],
-  repo: ['on here', 'front here'],
-  off: ['off', 'deferred'],
-  'off-repo': ['off here', 'deferred here'],
+const STATE_WORDS: Record<Where, [string, string, string]> = {
+  global: ['on', 'front', 'trimmed'],
+  repo: ['on here', 'front here', 'trimmed here'],
+  off: ['off', 'deferred', 'full'],
+  'off-repo': ['off here', 'deferred here', 'full here'],
 }
 
-const stateWord = (row: GroupRow): string => STATE_WORDS[row.state][row.kind === 'tool' ? 1 : 0]
+const stateWord = (row: GroupRow): string => STATE_WORDS[row.state][row.kind === 'tool' ? 1 : row.kind === 'trim' ? 2 : 0]
 
 /** `12 extensions off`, with deferred built-in tools named apart: they are tools of the engine's, not extensions. */
 const offWords = (view: GateView): string => {
   const deferred = view.groups.filter(row => row.kind === 'tool' && !isOnState(row.state)).length
   const extensions = view.offCount - deferred
 
-  return [extensions > 0 || deferred === 0 ? `${plural(extensions, 'extension')} off` : '', deferred > 0 ? `${plural(deferred, 'built-in tool')} deferred` : '']
+  return [
+    extensions > 0 || (deferred === 0 && view.trimmed === 0) ? `${plural(extensions, 'extension')} off` : '',
+    deferred > 0 ? `${plural(deferred, 'built-in tool')} deferred` : '',
+    view.trimmed > 0 ? `${plural(view.trimmed, 'description')} trimmed` : '',
+  ]
     .filter(Boolean)
     .join(', ')
 }
@@ -572,9 +628,9 @@ const summary = (view: GateView): string =>
     ? 'extensions stay off until you turn them on'
     : view.isLate
       ? `${offWords(view)}: refused now, out of the prompt from the next session`
-      : view.offChars === 0
+      : view.offChars + view.trimmedChars === 0
         ? offWords(view)
-        : `${offWords(view)}, about ${tokens(view.offChars)} tokens a call kept out${view.isEstimate ? ' (last session)' : ''}`
+        : `${offWords(view)}, about ${tokens(view.offChars + view.trimmedChars)} tokens a call kept out${view.isEstimate ? ' (last session)' : ''}`
 
 const listText = (): string => {
   const view = buildView()
@@ -582,7 +638,7 @@ const listText = (): string => {
   return [
     `${summary(view)}.`,
     ...view.groups.map(row => `${stateWord(row).padEnd(13)} ${row.key}  ${counts(row) || 'built-in tool'}  ~${tokens(row.chars)}`),
-    'On: /lean on <group> (this repo) or /lean on <group> all (everywhere). Off: /lean off <group> [all]. A heavy built-in tool: /lean defer <tool> [all], /lean front <tool> [all].',
+    'On: /lean on <group> (this repo) or /lean on <group> all (everywhere). Off: /lean off <group> [all]. A heavy built-in tool: /lean defer <tool> [all], /lean front <tool> [all] (an MCP tool too: in front from the start). Shorter built-in descriptions: /lean trim [<tool>] [all], /lean untrim [<tool>] [all].',
   ].join('\n')
 }
 
@@ -663,28 +719,71 @@ export const register: Register = on => {
     const isDeferred = described.isDeferred ?? e.isDeferred === true
     note(group, 'tools', e.tool, isDeferred ? e.tool.length + 1 : described.description.length, providerLabel(provider))
     queueView($)
-    const fresh: Answer = isAllowed(enabled, group) || isDeferred || isLate() ? 'as-given' : { isDeferred: true }
+    const isAllowedHere = isAllowed(enabled, group)
+    // On, and put in front by its own `tool:` key: loaded from the start, so no late ToolSearch load rewrites the cache.
+    const fresh: Answer =
+      isAllowedHere && isDeferred && e.isDeferred === true && isFresh() && isFront(e.tool)
+        ? { isDeferred: false }
+        : isAllowedHere || isDeferred || isLate()
+          ? 'as-given'
+          : { isDeferred: true }
     const answer = settle(`describe:${e.tool}:${e.isDeferred === true ? 'deferred' : 'front'}`, fresh)
     await persist($)
 
-    return answer === 'as-given' ? described : { ...described, isDeferred: true }
+    return described$(described, answer)
   }).catch(($, e, next) => next(e))
 
-  // Built-in tools: a heavy one stays in front unless deferred, here or everywhere, from a session's start.
+  // Built-in tools: a heavy one stays in front unless deferred, and a verbose one's description is trimmed where
+  // its trim is on, here or everywhere, from a session's start.
   on('tool.describe', { tool: /^(?!mcp__)/ }, async ($, e, next) => {
     const described = await next(e)
-    if (e.provider.plugin !== 'engine' || e.tool === 'ToolSearch' || e.isDeferred === true || described.isDeferred === true) {
-      return described
+    if (e.provider.plugin !== 'engine' || e.tool === 'ToolSearch') return described
+    const isEngineDeferred = e.isDeferred === true || described.isDeferred === true
+    if (isEngineDeferred && TRIMS[e.tool] === undefined) {
+      await ensureLoaded($)
+      if (!isFront(e.tool)) return described
     }
     await ensureLoaded($)
     const key = `tool:${e.tool}`
-    noteBuiltin(e.tool, described.description.length)
-    if (groups.has(key)) queueView($)
-    const fresh: Answer = isFresh() && !isOnState(stateOf(key)) ? { isDeferred: true } : 'as-given'
+    if (!isEngineDeferred) noteBuiltin(e.tool, described.description.length)
+    const trimmed = trimOf($, e.tool, described.description)
+    if (groups.has(key) || trimmed !== null) queueView($)
+    const isDeferring = !isEngineDeferred && isFresh() && !isOnState(stateOf(key))
+    // One the engine defers itself, fronted on purpose: loaded from the start, so no late ToolSearch load rewrites the cache.
+    const isFronting = isEngineDeferred && isFresh() && isFront(e.tool)
+    const isTrimming = trimmed !== null && isFresh() && isTrimOn(onList, repoRoot, e.tool)
+    const placed = isDeferring ? { isDeferred: true } : isFronting ? { isDeferred: false } : {}
+    const fresh: Answer =
+      isDeferring || isFronting || isTrimming
+        ? { ...placed, ...(isTrimming && trimmed !== null ? { description: trimmed } : {}) }
+        : 'as-given'
     const answer = settle(`describe:${e.tool}`, fresh)
     await persist($)
 
-    return answer === 'as-given' ? described : { ...described, isDeferred: true }
+    return described$(described, answer)
+  }).catch(($, e, next) => next(e))
+
+  // A tool loaded late through ToolSearch rewrites the prompt cache from the tool list on: at a big context, say once
+  // what it cost and how to have it in front from the start next time, and keep it for the band of the next session here.
+  on('tool.call', { tool: 'ToolSearch' }, async ($, e, next) => {
+    const called = await next(e)
+    if (e.agentId !== undefined || called.deny !== undefined || called.isError === true) return called
+    try {
+      const matches = called.result.matches.filter(name => !toldLate.has(name) && !isFront(name))
+      const tokens = (await $.session.usage()).context.tokens ?? 0
+      if (matches.length > 0 && tokens >= LATE_TIP_TOKENS) {
+        for (const name of matches) toldLate.add(name)
+        await ensureLoaded($)
+        const at = await $.clock.now()
+        lateLoads = mergeLate(await $.store.get(lateKey()), matches.map(tool => ({ tool, tokens, at })), at)
+        await $.store.set(lateKey(), lateLoads)
+        $.ui.toast(lateTip(matches, tokens), { timeoutMs: 10_000 })
+      }
+    } catch (err) {
+      log($, `late load: ${String(err)}`)
+    }
+
+    return called
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: /^mcp__/ }, async ($, e, next) => {
@@ -822,7 +921,16 @@ export const register: Register = on => {
     await ensureLoaded($)
     const [typed = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
     // `defer` and `front` read better for a built-in tool; they are `off` and `on`.
-    const sub = typed === 'defer' ? 'off' : typed === 'front' ? 'on' : typed
+    const sub = typed === 'defer' || typed === 'untrim' ? 'off' : typed === 'front' || typed === 'trim' ? 'on' : typed
+    if (typed === 'trim' || typed === 'untrim') {
+      // `/lean trim`, `/lean trim all`: every trim; `/lean trim PowerShell [all]`: one.
+      const tool = raw === '' || /^(all|everywhere|global|builtins)$/.test(raw) ? null : Object.keys(TRIMS).find(name => name.toLowerCase() === raw.toLowerCase())
+      if (tool === undefined) return { text: `No trim for "${raw}". Trims: ${Object.keys(TRIMS).join(', ')}.` }
+      const isEverywhere = /^(all|everywhere|global)$/.test(tool === null ? raw : scope) || repoRoot === null
+      const key = tool === null ? TRIM_GROUP : `trim:${tool}`
+
+      return { text: await setState($, key, sub === 'off' ? (isEverywhere ? 'off' : 'off-repo') : isEverywhere ? 'global' : 'repo') }
+    }
     if (sub === 'on' || sub === 'off') {
       const key = resolveKey(raw) ?? (typed === 'defer' || typed === 'front' ? resolveKey(`tool:${raw}`) : null)
       if (key === null) return { text: `No group matches "${raw}". /lean list names them.` }
@@ -859,6 +967,14 @@ export const register: Register = on => {
           />
           <Button key="lean-hide" label="Hide" plain dimColor onPress={() => update($, bandHiddenAtom, () => true)} />
         </Box>
+        {view.lateLoads.length > 0 && (
+          <Text dimColor wrap="wrap">
+            lean-gate: sessions here loaded {view.lateLoads.slice(0, 3).map(load => load.tool).join(', ')}
+            {view.lateLoads.length > 3 ? ` and ${view.lateLoads.length - 3} more` : ''} late through ToolSearch, which
+            rewrites the cache from the tool list on. Turn on early what a session will load:{' '}
+            {frontCommand(view.lateLoads[0]?.tool ?? '')} here puts it in front from the start.
+          </Text>
+        )}
         {below}
       </Box>
     )
@@ -876,12 +992,12 @@ export const register: Register = on => {
           </Text>
           <Text dimColor wrap="wrap">
             Off until turned on: MCP servers, skills, hook contexts, agents and mods from plugins and claude.ai. Built-in
-            tools stay in front unless deferred. {view.repoRoot === null ? 'No repository here.' : `Here: ${view.repoRoot}`}
+            tools stay in front unless deferred; their descriptions stay whole unless trimmed. {view.repoRoot === null ? 'No repository here.' : `Here: ${view.repoRoot}`}
           </Text>
         </Box>
         <Box flexDirection="column">
           {view.groups.map(row => {
-            const [onWord, offWord] = row.kind === 'tool' ? ['Front', 'Defer'] : ['On', 'Off']
+            const [onWord, offWord] = row.kind === 'tool' ? ['Front', 'Defer'] : row.kind === 'trim' ? ['Trim', 'Full'] : ['On', 'Off']
             const isOn = isOnState(row.state)
             const hasRepo = view.repoRoot !== null
 

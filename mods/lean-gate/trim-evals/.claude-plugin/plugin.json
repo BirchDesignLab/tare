@@ -1,0 +1,1 @@
+{ "name": "lean-gate-trims", "version": "0.1.0", "description": "Eval arm for lean-gate: every built-in description trim on, nothing else." }
