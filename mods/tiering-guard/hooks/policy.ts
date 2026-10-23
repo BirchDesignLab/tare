@@ -1,9 +1,21 @@
 // Pure rules: which model a subagent dispatch gets, what is refused, and the status text.
 import type { Mix } from '../types'
+import { parseRoutes } from './route'
+import type { Kind, Route } from './route'
 
 export type NoModel = 'default' | 'refuse' | 'allow'
 export type HighEffort = 'ask' | 'allow' | 'refuse'
-export type Config = { noModel: NoModel; table: Record<string, string>; blockFable: boolean; highEffort: HighEffort }
+export type Config = {
+  noModel: NoModel
+  table: Record<string, string>
+  blockFable: boolean
+  highEffort: HighEffort
+  /** Classify a dispatch with no model and route it by kind; off, the type table alone decides. */
+  router: boolean
+  routes: Record<Kind, Route>
+  /** Hold siblings spawned together until the first has written the shared prefix. */
+  stagger: boolean
+}
 
 /** Built-in types run on the main model unless given one; `*` is every type the table does not name. */
 export const DEFAULT_TABLE: Record<string, string> = {
@@ -19,7 +31,7 @@ export const DEFAULT_TABLE: Record<string, string> = {
 export const OWN_PREFIX = 'tiering-guard:'
 export const KEEP = 'keep'
 
-export const EMPTY_MIX: Mix = { models: {}, defaulted: 0, refused: 0 }
+export const EMPTY_MIX: Mix = { models: {}, defaulted: 0, routed: 0, refused: 0 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
@@ -40,13 +52,18 @@ export const parseTable = (json: string): { table: Record<string, string>; error
 export const configOf = (options: Record<string, unknown>): { cfg: Config; error?: string } => {
   const noModel = str(options.noModel)
   const highEffort = str(options.highEffort)
-  const { table, error } = parseTable(str(options.typeModels))
+  const { table, error: tableError } = parseTable(str(options.typeModels))
+  const { routes, error: routeError } = parseRoutes(str(options.routeModels))
+  const error = [tableError, routeError].filter(x => x !== undefined).join('; ') || undefined
   return {
     cfg: {
       noModel: noModel === 'refuse' || noModel === 'allow' ? noModel : 'default',
       table,
       blockFable: options.blockFable === true,
       highEffort: highEffort === 'allow' || highEffort === 'refuse' ? highEffort : 'ask',
+      router: options.router !== false,
+      routes,
+      stagger: options.stagger !== false,
     },
     ...(error === undefined ? {} : { error }),
   }
@@ -111,12 +128,14 @@ export const lowered = <T extends { effort?: string; subagent_type?: string }>(i
   return { ...input, effort: 'high' }
 }
 
-export const counted = (mix: Mix, model: string, wasDefaulted: boolean): Mix => {
+export const counted = (mix: Mix, model: string, how: 'given' | 'defaulted' | 'routed'): Mix => {
   const key = family(model)
   return {
     ...mix,
     models: { ...mix.models, [key]: (mix.models[key] ?? 0) + 1 },
-    defaulted: mix.defaulted + (wasDefaulted ? 1 : 0),
+    defaulted: mix.defaulted + (how === 'defaulted' ? 1 : 0),
+    // A mix stored before the router had no count.
+    routed: (mix.routed ?? 0) + (how === 'routed' ? 1 : 0),
   }
 }
 
@@ -125,11 +144,12 @@ export const refusedOne = (mix: Mix): Mix => ({ ...mix, refused: mix.refused + 1
 const ORDER = ['haiku', 'sonnet', 'opus', 'fable']
 const rank = (m: string): number => (ORDER.indexOf(m) + 1 || 99)
 
-/** `agents haiku 3 · sonnet 1 · 1 defaulted · 1 refused`; undefined before the session's first dispatch. */
+/** `agents haiku 3 · sonnet 1 · 2 routed · 1 defaulted · 1 refused`; undefined before the session's first dispatch. */
 export const statusText = (mix: Mix): string | undefined => {
   const models = Object.entries(mix.models).sort(([a], [b]) => rank(a) - rank(b))
   if (models.length === 0 && mix.refused === 0) return undefined
   const parts = models.map(([m, n]) => `${m} ${n}`)
+  if ((mix.routed ?? 0) > 0) parts.push(`${mix.routed} routed`)
   if (mix.defaulted > 0) parts.push(`${mix.defaulted} defaulted`)
   if (mix.refused > 0) parts.push(`${mix.refused} refused`)
   return `agents ${parts.join(' · ')}`

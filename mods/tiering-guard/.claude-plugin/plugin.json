@@ -1,8 +1,10 @@
 {
   "name": "tiering-guard",
-  "version": "1.1.1",
-  "description": "Subagent model and effort guard: a dispatch with no model gets its type's default (or is refused), Fable can be blocked, xhigh and max ask first, and tiered agent types ship with it.",
-  "author": { "name": "THobbs23" },
+  "version": "1.2.0",
+  "description": "Subagent model and effort guard: a dispatch with no model is routed by a Haiku classification of its task (or gets its type's default, or is refused), siblings are staggered to share their cached prefix, Fable can be blocked, xhigh and max ask first with the fan-out's price (Workflow launches too), and tiered agent types ship with it.",
+  "author": {
+    "name": "THobbs23"
+  },
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -11,7 +13,11 @@
       "title": "Dispatch with no model",
       "description": "default: give it its type's model from the table; refuse: refuse it; allow: let the engine decide (often the main model).",
       "default": "default",
-      "options": ["default", "refuse", "allow"]
+      "options": [
+        "default",
+        "refuse",
+        "allow"
+      ]
     },
     "typeModels": {
       "type": "string",
@@ -30,7 +36,29 @@
       "title": "Effort xhigh or max",
       "description": "ask: ask first; allow: let it run; refuse: refuse it.",
       "default": "ask",
-      "options": ["ask", "allow", "refuse"]
+      "options": [
+        "ask",
+        "allow",
+        "refuse"
+      ]
+    },
+    "router": {
+      "type": "boolean",
+      "title": "Route by task",
+      "description": "A dispatch with no model: a Haiku classification of its task (lookup, research, mechanical edit, judgment) picks model and effort from routeModels. Off: the type table alone.",
+      "default": true
+    },
+    "routeModels": {
+      "type": "string",
+      "title": "Model and effort per task kind (JSON)",
+      "description": "Kind to \"<model> [low|medium|high|xhigh|max]\", over the built-in routes: lookup haiku, research sonnet medium, mechanical edit sonnet low, judgment opus medium. Explore, Plan and claude-code-guide stay at sonnet or below.",
+      "default": ""
+    },
+    "stagger": {
+      "type": "boolean",
+      "title": "Stagger siblings",
+      "description": "Hold a subagent spawned beside a sibling of the same type and model (up to 7 s) until the first has written the shared prompt prefix, so it reads it from cache.",
+      "default": true
     }
   }
 }

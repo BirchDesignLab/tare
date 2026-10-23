@@ -5,6 +5,8 @@ export type Mix = {
   models: Record<string, number>
   /** Dispatches with no model that got their type's default. */
   defaulted: number
+  /** Dispatches with no model the router classified and routed (absent in a mix stored before the router). */
+  routed?: number
   /** Dispatches refused (no model under refuse, Fable, effort). */
   refused: number
 }
