@@ -3,7 +3,7 @@
 ## State
 
 - Branch `master`, no remote, not pushed. Commit `bbacc26`: `mods/handoff` (new), `mods/usage-meter` (1.2.1), `scripts/probes/handoff-fork/`, the marketplace entry; then this handoff.
-- **handoff 0.1.0 is not installed.** The marketplace lists it; install waits for the user's go-ahead in this session. After install, lean-gate hides it until `/lean on handoff all`.
+- **handoff 0.1.0 is installed at user scope** (user's go-ahead, 10-23-26), read from `mods/handoff`, defaults for all five options. lean-gate lists it `off mod:handoff`: a fresh session does not know `/handoff` until `/lean on handoff all`.
 - usage-meter **1.2.1** is read from its folder by the user-scope install: new sessions load it (a live terminal session already showed `Hand off Hide` on the handover row); open sessions keep 1.2.0 until `/reload-plugins`.
 - Checks: `claude plugin test mods/handoff` 9 pass; `mods/usage-meter` 34 pass (33 old, 1 new); `claude plugin validate` passes for both and the marketplace; `scripts\typecheck-mod.ps1` clean for both; usage-meter's `backfill.check.mjs` passes. handoff has no icon yet (validate's one warning: `scripts/icons/make-icons.mjs` was outside this session's paths).
 - `mods/lean-gate/scripts/describe-dump/` and `dump-descriptions.ps1` are another session's (P3-8), untouched.
@@ -59,7 +59,7 @@ Same facts; the fork was more exact on commit state, missed a "Conventions" sect
 
 ## Open
 
-1. Install at user scope with the user's go-ahead (`claude plugin install handoff@generic-build-tools`), then `/lean on handoff all`, then `/reload-plugins` in open sessions (usage-meter 1.2.1).
+1. The user: `/lean on handoff all`, then `/reload-plugins` in open sessions (handoff, usage-meter 1.2.1).
 2. Desktop eye check: `/handoff` in a warm session, the pane, Start fresh (box filled after /clear), Hand off on the band, Hand off instead in the cold-send ask.
 3. An icon for handoff (add it to `scripts/icons/make-icons.mjs`).
 4. Measure: `context-bands.mjs` before/after; usage-meter's ledger does not see forks (the handoff pane prices them).
