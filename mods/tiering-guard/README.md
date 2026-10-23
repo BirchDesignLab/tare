@@ -6,6 +6,10 @@
 
 <sub>A terminal session, rendered from the Terminal panel's text with `scripts/screenshots/term-to-svg.mjs`.</sub>
 
+<img src="screenshots/effort-dialog-desktop.png" alt="The same dialog in the desktop app" width="480">
+
+<sub>The same dialog in the desktop app.</sub>
+
 ## What you see
 
 | Where | What |

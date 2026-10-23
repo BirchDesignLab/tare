@@ -6,6 +6,10 @@ Claude Code mods and plugins that make usage visible, keep the prompt lean and k
 
 <sub>A terminal session, rendered from the Terminal panel's text with `scripts/screenshots/term-to-svg.mjs`.</sub>
 
+![The desktop app: usage-meter's band above the prompt, the three status entries in the footer and their popover](docs/screenshots/desktop-status.png)
+
+<sub>The desktop app: usage-meter's band above the prompt, the status entries in the footer, all three in its popover.</sub>
+
 ## The suite
 
 | | Plugin | What it does | Where it shows | On by default with lean-gate |
