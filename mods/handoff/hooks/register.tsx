@@ -28,6 +28,8 @@ const RECALL = 'mcp__handoff__recall'
 const MINUTE = 60_000
 const draftAtom = atom({ plugin: 'handoff', key: 'draft' } as const, null)
 const busyAtom = atom({ plugin: 'handoff', key: 'busy' } as const, null)
+// A demo handoff (sample data, never written): the pane shows it in place of the real one until Close, Start fresh or `/handoff demo off`.
+const demoAtom = atom({ plugin: 'handoff', key: 'demo' } as const, null)
 
 type Ttl = '5m' | '1h'
 type Config = { dir: string; transcriptModel: string; recall: boolean; coldOfferTokens: number; cacheTtl: string }
@@ -95,7 +97,7 @@ const start = async ($: Engine): Promise<void> => {
   await $.command.register({
     name: 'handoff',
     description: "Write this session's handoff (from the cache), review it, start fresh with its resume prompt",
-    argumentHint: '[transcript | open]',
+    argumentHint: '[transcript | open | demo <id>]',
   })
   // A resumed session that compacted before: its saved spans are searchable again.
   if (cfg.recall && (await listed($, await spanDir($))).length > 0) await registerRecall($)
@@ -178,7 +180,7 @@ const writeHandoff = async ($: Engine, mode: 'auto' | 'transcript', over?: strin
     }
     await update($, draftAtom, () => draft)
     const isShown = await openPane($, text.split('\n').length + 5)
-    $.ui.toast(`saved ${rel}: ${isShown ? 'review it in the pane' : '/handoff open reviews it'}.`, { timeoutMs: 8000 })
+    $.ui.toast(savedToast(rel, isShown), { timeoutMs: 8000 })
   } finally {
     await update($, busyAtom, () => null)
   }
@@ -192,6 +194,95 @@ const startFresh = async ($: Engine): Promise<void> => {
   await $.command.run({ command: 'clear', args: '' })
   const filled = await $.prompt.fill({ text: d.resume }).catch(() => ({ isFilled: false }))
   if (!filled.isFilled) $.ui.toast(`cleared; the resume prompt is in ${d.rel} under "Resume prompt".`, { timeoutMs: 10_000 })
+}
+
+const savedToast = (rel: string, isShown: boolean): string =>
+  `saved ${rel}: ${isShown ? 'review it in the pane' : '/handoff open reviews it'}.`
+
+const coldToast = (tokens: number, rebuild: number): string =>
+  `resumed cold at ${tok(tokens)}: the first prompt writes it again, about ${usd(rebuild)}. /handoff writes a handoff from the transcript instead, no rebuild, and starts fresh from it.`
+
+const DEMO_IDS = 'pane, toast-saved, toast-cold, off'
+const DEMO_REL = 'docs/handoffs/10-23-26-demo.md'
+const DEMO_BODY = [
+  '# Handoff 10-23-26: demo',
+  '',
+  '## State',
+  '',
+  '- This is sample data: nothing was written and no model was called.',
+  '- The cache pack is built; tests green.',
+  '',
+  '## Resume prompt',
+  '',
+  '```',
+  'Continue the demo. Read {{HANDOFF}} first.',
+  '```',
+  '',
+].join('\n')
+
+/** The sample draft the demo pane shows: what a fork-written handoff looks like after the save. */
+const demoDraft = (at: number): Draft => {
+  const text = fillPath(DEMO_BODY, DEMO_REL)
+
+  return {
+    path: DEMO_REL,
+    rel: DEMO_REL,
+    text,
+    resume: resumePromptOf(text),
+    via: 'fork',
+    model: 'claude-opus-5-5',
+    input: 354,
+    read: 288_808,
+    written: 13_261,
+    output: 4_551,
+    cost: 0.26,
+    ms: 41_000,
+    at,
+  }
+}
+
+/** Closes the demo pane and forgets the sample; true when there was one. */
+const clearDemo = async ($: Engine): Promise<boolean> => {
+  if ((await read($, demoAtom)) === null) return false
+  await update($, demoAtom, () => null)
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+
+  return true
+}
+
+/** The pane's Start fresh on the sample: the resume prompt goes in the box, /clear is skipped. */
+const startFreshDemo = async ($: Engine, d: Draft): Promise<void> => {
+  await clearDemo($)
+  const filled = d.resume === null ? { isFilled: false } : await $.prompt.fill({ text: d.resume }).catch(() => ({ isFilled: false }))
+  $.ui.toast(
+    `demo: Start fresh would run /clear (skipped) and ${filled.isFilled ? 'put the resume prompt in the box (done)' : 'put the resume prompt in the box'}.`,
+    { timeoutMs: 8000 },
+  )
+}
+
+/** /handoff demo <id>: a surface through the real drawing code with sample data; nothing is written, forked or cleared. */
+const demo = async ($: Engine, id: string): Promise<string> => {
+  if (id === 'off') return (await clearDemo($)) ? 'demo off: the sample handoff is cleared.' : 'demo off: nothing to clear.'
+  if (id === 'toast-saved') {
+    $.ui.toast(`${savedToast(DEMO_REL, true)} (demo)`, { timeoutMs: 8000 })
+
+    return 'demo toast-saved: the saved toast is up.'
+  }
+  if (id === 'toast-cold') {
+    $.ui.toast(`${coldToast(300_000, 2.4)} (demo)`, { timeoutMs: 15_000 })
+
+    return 'demo toast-cold: the cold-resume toast is up.'
+  }
+  if (id === 'pane') {
+    if ((await read($, busyAtom)) !== null) return 'a handoff is being written for real: try the demo after it.'
+    const sample = demoDraft(await $.clock.now())
+    await update($, demoAtom, () => sample)
+    const isShown = await openPane($, DEMO_BODY.split('\n').length + 5)
+
+    return isShown ? 'demo pane: the Handoff pane shows a sample handoff (Close or /handoff demo off clears it).' : 'demo pane: no surface placed the pane here.'
+  }
+
+  return `demo ids: ${DEMO_IDS}`
 }
 
 const viaLine = (d: Draft): string =>
@@ -243,10 +334,7 @@ export const register: Register = (on, options) => {
     const tokens = e.context_tokens ?? 0
     if (e.source === 'resume' && e.prompt_cache_likely_expired === true && cfg.coldOfferTokens > 0 && tokens >= cfg.coldOfferTokens) {
       const rebuild = e.estimated_cache_write_usd ?? rebuildOf(e.model ?? '', tokens, ttl)
-      $.ui.toast(
-        `resumed cold at ${tok(tokens)}: the first prompt writes it again, about ${usd(rebuild)}. /handoff writes a handoff from the transcript instead, no rebuild, and starts fresh from it.`,
-        { timeoutMs: 15_000 },
-      )
+      $.ui.toast(coldToast(tokens, rebuild), { timeoutMs: 15_000 })
     }
 
     return answered
@@ -254,6 +342,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'handoff' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
+    if (arg === 'demo' || arg.startsWith('demo ')) return { text: await demo($, arg.slice(4).trim()) }
     if (arg === 'open') {
       const d = await read($, draftAtom)
       if (d === null) return { text: 'no handoff yet in this session: /handoff writes one.' }
@@ -329,28 +418,35 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const busy = await read($, busyAtom)
-    const d = await read($, draftAtom)
+    const sample = await read($, demoAtom)
+    const isDemo = sample !== null
+    const d = sample ?? (await read($, draftAtom))
     if (busy !== null) return <Text dimColor>{busy}</Text>
     if (d === null) return <Text dimColor>No handoff yet in this session: /handoff writes one.</Text>
 
     return (
       <Box flexDirection="column">
-        <Text bold>{d.rel}</Text>
+        <Text bold>{isDemo ? `${d.rel} (demo)` : d.rel}</Text>
         <Text dimColor wrap="wrap">
           {viaLine(d)}
         </Text>
         <Box flexDirection="row" gap={1}>
           {d.resume !== null && (
-            <Button key="fresh" label="Start fresh" variant="primary" onPress={() => void startFresh($)} />
+            <Button key="fresh" label="Start fresh" variant="primary" onPress={() => void (isDemo ? startFreshDemo($, d) : startFresh($))} />
           )}
           <Button
             key="again"
             label="Write again"
             onPress={() => {
+              if (isDemo) {
+                $.ui.toast('demo: Write again would rewrite the same file from the cache.', { timeoutMs: 6000 })
+
+                return
+              }
               void writeHandoff($, 'auto', d.path).catch(err => log($, `handoff write: ${String(err)}`))
             }}
           />
-          <Button key="close" label="Close" role="dismiss" onPress={() => void $.ui.close({ id: PANE })} />
+          <Button key="close" label="Close" role="dismiss" onPress={() => void (isDemo ? clearDemo($) : $.ui.close({ id: PANE }))} />
         </Box>
         {d.resume === null ? (
           <Text color="warning">No resume prompt found (a fenced block under "Resume prompt"): Start fresh needs one.</Text>

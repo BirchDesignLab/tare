@@ -1,6 +1,6 @@
 {
   "name": "handoff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hand off at the line: a fork writes the session's handoff from the prompt cache in the repo's own format, a pane to review it, then a fresh start with its resume prompt in the box. Compactions keep the span they drop, searchable with a recall tool.",
   "author": { "name": "THobbs23" },
   "license": "MIT",

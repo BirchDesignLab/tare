@@ -26,6 +26,7 @@ Urgent means: an `ASK:` line naming `blocked` or `urgent`, a capital `URGENT` or
 | `/inbox off` | Back to messages as they come; delivers what is held. |
 | `/inbox now` | Deliver what is held. |
 | `/inbox` | What is held and the settings. |
+| `/inbox demo <id>` | Fires one surface with sample data (two held messages from lane-a and lane-b, digest in 7m), through the real drawing code: `band` (the band above the prompt; Deliver now only clears it and toasts), `status` (the status entry `inbox 2 held · digest 7m`). Nothing is held, delivered or marked. `/inbox demo off` clears both and restores the real status; `/inbox demo` lists the ids. |
 
 ## How it works
 

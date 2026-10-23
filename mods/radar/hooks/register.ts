@@ -1,7 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import type { UiNotifyResult } from 'claude-code'
+
 import type { Told } from '../types'
+import { DEMO_NOTIFY_TEXT, DEMO_STATUS_MS, demoIds, demoStatusText, parseDemo } from './demo'
 import {
   GIT_ARGV,
   PR_ARGV,
@@ -75,6 +78,8 @@ let lastActivity = 0
 let baselineGit = ''
 let lastWriteAt = 0
 let cwdUnsure = false
+/** While a status demo is on: when it ends (clock ms). The watched state is never touched by a demo. */
+let demoStatusUntil = 0
 
 let queue: RadarEvent[] = []
 let queuedAt = 0
@@ -92,7 +97,15 @@ const guard = async ($: EngineInterface, what: string, fn: () => Promise<void>):
 }
 
 const showStatus = async ($: EngineInterface): Promise<void> => {
-  $.ui.status(statusText(git, remote, await $.clock.now()))
+  const now = await $.clock.now()
+  $.ui.status(demoStatusUntil > now ? demoStatusText(now) : statusText(git, remote, now))
+}
+
+/** A native notification; where none is sent (the desktop has no surface for it), a toast with the same news. */
+const notifyNews = async ($: EngineInterface, text: string): Promise<UiNotifyResult | null> => {
+  const sent = await $.ui.notify(text, { title: 'radar' }).catch(() => null)
+  if (sent === null || !sent.isSent) $.ui.toast(text, { timeoutMs: 15_000 })
+  return sent
 }
 
 const pollGit = async ($: EngineInterface): Promise<void> => {
@@ -180,7 +193,7 @@ const pollGh = async ($: EngineInterface): Promise<void> => {
       if (queue.length === 0) queuedAt = now
       queue = [...queue, ...found]
       if (isAway(now)) {
-        await $.ui.notify(found.map(f => f.text).join(' '), { title: 'radar' }).catch(() => undefined)
+        await notifyNews($, found.map(f => f.text).join(' '))
       }
     }
     await showStatus($)
@@ -291,7 +304,11 @@ const start = async ($: EngineInterface): Promise<void> => {
   lastActivity = await $.clock.now()
   const override = (await $.env.get('RADAR_GH'))?.trim() ?? ''
   ghCmd = override === '' ? ['gh'] : override.split(/\s+/)
-  await $.command.register({ name: 'radar', description: 'What radar sees: repo, PR, CI, and whether gh is on' })
+  await $.command.register({
+    name: 'radar',
+    description: 'What radar sees: repo, PR, CI, and whether gh is on; /radar demo <notify|status|off> shows a surface with sample data',
+    argumentHint: '[demo <id>]',
+  })
   if ((await $.store.get('welcomed')) !== true) {
     await $.store.set('welcomed', true)
     // The engine puts the plugin's name in front of a toast.
@@ -299,6 +316,27 @@ const start = async ($: EngineInterface): Promise<void> => {
   }
   $.clock.every(TICK_MS, () => void guard($, 'tick', () => tick($)))
   $.clock.after(0, () => void guard($, 'first read', () => tick($)))
+}
+
+// /radar demo <id>: the real notify path and the real status text with sample facts. Changes nothing radar watches.
+const runDemo = async ($: EngineInterface, ask: NonNullable<ReturnType<typeof parseDemo>>): Promise<string> => {
+  if (ask.kind === 'list') return `demo ids: ${demoIds()}`
+  if (ask.kind === 'unknown') return `"${ask.text}" is not a demo id. ${demoIds()}`
+  if (ask.kind === 'off') {
+    demoStatusUntil = 0
+    await showStatus($)
+    return 'demo off.'
+  }
+  if (ask.id === 'notify') {
+    const sent = await notifyNews($, DEMO_NOTIFY_TEXT)
+    if (sent === null) return 'notify: not sent (failed)'
+    return sent.isSent ? `notify: sent via ${sent.channel}` : `notify: not sent (${sent.reason})`
+  }
+  demoStatusUntil = (await $.clock.now()) + DEMO_STATUS_MS
+  await showStatus($)
+  // Back to the real entry when it ends (a poll in between would do the same).
+  $.clock.after(DEMO_STATUS_MS + 100, () => void guard($, 'demo end', () => showStatus($)))
+  return 'status (demo): sample status entry for 2 minutes; /radar demo off clears it.'
 }
 
 const report = async ($: EngineInterface): Promise<string> => {
@@ -334,6 +372,7 @@ const reset = (): void => {
   baselineGit = ''
   lastWriteAt = 0
   cwdUnsure = false
+  demoStatusUntil = 0
   queue = []
   lastWake = 0
   noteDue = false
@@ -354,7 +393,10 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('command.run', { command: 'radar' }, async $ => ({ text: await report($) })).catch(() => ({ text: 'The report failed.' }))
+  on('command.run', { command: 'radar' }, async ($, e) => {
+    const demo = parseDemo(e.args)
+    return { text: demo === null ? await report($) : await runDemo($, demo) }
+  }).catch(() => ({ text: 'The report failed.' }))
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) busy = true

@@ -1,0 +1,16 @@
+{
+  "name": "suite",
+  "version": "0.1.0",
+  "description": "Checks the suite's surfaces by eye: a pane that brings up each mod's band, pane, ask, toast and status entry on demand (each mod's own demo) and records OK or Wrong per surface, terminal and desktop apart.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "resultsDir": {
+      "type": "string",
+      "title": "Results folder",
+      "description": "Where /suite results writes checks-<date>.md. Empty: <Claude config dir>/suite.",
+      "default": ""
+    }
+  }
+}

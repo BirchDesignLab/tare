@@ -9,6 +9,7 @@
 | **`/snapback`** | Snaps the work tree back to before the newest write-capable call: the pane shows `git diff --stat` from now to then, a question asks **Snap back** or **Cancel**, and the answer says what changed (`2 files: 1 goes, 1 reverts`) and which snapshot holds the tree from before, so a snap back can itself be undone. |
 | **`/snapback <n>`** | The same for snapshot `#n`. |
 | **`/snapback list`** | Opens the pane: one row per snapshot, newest first, `#3 · 14:02 · Bash: npm run gen (+1 more) · 3 changed paths · 140 ms`, each with a **Snap back** button. `+1 more` is a later call that found the same tree. |
+| **`/snapback demo <id>`** | Draws a surface with sample data, labelled `(demo)`, to check how it looks: `pane` (the list with three sample rows; each **Snap back** only toasts `demo: would snap back to #n`), `ask` (the real **Snap back** / **Cancel** question with a sample `git diff --stat`; the answer is toasted). Nothing is snapshotted or restored. `demo off` clears it; `demo` alone lists the ids. |
 | **Toast** | Once per install, what the mod does; once per session, a snapshot that failed (the call ran anyway). |
 
 No status entry: the footer is crowded, and a snapshot is silent when it works.

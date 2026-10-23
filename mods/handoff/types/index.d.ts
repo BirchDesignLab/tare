@@ -25,6 +25,8 @@ declare module 'claude-code' {
       draft: Draft | null
       /** What is being written now, for the pane; null when idle. */
       busy: string | null
+      /** A sample handoff the demo pane shows in place of the real one; never written to disk. */
+      demo: Draft | null
     }
   }
 }

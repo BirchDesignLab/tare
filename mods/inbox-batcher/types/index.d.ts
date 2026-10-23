@@ -13,11 +13,18 @@ export type Held = {
   urgent: boolean
 }
 
+/** /inbox demo: sample held messages the band and the status entry show in place of the real ones; never delivered. */
+export type Demo = {
+  band: Held[] | null
+  status: Held[] | null
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'inbox-batcher': {
       manager: boolean
       held: Held[]
+      demo: Demo
     }
   }
 }

@@ -21,6 +21,14 @@
 
 The first session after install says once, in a toast, what the guard does.
 
+## Commands
+
+| Command | Does |
+|---|---|
+| `/tiering` | Answers this session's subagent mix (the status entry's text) and the active settings. |
+| `/tiering demo dialog` | Shows the effort dialog now (Use high, Run at xhigh, Refuse) with a sample price, `3 agents × ~46k cold prefix ≈ $0.69 on opus`, labelled `(demo)`. Nothing is dispatched or counted; the pick is toasted as `demo: would ...`. |
+| `/tiering demo off` | Clears demo state. `/tiering demo` alone lists the ids. |
+
 ## What it does
 
 - **A dispatch with no model is routed by its task**: Haiku classifies the description and the head of the prompt as lookup, research, mechanical edit or judgment, and `routeModels` maps that to model and effort (built in: haiku; sonnet medium; sonnet low; opus medium). Explore, Plan and claude-code-guide only read, so they stay at sonnet or below. The effort is set on each of the agent's requests; an effort the Agent call gave itself stands. A classification that fails or names no kind falls back to the type table.

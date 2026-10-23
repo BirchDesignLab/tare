@@ -13,6 +13,7 @@
     { "name": "papercut", "source": "./mods/papercut" },
     { "name": "inbox-batcher", "source": "./mods/inbox-batcher" },
     { "name": "coach", "source": "./mods/coach" },
-    { "name": "handoff", "source": "./mods/handoff" }
+    { "name": "handoff", "source": "./mods/handoff" },
+    { "name": "suite", "source": "./mods/suite" }
   ]
 }

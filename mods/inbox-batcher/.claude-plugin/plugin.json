@@ -1,6 +1,6 @@
 {
   "name": "inbox-batcher",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "For a manager session with lanes: holds peer messages while idle and delivers one digest every few minutes (at once when one is urgent or blocked), and checks lanes' stop messages against the one-message format.",
   "author": { "name": "THobbs23" },
   "license": "MIT",

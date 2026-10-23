@@ -1,6 +1,6 @@
 {
   "name": "radar",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Zero-token watcher for git, the branch's PR and CI: a status entry, a line to the model when something changed, a wake-up turn when CI or a review lands, and fresh answers to the model's own git status and gh pr checks.",
   "author": { "name": "THobbs23" },
   "license": "MIT",

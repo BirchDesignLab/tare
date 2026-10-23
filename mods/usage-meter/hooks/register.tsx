@@ -62,7 +62,7 @@ import type { CacheTtl, PriceRow } from './pricing'
 import { buildReport, countPrs, parseShortstat } from './report'
 import type { RepoOutput } from './report'
 
-const VERSION = '1.3.0'
+const VERSION = '1.4.0'
 const PANE = 'usage-meter'
 const WASTE_PANE = 'usage-meter-waste'
 // The keeper's one question over the session's own transcript: four output tokens in the fork-refresh check.
@@ -85,6 +85,7 @@ const monthAtom = atom({ plugin: 'usage-meter', key: 'month' } as const, null)
 const wasteViewAtom = atom({ plugin: 'usage-meter', key: 'wasteView' } as const, null)
 const holdAtom = atom({ plugin: 'usage-meter', key: 'hold' } as const, null)
 const holdsAtom = atom({ plugin: 'usage-meter', key: 'holds' } as const, {})
+const demoAtom = atom({ plugin: 'usage-meter', key: 'demo' } as const, null)
 
 type Engine = EngineInterface
 
@@ -465,17 +466,37 @@ const hasHandoff = async ($: Engine, now: number): Promise<boolean> => {
   return handoffSeen.isListed
 }
 
+// The band's rows, built from figures: alertsFor passes the real ones, /meter demo samples.
+const handoverAlert = (ctx: number, canHandOff: boolean): Alert => ({
+  id: 'handover',
+  level: 'warn',
+  text: `Context ${tok(ctx)} is past the ${tok(cfg.handoverTokens)} handover line: hand off or /compact before it grows.`,
+  ...(canHandOff ? { actions: ['hand-off', 'hide'] as const } : {}),
+})
+
+const cacheExpiringAlert = (left: number, ctx: number, extra: number): Alert => ({
+  id: 'cache',
+  level: 'info',
+  text: `Cache expires in ${dur(left)} on ${tok(ctx)}: a call after that writes it again, about ${usd(extra)} extra.`,
+  actions: ['keep-warm', 'let-go'],
+})
+
+const rateAlert = (r: { kind: string; percentUsed: number; resetsAt?: string }, now: number): Alert => ({
+  id: `rate-${r.kind}`,
+  level: 'warn',
+  text: `${rateLabel(r.kind)} limit at ${Math.round(r.percentUsed)}%${r.resetsAt === undefined ? '' : `, resets ${clockTime(r.resetsAt, now, tzOffset)}`}.`,
+})
+
+const paceAlert = (month: string, projected: number, budget: number, spent: number): Alert => ({
+  id: 'pace',
+  level: 'warn',
+  text: `${monthName(month)} is on pace for ${usd(projected)} against a ${usd(budget)} budget (${usd(spent)} so far).`,
+})
+
 const alertsFor = async ($: Engine, l: Ledger, now: number): Promise<Alert[]> => {
   const alerts: Alert[] = []
   const ctx = mainContext(l) ?? 0
-  if (ctx >= cfg.handoverTokens) {
-    alerts.push({
-      id: 'handover',
-      level: 'warn',
-      text: `Context ${tok(ctx)} is past the ${tok(cfg.handoverTokens)} handover line: hand off or /compact before it grows.`,
-      ...((await hasHandoff($, now)) ? { actions: ['hand-off', 'hide'] as const } : {}),
-    })
-  }
+  if (ctx >= cfg.handoverTokens) alerts.push(handoverAlert(ctx, await hasHandoff($, now)))
   const t = ttl()
   const cacheAt = cacheAtOf(l)
   const hold = (await read($, holdAtom))?.hold ?? null
@@ -501,36 +522,17 @@ const alertsFor = async ($: Engine, l: Ledger, now: number): Promise<Alert[]> =>
               text: `Cache expires in ${dur(left)} on ${tok(ctx)}: the keeper pings in ${dur(k.nextAt - now)} (${k.reason ?? 'planned'}), about ${usd(ping)}.`,
               actions: ['let-go'],
             }
-          : {
-              id: 'cache',
-              level: 'info',
-              text: `Cache expires in ${dur(left)} on ${tok(ctx)}: a call after that writes it again, about ${usd(extra)} extra.`,
-              actions: ['keep-warm', 'let-go'],
-            },
+          : cacheExpiringAlert(left, ctx, extra),
       )
     }
   }
-  for (const r of l.engine.rateLimits) {
-    if (r.percentUsed >= cfg.alertPercent) {
-      alerts.push({
-        id: `rate-${r.kind}`,
-        level: 'warn',
-        text: `${rateLabel(r.kind)} limit at ${Math.round(r.percentUsed)}%${r.resetsAt === undefined ? '' : `, resets ${clockTime(r.resetsAt, now, tzOffset)}`}.`,
-      })
-    }
-  }
+  for (const r of l.engine.rateLimits) if (r.percentUsed >= cfg.alertPercent) alerts.push(rateAlert(r, now))
   const month = await read($, monthAtom)
   const thisMonth = monthKey(now, tzOffset)
   if (cfg.budget > 0 && month !== null && month.month === thisMonth) {
     const spent = month.cost + monthCost(l, thisMonth)
     const projected = pace(spent, thisMonth, now, tzOffset)
-    if (projected > cfg.budget) {
-      alerts.push({
-        id: 'pace',
-        level: 'warn',
-        text: `${monthName(thisMonth)} is on pace for ${usd(projected)} against a ${usd(cfg.budget)} budget (${usd(spent)} so far).`,
-      })
-    }
+    if (projected > cfg.budget) alerts.push(paceAlert(thisMonth, projected, cfg.budget, spent))
   }
   const heavy = [
     /fable|mythos/.test(l.last.mainModel ?? '') ? (l.last.mainModel ?? 'fable') : '',
@@ -812,10 +814,7 @@ const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage, toolUse
       ),
   )
   if (sense?.cause !== undefined && isAvoidable(sense.cause) && sense.missCost >= 0.5) {
-    $.ui.toast(
-      `cache rebuilt (${sense.cause}): ${tok(usage.cache_creation_input_tokens)} written again, about ${usd(sense.missCost)}.`,
-      { timeoutMs: 10_000 },
-    )
+    rebuildToast($, sense.cause, usage.cache_creation_input_tokens, sense.missCost)
   }
   if (rows.length < MAX_ROWS) {
     rows.push([
@@ -845,18 +844,31 @@ const stopIfOver = async ($: Engine): Promise<void> => {
   stoppedFor = why
   const turnId = mainTurnId
   if (turnId !== undefined) $.clock.after(0, () => guard($, 'stop', () => $.turn.abort({ turnId })))
-  const text = `Turn stopped: ${why}. Send a prompt to go on.`
-  $.ui.log(`usage-meter: ${text}`)
-  const sent = await $.ui.notify(text).catch(() => ({ isSent: false as const }))
-  if (!sent.isSent) $.ui.toast(text, { timeoutMs: 15_000 })
+  await stopNotice($, `Turn stopped: ${why}. Send a prompt to go on.`)
 }
+
+/** The stop's notice: a transcript line, a native notification, else a toast (the desktop answers no-surface). */
+const stopNotice = async ($: Engine, text: string): Promise<string> => {
+  $.ui.log(`usage-meter: ${text}`)
+  const sent = await $.ui.notify(text).catch(err => ({ isSent: false as const, reason: `failed: ${String(err).slice(0, 80)}` }))
+  if (sent.isSent) return `sent via ${sent.channel}`
+  $.ui.toast(text, { timeoutMs: 15_000 })
+
+  return `not sent (${sent.reason}), toast shown instead`
+}
+
+const rebuildToast = ($: Engine, cause: MissCause, tokens: number, cost: number, tag = ''): void =>
+  $.ui.toast(`cache rebuilt (${cause}): ${tok(tokens)} written again, about ${usd(cost)}.${tag}`, { timeoutMs: 10_000 })
+
+const receiptLine = ($: Engine, t: TurnTally, stopped?: string, tag = ''): void =>
+  $.ui.log(`usage-meter: ${receiptText(t, stopped)}${tag}`)
 
 /** One dim transcript line after each main turn; the model never reads it. */
 const receipt = ($: Engine, isAborted: boolean): void => {
   const t = turnTally
   turnTally = emptyTally()
   if (!cfg.receipts || t.calls === 0) return
-  $.ui.log(`usage-meter: ${receiptText(t, isAborted && stoppedFor !== undefined ? 'budget' : undefined)}`)
+  receiptLine($, t, isAborted && stoppedFor !== undefined ? 'budget' : undefined)
 }
 
 /** `/meter ask`: Haiku over a summary of this month's and last month's ledgers. */
@@ -1050,9 +1062,16 @@ const priceTag = async ($: Engine, command: string): Promise<'run' | 'later' | '
   // The terminal asks before /model itself; an effort change on a 5.5 model keeps the cache.
   if (command === 'model' && (await $.session.surfaces()).includes('terminal')) return 'run'
   if (command === 'effort' && /-5-5/.test(model)) return 'run'
+
+  return askPrice($, command, ctx, rebuildCost(prices, model, ctx, t))
+}
+
+type PriceChoice = 'run' | 'later' | 'not now'
+
+const askPrice = async ($: Engine, command: string, ctx: number, cost: number, tag = ''): Promise<PriceChoice> => {
   const verb = command === 'reload-plugins' || command === 'mcp' ? 'may rewrite' : 'rewrites'
   const answer = await $.ui
-    .ask(`/${command} ${verb} ${tok(ctx)} cached tokens, about ${usd(rebuildCost(prices, model, ctx, t))}. Run it now?`, [
+    .ask(`${tag}/${command} ${verb} ${tok(ctx)} cached tokens, about ${usd(cost)}. Run it now?`, [
       'Run it now',
       'After the next /clear',
       'Not now',
@@ -1062,8 +1081,21 @@ const priceTag = async ($: Engine, command: string): Promise<'run' | 'later' | '
   return answer === 'Run it now' ? 'run' : answer === 'After the next /clear' ? 'later' : 'not now'
 }
 
+type ColdChoice = 'send' | 'compact' | 'cancel' | 'handoff'
+
+const askCold = async ($: Engine, ctx: number, price: { cold: number; warm: number }, canHandOff: boolean, tag = ''): Promise<ColdChoice> => {
+  const answer = await $.ui
+    .ask(
+      `${tag}The cache is cold on ${tok(ctx)}: this prompt writes it again, about ${usd(price.cold)} (a warm call reads it for ${usd(price.warm)}). Send it?`,
+      ['Send', 'Compact first', ...(canHandOff ? ['Hand off instead'] : []), 'Cancel'],
+    )
+    .catch(() => 'Send')
+
+  return answer === 'Compact first' ? 'compact' : answer === 'Hand off instead' ? 'handoff' : answer === 'Cancel' ? 'cancel' : 'send'
+}
+
 /** The cold-send guard: a prompt about to rewrite a big cold cache asks first. */
-const coldSend = async ($: Engine): Promise<'send' | 'compact' | 'cancel' | 'handoff'> => {
+const coldSend = async ($: Engine): Promise<ColdChoice> => {
   const l = await read($, ledgerAtom)
   const t = ttl()
   const cacheAt = l === null ? undefined : cacheAtOf(l)
@@ -1071,16 +1103,109 @@ const coldSend = async ($: Engine): Promise<'send' | 'compact' | 'cancel' | 'han
   const now = await $.clock.now()
   if (cfg.coldSendTokens <= 0 || l === null || t === undefined || cacheAt === undefined) return 'send'
   if (now < cacheAt + ttlMs(t) || ctx < cfg.coldSendTokens) return 'send'
-  const price = nextCallCost(prices, l.last.mainModel ?? '', ctx, t)
-  const canHandOff = await hasHandoff($, now)
-  const answer = await $.ui
-    .ask(
-      `The cache is cold on ${tok(ctx)}: this prompt writes it again, about ${usd(price.cold)} (a warm call reads it for ${usd(price.warm)}). Send it?`,
-      ['Send', 'Compact first', ...(canHandOff ? ['Hand off instead'] : []), 'Cancel'],
-    )
-    .catch(() => 'Send')
 
-  return answer === 'Compact first' ? 'compact' : answer === 'Hand off instead' ? 'handoff' : answer === 'Cancel' ? 'cancel' : 'send'
+  return askCold($, ctx, nextCallCost(prices, l.last.mainModel ?? '', ctx, t), await hasHandoff($, now))
+}
+
+// `/meter demo <id>`: each surface through its real drawing or asking code, with sample figures and `(demo)` on it.
+// Nothing real changes: no ledger, hold or budget writes, no ping, no command run, no prompt sent.
+const DEMO_IDS = ['band-handover', 'band-cache', 'band-limit', 'band-budget', 'ask-price', 'ask-cold', 'toast-rebuild', 'receipt', 'notify'] as const
+const DEMO_TAG = ' (demo)'
+const DEMO_MODEL = 'claude-opus-5-5'
+const DEMO_CTX = 300_000
+
+const DEMO_WOULD: Record<NonNullable<Alert['actions']>[number], string> = {
+  'keep-warm': 'would keep the cache warm, a ping before each lapse',
+  'let-go': 'would let the cache lapse, no pings this gap',
+  release: 'would stop keeping the cache warm',
+  'hand-off': 'would run /handoff',
+  hide: 'would hide the row until it crosses again',
+}
+
+const PRICE_WOULD: Record<PriceChoice, string> = {
+  run: 'would run /model now',
+  later: 'would run /model after the next /clear',
+  'not now': 'would not run /model; the cache stays warm',
+}
+
+const COLD_WOULD: Record<ColdChoice, string> = {
+  send: 'would send the prompt',
+  compact: 'would compact first, then send',
+  handoff: 'would run /handoff transcript and put the prompt back in the box',
+  cancel: 'would hold the prompt back and put it in the box',
+}
+
+const demoAlert = async ($: Engine, id: string, now: number): Promise<Alert | undefined> => {
+  const t: CacheTtl = '1h'
+  const budget = cfg.budget > 0 ? cfg.budget : 2500
+  const base =
+    id === 'band-handover'
+      ? handoverAlert(Math.max(182_000, cfg.handoverTokens + 32_000), await hasHandoff($, now))
+      : id === 'band-cache'
+        ? cacheExpiringAlert(7 * MINUTE, DEMO_CTX, rebuildCost(prices, DEMO_MODEL, DEMO_CTX, t))
+        : id === 'band-limit'
+          ? rateAlert({ kind: 'five_hour', percentUsed: Math.max(86, cfg.alertPercent), resetsAt: new Date(now + 2 * 60 * MINUTE).toISOString() }, now)
+          : id === 'band-budget'
+            ? paceAlert(monthKey(now, tzOffset), budget * 1.36, budget, budget * 0.76)
+            : undefined
+
+  return base === undefined ? undefined : { ...base, id: `demo-${base.id}`, text: `${base.text}${DEMO_TAG}` }
+}
+
+const isDemo = (alert: Alert): boolean => alert.id.startsWith('demo-')
+
+/** A press on the demo row: says what it would do, and clears the row. */
+const demoPress = async ($: Engine, action: keyof typeof DEMO_WOULD): Promise<void> => {
+  $.ui.toast(`demo: ${DEMO_WOULD[action]}`)
+  await update($, demoAtom, () => null)
+}
+
+const demo = async ($: Engine, id: string | undefined): Promise<string> => {
+  const list = `demo ids: ${DEMO_IDS.join(', ')}; off clears.`
+  if (id === undefined || id === '') return list
+  if (id === 'off') {
+    await update($, demoAtom, () => null)
+
+    return 'demo off: demo state cleared.'
+  }
+  const now = await $.clock.now()
+  const alert = await demoAlert($, id, now)
+  if (alert !== undefined) {
+    await update($, demoAtom, () => alert)
+
+    return `${id}: shown in the band above the prompt${DEMO_TAG}; Hide or /meter demo off clears it.`
+  }
+  if (id === 'ask-price') {
+    const cost = rebuildCost(prices, DEMO_MODEL, DEMO_CTX, '1h')
+    // An ask waits on the person: a timer, not the command's own dispatch.
+    $.clock.after(0, () => guard($, 'demo ask', async () => $.ui.toast(`demo: ${PRICE_WOULD[await askPrice($, 'model', DEMO_CTX, cost, '(demo) ')]}`)))
+
+    return 'ask-price: asking (demo); the answer comes back as a toast, nothing runs.'
+  }
+  if (id === 'ask-cold') {
+    const price = nextCallCost(prices, DEMO_MODEL, DEMO_CTX, '1h')
+    const canHandOff = await hasHandoff($, now)
+    $.clock.after(0, () => guard($, 'demo ask', async () => $.ui.toast(`demo: ${COLD_WOULD[await askCold($, DEMO_CTX, price, canHandOff, '(demo) ')]}`)))
+
+    return 'ask-cold: asking (demo); the answer comes back as a toast, nothing is sent.'
+  }
+  if (id === 'toast-rebuild') {
+    rebuildToast($, 'model switch', 280_000, missCost(prices, DEMO_MODEL, { input_tokens: 10, output_tokens: 500, cache_read_input_tokens: 0, cache_creation_input_tokens: 280_000 }, '1h'), DEMO_TAG)
+
+    return 'toast-rebuild: toast shown (demo).'
+  }
+  if (id === 'receipt') {
+    receiptLine($, { calls: 7, cost: 0.84, polls: 2, errors: 1, rebuild: 0 }, undefined, DEMO_TAG)
+
+    return 'receipt: line written to the transcript (demo).'
+  }
+  if (id === 'notify') {
+    const why = overBudget({ calls: 3, cost: 5.2 }, { usd: 5, calls: 0 }) ?? '$5.20 since your last prompt'
+
+    return `notify: ${await stopNotice($, `(demo) Turn stopped: ${why}. Send a prompt to go on.`)}`
+  }
+
+  return list
 }
 
 const countPrompt = async ($: Engine, now: number): Promise<void> => {
@@ -1101,7 +1226,7 @@ const start = async ($: Engine): Promise<void> => {
   await $.command.register({
     name: 'meter',
     description: 'Usage meter pane: this session, live sessions, the month',
-    argumentHint: '[waste | ask "<question>" | refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait]]',
+    argumentHint: '[waste | ask "<question>" | refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait] | demo <id>]',
   })
   await $.command.register({
     name: 'meter-report',
@@ -1379,6 +1504,7 @@ export const register: Register = (on, options) => {
     const [sub, ...rest] = e.args.trim().split(/\s+/)
     if (sub === 'waste') return { text: await openWaste($) }
     if (sub === 'ask') return { text: await ask($, e.args) }
+    if (sub === 'demo') return { text: await demo($, rest[0]) }
     if (sub === 'report') return { text: await writeReport($, rest[0]) }
     // --wait answers when the backfill is done, for `claude -p`, which exits before a toast.
     if (sub === 'backfill') return { text: rest.includes('--wait') ? await backfill($, rest) : startBackfill($, rest) }
@@ -1398,7 +1524,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const alerts = await read($, alertsAtom)
     const dismissed = await read($, dismissedAtom)
-    const shown = alerts.filter(alert => !dismissed.includes(alert.id))
+    const demoRow = await read($, demoAtom)
+    const shown = [...alerts.filter(alert => !dismissed.includes(alert.id)), ...(demoRow === null ? [] : [demoRow])]
     if (e.props.hasSurvey || shown.length === 0) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
 
@@ -1415,7 +1542,7 @@ export const register: Register = (on, options) => {
                 label="Hide"
                 plain
                 dimColor
-                onPress={() => update($, dismissedAtom, ids => [...ids, alert.id])}
+                onPress={() => (isDemo(alert) ? demoPress($, 'hide') : update($, dismissedAtom, ids => [...ids, alert.id]))}
               />
             ) : (
               alert.actions.map(action => (
@@ -1425,11 +1552,13 @@ export const register: Register = (on, options) => {
                   plain
                   dimColor
                   onPress={() =>
-                    action === 'hide'
-                      ? update($, dismissedAtom, ids => [...ids, alert.id])
-                      : action === 'hand-off'
-                        ? $.command.run({ command: 'handoff', args: '' }).catch(err => log($, `hand off: ${String(err)}`))
-                        : holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)
+                    isDemo(alert)
+                      ? demoPress($, action)
+                      : action === 'hide'
+                        ? update($, dismissedAtom, ids => [...ids, alert.id])
+                        : action === 'hand-off'
+                          ? $.command.run({ command: 'handoff', args: '' }).catch(err => log($, `hand off: ${String(err)}`))
+                          : holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)
                   }
                 />
               ))

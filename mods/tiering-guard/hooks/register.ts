@@ -37,6 +37,20 @@ const bump = async ($: EngineInterface, fn: (m: Mix) => Mix): Promise<void> => {
   }
 }
 
+/** The effort dialog itself: the pick's label or typed text, undefined when dismissed or nobody could be asked. */
+const effortDialog = async ($: EngineInterface, what: string, level: string, cost: string): Promise<string | undefined> => {
+  try {
+    // The safe pick first: Enter on the dialog lowers the effort rather than spending it.
+    return await $.ui.ask(
+      `tiering-guard: ${what} asks for effort ${level}, which spends several times the tokens of high (${cost}). Run it at ${level}?`,
+      { header: 'Effort', options: [LOWER, allowLabel(level), REFUSE] },
+    )
+  } catch {
+    // dismissed, or nobody to ask (-p)
+    return undefined
+  }
+}
+
 /** The ask for xhigh or max, with the fan-out's price; resolves run, lower, or the deny's reason. */
 const askEffort = async (
   $: EngineInterface,
@@ -45,16 +59,7 @@ const askEffort = async (
   cost: string,
 ): Promise<{ kind: 'run' } | { kind: 'lower' } | { kind: 'deny'; why: string }> => {
   if (cfg.highEffort === 'refuse') return { kind: 'deny', why: 'the highEffort setting is refuse. Dispatch at effort high or lower.' }
-  let answer: string | undefined
-  try {
-    // The safe pick first: Enter on the dialog lowers the effort rather than spending it.
-    answer = await $.ui.ask(
-      `tiering-guard: ${what} asks for effort ${level}, which spends several times the tokens of high (${cost}). Run it at ${level}?`,
-      { header: 'Effort', options: [LOWER, allowLabel(level), REFUSE] },
-    )
-  } catch {
-    // dismissed, or nobody to ask (-p)
-  }
+  const answer = await effortDialog($, what, level, cost)
   if (answer === allowLabel(level)) return { kind: 'run' }
   if (answer === LOWER) return { kind: 'lower' }
   if (answer === REFUSE) {
@@ -69,6 +74,40 @@ const askEffort = async (
     why: 'nobody answered the question (dismissed, or no one to ask). Dispatch at effort high or lower, or ask the user first.',
   }
 }
+
+const DEMO_IDS = ['dialog']
+const demoList = (): string => `demo ids: ${DEMO_IDS.join(', ')}. /tiering demo off clears.`
+// Bumped by `demo off`, so a pick on a dialog left open after it is not toasted.
+let demoRun = 0
+
+/** What a pick on the demo dialog would have done; nothing is dispatched. */
+const demoPick = (pick: string | undefined, level: string): string => {
+  if (pick === allowLabel(level)) return `demo: would run it at ${level}`
+  if (pick === LOWER) return 'demo: would run it at high'
+  if (pick === REFUSE) return 'demo: would refuse it'
+  if (pick === undefined) return 'demo: dialog dismissed, it would be refused'
+  return `demo: would follow your answer: "${pick}"`
+}
+
+/**
+ * `/tiering demo dialog`: the real effort dialog with a sample fan-out price. The ask runs after the command
+ * returns (a command hook is one the caller waits on), and the pick is toasted; nothing is dispatched.
+ */
+const demoDialog = ($: EngineInterface): string => {
+  const run = demoRun
+  $.clock.after(0, () => {
+    effortDialog($, 'a demo dispatch (demo)', 'xhigh', fanOutText(3, 'opus'))
+      .then(pick => (run === demoRun ? $.ui.toast(demoPick(pick, 'xhigh')) : undefined))
+      .catch(() => undefined)
+  })
+  return 'demo: the xhigh dialog is up, nothing is dispatched (the pick is toasted).'
+}
+
+const settingsText = (c: Config): string =>
+  [
+    `noModel ${c.noModel} · highEffort ${c.highEffort} · blockFable ${c.blockFable ? 'on' : 'off'}`,
+    `router ${c.router ? 'on' : 'off'} · stagger ${c.stagger ? 'on' : 'off'}`,
+  ].join('\n')
 
 /** A stream passed through whole, `first` called at its first chunk (the request's prefix is written by then). */
 async function* tapFirst<C, R>(src: AsyncGenerator<C, R>, first: () => void): AsyncGenerator<C, R> {
@@ -91,6 +130,15 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    try {
+      await $.command.register({
+        name: 'tiering',
+        description: "tiering-guard: this session's subagent mix and settings; demo dialog",
+        argumentHint: '[demo dialog | demo off]',
+      })
+    } catch {
+      // a command only
+    }
     if (configError !== undefined) $.ui.log(`tiering-guard: ${configError}`, { to: 'debug' })
     $.ui.status(statusText(await read($, mixAtom)))
     try {
@@ -106,6 +154,21 @@ export const register: Register = (on, options) => {
       // a welcome only
     }
     return started
+  })
+
+  on('command.run', { command: 'tiering' }, async ($, e) => {
+    const [sub = '', id = ''] = e.args.trim().split(/\s+/)
+    if (sub === 'demo') {
+      if (id === 'off') {
+        demoRun += 1
+        return { text: 'demo cleared.' }
+      }
+      if (id === 'dialog') return { text: demoDialog($) }
+      return { text: demoList() }
+    }
+    const mix = statusText(await read($, mixAtom))
+
+    return { text: `${mix ?? 'no subagents dispatched yet'}\n${settingsText(cfg)}` }
   })
 
   on('agent.spawn', async ($, e, next) => {

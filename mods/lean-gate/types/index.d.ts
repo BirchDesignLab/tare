@@ -73,6 +73,8 @@ declare module 'claude-code' {
     'lean-gate': {
       view: GateView | null
       isBandHidden: boolean
+      /** `/lean demo band`: the session-open band is up with sample figures, whatever the real one's state. Never persisted as a setting. */
+      isDemoBand: boolean
       /** Main-thread prompts since lean-gate loaded: the band shows until the second, since the desktop starts a session's engine only at the first. */
       turnsSeen: number
       /** What the model was not shown, by group and item, so turning a group on mid-session can tell it. */

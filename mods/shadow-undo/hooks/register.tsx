@@ -1,15 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Info, Preview, Snap } from '../types'
+import type { Demo, Info, Preview, Snap } from '../types'
 import { describeCall, needsSnapshot, parseAgentList } from './classify'
 import type { CallFacts } from './classify'
+import { demoIds, demoWords, parseDemo, samplePane, samplePreview } from './demo'
 import { callLabel, changeSummary, median, paneRows, parseArgs, plural, SHOWN, snapRow, STAT_LINES } from './format'
 import * as G from './git'
 
 const snapsAtom = atom({ plugin: 'shadow-undo', key: 'snaps' } as const, [] as Snap[])
 const previewAtom = atom({ plugin: 'shadow-undo', key: 'preview' } as const, null as Preview | null)
 const infoAtom = atom({ plugin: 'shadow-undo', key: 'info' } as const, { root: null, lastError: null } as Info)
+
+const demoAtom = atom({ plugin: 'shadow-undo', key: 'demo' } as const, null as Demo | null)
 
 const PANE = 'shadow-undo'
 const COMMAND = 'snapback'
@@ -96,9 +99,19 @@ const beforeCall = async ($: EngineInterface, facts: CallFacts & { description?:
 }
 
 const openPane = async ($: EngineInterface): Promise<void> => {
-  const snaps = await read($, snapsAtom)
-  const preview = await read($, previewAtom)
+  const demo = await read($, demoAtom)
+  const snaps = demo?.snaps ?? (await read($, snapsAtom))
+  const preview = demo === null ? await read($, previewAtom) : demo.preview
   await $.ui.open({ id: PANE, title: 'Snapshots', rows: paneRows(snaps.length, preview?.stat.length ?? 0) })
+}
+
+// The question: Snap back or Cancel. A failed or dismissed question is Cancel.
+const askSnapBack = async ($: EngineInterface, question: string): Promise<string> => {
+  try {
+    return await $.ui.ask(question, { options: [RESTORE, CANCEL], header: 'Snap back' })
+  } catch {
+    return CANCEL
+  }
 }
 
 type Outcome = { text: string; restored: boolean }
@@ -121,15 +134,7 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
   await update($, previewAtom, () => ({ n, line: callLabel(target), summary, stat }))
   await openPane($)
 
-  let answer = CANCEL
-  try {
-    answer = await $.ui.ask(`Snap the work tree back to #${n}, before ${callLabel(target)}? ${summary}.`, {
-      options: [RESTORE, CANCEL],
-      header: 'Snap back',
-    })
-  } catch {
-    answer = CANCEL
-  }
+  const answer = await askSnapBack($, `Snap the work tree back to #${n}, before ${callLabel(target)}? ${summary}.`)
   await update($, previewAtom, () => null)
   await openPane($)
   if (answer !== RESTORE) return { text: `Left as it is; nothing restored.`, restored: false }
@@ -159,6 +164,36 @@ const pressSnapBack = async ($: EngineInterface, n: number): Promise<void> => {
   }
 }
 
+const clearDemo = async ($: EngineInterface): Promise<boolean> => {
+  const was = (await read($, demoAtom)) !== null
+  if (was) await update($, demoAtom, () => null)
+  return was
+}
+
+// /snapback demo <id>: the real pane and the real question with sample data. Never snapshots, restores or touches git;
+// a button on it only toasts what it would do.
+const runDemo = async ($: EngineInterface, rest: string): Promise<string> => {
+  const ask = parseDemo(rest)
+  if (ask.kind === 'list') return `demo ids: ${demoIds()}`
+  if (ask.kind === 'unknown') return `"${ask.text}" is not a demo id. ${demoIds()}`
+  if (ask.kind === 'off') {
+    if (await clearDemo($)) await $.ui.close({ id: PANE })
+    return 'demo off.'
+  }
+  if (ask.id === 'pane') {
+    await update($, demoAtom, () => samplePane())
+    await openPane($)
+    return 'pane (demo): three sample snapshots; Snap back only toasts. /snapback demo off clears it.'
+  }
+  const sample = samplePreview()
+  await update($, demoAtom, () => sample)
+  await openPane($)
+  const answer = await askSnapBack($, `Snap the work tree back to #3, before Bash: npm run gen (+1 more)? ${sample.preview?.summary ?? ''}. (demo)`)
+  const would = answer === RESTORE ? 'would snap back to #3' : 'left as it is'
+  $.ui.toast(`demo: ${would}`)
+  return `ask (demo): answered ${answer}; ${would}, nothing restored.`
+}
+
 const pruneAll = async ($: EngineInterface, own: string | null): Promise<void> => {
   if (repo === null) return
   try {
@@ -176,8 +211,8 @@ export const register: Register = (on, options) => {
     const started = await next(e)
     await $.command.register({
       name: COMMAND,
-      description: 'Snap the work tree back to before a shell or agent call: /snapback [n], or /snapback list for the pane',
-      argumentHint: '[n | list]',
+      description: 'Snap the work tree back to before a shell or agent call: /snapback [n], /snapback list for the pane, /snapback demo for sample surfaces',
+      argumentHint: '[n | list | demo]',
     })
     try {
       repo = await G.repoOf(runnerOf($), e.cwd)
@@ -237,9 +272,19 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: COMMAND }, async ($, e) => {
+    // First, before any other reading of the arguments: a demo never reaches the restore.
+    const demoRest = demoWords(e.args)
+    if (demoRest !== null) {
+      try {
+        return { text: await runDemo($, demoRest) }
+      } catch (err) {
+        return { text: `Demo failed: ${String(err instanceof Error ? err.message : err)}` }
+      }
+    }
     const ask = parseArgs(e.args)
     if (ask.kind === 'bad') return { text: `"${ask.text}" is not a snapshot. /snapback, /snapback <n> or /snapback list.` }
     if (ask.kind === 'list') {
+      await clearDemo($)
       await openPane($)
       return { text: 'Snapshots pane opened.' }
     }
@@ -257,12 +302,15 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    const snaps = await read($, snapsAtom)
-    const preview = await read($, previewAtom)
+    const demo = await read($, demoAtom)
+    const snaps = demo?.snaps ?? (await read($, snapsAtom))
+    const preview = demo === null ? await read($, previewAtom) : demo.preview
     const info = await read($, infoAtom)
     const shown = [...snaps].reverse().slice(0, SHOWN)
     const heading =
-      info.root === null
+      demo !== null
+        ? `${plural(snaps.length, 'snapshot')} (demo)`
+        : info.root === null
         ? 'No git repository here: no snapshots.'
         : `${plural(snaps.length, 'snapshot')} of ${info.root}${snaps.length > 0 ? ` · median ${median(snaps.map(s => s.ms))} ms` : ''}`
 
@@ -285,13 +333,21 @@ export const register: Register = (on, options) => {
         {shown.map(s => (
           <Box key={`row-${s.n}`} flexDirection="row" gap={1}>
             <Text wrap="truncate">{snapRow(s)}</Text>
-            <Button key={`back-${s.n}`} label="Snap back" plain onPress={() => pressSnapBack($, s.n)} />
+            <Button key={`back-${s.n}`} label="Snap back" plain onPress={() => (demo !== null ? $.ui.toast(`demo: would snap back to #${s.n}`) : pressSnapBack($, s.n))} />
           </Box>
         ))}
         <Text dimColor wrap="truncate">
           {info.lastError !== null ? `Last failure: ${info.lastError}. ` : ''}Each is the work tree just before that call; pruned at session end.
         </Text>
-        <Button key="close" label="Close" role="dismiss" onPress={() => $.ui.close({ id: PANE })} />
+        <Button
+          key="close"
+          label="Close"
+          role="dismiss"
+          onPress={async () => {
+            await clearDemo($)
+            await $.ui.close({ id: PANE })
+          }}
+        />
       </Box>
     )
   })

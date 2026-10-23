@@ -122,6 +122,9 @@ describe('route', () => {
 })
 
 // The engine beneath: a spawn resolves to the model it was given (or the parent's), the Agent tool to a plain result.
+// The dialogs the last world asked: the question and its option labels.
+const asked: { question: string; options: string[] }[] = []
+
 const world = (
   on: On,
   answer: () => string,
@@ -132,6 +135,7 @@ const world = (
   const spawned: (string | undefined)[] = []
   const calls: unknown[] = []
   const toasts: string[] = []
+  asked.length = 0
   mock.store(on)
   const clock = mock.clock(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -153,6 +157,7 @@ const world = (
   on('tool.call', (_, e) => {
     if (e.tool === 'AskUserQuestion') {
       const question = e.questions[0]?.question ?? ''
+      asked.push({ question, options: (e.questions[0]?.options ?? []).map(o => o.label) })
       return { result: { questions: e.questions, answers: { [question]: answer() } } }
     }
     calls.push(e)
@@ -304,4 +309,61 @@ test('a workflow at xhigh asks with the price, lowers the script, and Fable is r
   expect((await $.tool.call({ tool: 'Workflow', script })).deny).toContain('effort xhigh refused for this workflow')
   expect((await $.tool.call({ tool: 'Workflow', script: "agent('a', { model: 'fable' })" })).deny).toContain('Fable is blocked')
   expect((await $.tool.call({ tool: 'Workflow', script: "agent('a')" })).deny).toBeUndefined()
+})
+
+const tiering = (args: string) =>
+  ({ command: 'tiering', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as const
+
+test('/tiering answers the session mix and the active settings', async ($, on) => {
+  const w = world(on, () => 'Refuse')
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  await $.session.start(START)
+  expect((await $.command.run(tiering(''))).text).toBe(
+    'no subagents dispatched yet\nnoModel default · highEffort ask · blockFable off\nrouter on · stagger on',
+  )
+  await $.agent.spawn({ ...SPAWN, subagentType: 'Explore' })
+  const text = (await $.command.run(tiering(''))).text ?? ''
+  expect(text.split('\n')[0]).toBe(w.statuses.at(-1))
+})
+
+test('/tiering demo dialog asks the real dialog with a sample price, toasts the pick, and dispatches nothing', async ($, on) => {
+  let pick = 'Run at xhigh'
+  const w = world(on, () => pick)
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  await $.session.start(START)
+  w.toasts.length = 0
+
+  for (const [chosen, toast] of [
+    ['Run at xhigh', 'demo: would run it at xhigh'],
+    ['Use high', 'demo: would run it at high'],
+    ['Refuse', 'demo: would refuse it'],
+  ] as const) {
+    pick = chosen
+    const ran = await $.command.run(tiering('demo dialog'))
+    expect(ran.text).toMatch(/^demo: /)
+    expect(ran.text).not.toContain('\n')
+    await w.clock.advance(0)
+    expect(w.toasts.at(-1)).toBe(toast)
+  }
+  expect(asked).toHaveLength(3)
+  expect(asked[0]?.options).toEqual(['Use high', 'Run at xhigh', 'Refuse'])
+  expect(asked[0]?.question).toContain('3 agents × ~46k cold prefix ≈ $0.69 on opus')
+  expect(asked[0]?.question).toContain('(demo)')
+  // Nothing was dispatched, counted or refused.
+  expect(w.calls).toEqual([])
+  expect(w.spawned).toEqual([])
+  expect(w.statuses.at(-1)).toBe('')
+})
+
+test('/tiering demo off clears a dialog left open; demo alone or an unknown id lists the ids', async ($, on) => {
+  const w = world(on, () => 'Refuse')
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  await $.session.start(START)
+  w.toasts.length = 0
+  await $.command.run(tiering('demo dialog'))
+  expect((await $.command.run(tiering('demo off'))).text).toBe('demo cleared.')
+  await w.clock.advance(0)
+  expect(w.toasts).toEqual([])
+  expect((await $.command.run(tiering('demo'))).text).toBe('demo ids: dialog. /tiering demo off clears.')
+  expect((await $.command.run(tiering('demo nope'))).text).toBe('demo ids: dialog. /tiering demo off clears.')
 })

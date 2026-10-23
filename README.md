@@ -2,7 +2,7 @@
 
 Claude Code mods and plugins that make usage visible, keep the prompt lean, keep subagents on the right model and cut the round trips that waste calls. Built for one machine and one day job (an enterprise seat with monthly limits); every piece is generic.
 
-**Where it stands (10-23-26):** eleven plugins built, tested and installed at user scope (phases 1-3). They draw in the terminal and the desktop app; the terminal is checked, the desktop only in part. **Next: desktop parity**, so every plugin is as useful in the desktop's Code tab as in the CLI: [docs/desktop-parity-10-23-26.md](docs/desktop-parity-10-23-26.md).
+**Where it stands (10-23-26):** twelve plugins built and tested, eleven installed at user scope (phases 1-3; suite, the check pane, awaits install). They draw in the terminal and the desktop app; the terminal is checked, the desktop only in part. **Next: desktop parity**, so every plugin is as useful in the desktop's Code tab as in the CLI: [docs/desktop-parity-10-23-26.md](docs/desktop-parity-10-23-26.md).
 
 ![Three status entries under the prompt after an Explore dispatch: tiering-guard's subagent mix, lean-gate's count, usage-meter's cost line](docs/screenshots/suite-terminal.svg)
 
@@ -18,19 +18,20 @@ Desktop: ✓ seen there · ◐ partly seen · ○ not seen yet. Details per plug
 
 | | Plugin | Version | What it does | Where it shows | On with lean-gate | Desktop |
 |---|---|---|---|---|---|---|
-| <img src="mods/usage-meter/.claude-plugin/icon.png" width="28"> | [usage-meter](mods/usage-meter) | 1.3.0 | Every model call in a local ledger: cost, context, limits, cache; keeps a big idle cache warm, prices a rebuild before it happens, a turn receipt, an optional budget stop, `/meter ask` | Status entry, band, `/meter` and `/meter waste` panes, asks, `/meter-report` | yes | ◐ |
-| <img src="mods/lean-gate/.claude-plugin/icon.png" width="28"> | [lean-gate](mods/lean-gate) | 1.2.0 | Keeps MCP servers, skills, hook contexts, agents and mods out of the prompt until turned on; defers heavy built-ins, trims descriptions on request | Band, status entry, `/lean` pane | itself | ◐ |
-| <img src="mods/tiering-guard/.claude-plugin/icon.png" width="28"> | [tiering-guard](mods/tiering-guard) | 1.2.0 | Routes a subagent with no model by its task, staggers parallel spawns for the cache, blocks Fable where wanted, asks before xhigh and max | Status entry, effort dialog, agent description | yes | ◐ |
-| | [handoff](mods/handoff) | 0.1.0 | Writes the session's handoff from the cache at the handover line, then starts fresh with the resume prompt; compaction spans kept for a `recall` tool | Pane, a button on usage-meter's band, toasts | yes | ○ |
-| <img src="mods/radar/.claude-plugin/icon.png" width="28"> | [radar](mods/radar) | 0.1.1 | Watches git, the PR and CI at no model tokens; tells the model only what changed, wakes an idle session when CI finishes | Status entry, notes to the model, wake-up turns, `/radar` | yes | ○ |
+| <img src="mods/usage-meter/.claude-plugin/icon.png" width="28"> | [usage-meter](mods/usage-meter) | 1.4.0 | Every model call in a local ledger: cost, context, limits, cache; keeps a big idle cache warm, prices a rebuild before it happens, a turn receipt, an optional budget stop, `/meter ask` | Status entry, band, `/meter` and `/meter waste` panes, asks, `/meter-report` | yes | ◐ |
+| <img src="mods/lean-gate/.claude-plugin/icon.png" width="28"> | [lean-gate](mods/lean-gate) | 1.3.0 | Keeps MCP servers, skills, hook contexts, agents and mods out of the prompt until turned on; defers heavy built-ins, trims descriptions on request | Band, status entry, `/lean` pane | itself | ◐ |
+| <img src="mods/tiering-guard/.claude-plugin/icon.png" width="28"> | [tiering-guard](mods/tiering-guard) | 1.3.0 | Routes a subagent with no model by its task, staggers parallel spawns for the cache, blocks Fable where wanted, asks before xhigh and max | Status entry, effort dialog, agent description | yes | ◐ |
+| | [handoff](mods/handoff) | 0.2.0 | Writes the session's handoff from the cache at the handover line, then starts fresh with the resume prompt; compaction spans kept for a `recall` tool | Pane, a button on usage-meter's band, toasts | yes | ○ |
+| <img src="mods/radar/.claude-plugin/icon.png" width="28"> | [radar](mods/radar) | 0.2.0 | Watches git, the PR and CI at no model tokens; tells the model only what changed, wakes an idle session when CI finishes | Status entry, notes to the model, wake-up turns, `/radar` | yes | ○ |
 | | [papercut](mods/papercut) | 1.0.0 | Retries an Edit that missed on whitespace; refuses commands that would fail on Windows (too long, open quote, git outside a repo, PowerShell 7 syntax); breaks error loops | Notes on tool results only | yes | hooks only |
-| | [shadow-undo](mods/shadow-undo) | 0.1.0 | Snapshots the work tree on a hidden ref before shell and agent writes; `/snapback` restores | `/snapback` pane and question | yes | ○ |
+| | [shadow-undo](mods/shadow-undo) | 0.2.0 | Snapshots the work tree on a hidden ref before shell and agent writes; `/snapback` restores | `/snapback` pane and question | yes | ○ |
 | | [coach](mods/coach) | 0.1.0 | One-line hints on the tool result where waste starts (sleep loops, slice reads, lone edits, repeat `git status`) | Notes on tool results only | yes | hooks only |
-| | [inbox-batcher](mods/inbox-batcher) | 0.1.0 | In a session marked manager, holds peer messages while idle and delivers digests | Band, status entry, digest turns | yes (acts only in managers) | ○ |
+| | [inbox-batcher](mods/inbox-batcher) | 0.2.0 | In a session marked manager, holds peer messages while idle and delivers digests | Band, status entry, digest turns | yes (acts only in managers) | ○ |
+| <img src="mods/suite/.claude-plugin/icon.png" width="28"> | [suite](mods/suite) | 0.1.0 | The check sitting: a pane that brings up every surface above on demand (each mod's `demo`) and records OK or Wrong per surface, terminal and desktop apart | `/suite` pane | no: `/lean on suite all` | ○ |
 | <img src="plugins/lean-sessions/.claude-plugin/icon.png" width="28"> | [lean-sessions](plugins/lean-sessions) | 0.1.1 | Skills for a manager and its lanes: briefs, one message per stop, handoff templates | Skills (`/lean-manager` ...) | no: `/lean on lean-sessions` | ○ |
 | | [sdd-kit](plugins/sdd-kit) | 0.2.1 | Subagent-driven development as Workflow scripts: `sdd-task`, `sdd-wave`, `branch-review`, installed per repo from a profile | Workflows | no | ✓ |
 
-The first nine are mods (hooks modules) and need Claude Code 2.1.308 or later; lean-sessions and sdd-kit are classic plugins. Not built, by choice: a repo map (use the TypeScript and C# LSP plugins), watch mode, a first-prompt router.
+The first ten are mods (hooks modules) and need Claude Code 2.1.308 or later; lean-sessions and sdd-kit are classic plugins. Not built, by choice: a repo map (use the TypeScript and C# LSP plugins), watch mode, a first-prompt router.
 
 ## Install
 
@@ -43,7 +44,7 @@ claude plugin install lean-gate@generic-build-tools --scope user
 claude plugin install tiering-guard@generic-build-tools --scope user
 ```
 
-The rest the same way: `handoff`, `radar`, `papercut`, `shadow-undo`, `coach`, `inbox-batcher`, `lean-sessions`, `sdd-kit`. lean-gate hides every new mod until you turn it on: `/lean on <name> all`.
+The rest the same way: `suite`, `handoff`, `radar`, `papercut`, `shadow-undo`, `coach`, `inbox-batcher`, `lean-sessions`, `sdd-kit`. lean-gate hides every new mod until you turn it on: `/lean on <name> all`.
 
 Each is read from its folder here: edit it and run `/reload-plugins` in a session. At work, follow [docs/work-setup.md](docs/work-setup.md).
 

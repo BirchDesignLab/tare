@@ -29,6 +29,7 @@ The first session after install says once, in a toast, where to look.
 | `/meter waste` | Opens the waste pane. |
 | `/meter ask "<question>"` | Haiku answers from a summary of this and last month's ledgers (days with weekdays, models, kinds, repos, the 40 costliest sessions with polls, errors and rebuilds), with its own price. E.g. `/meter ask "why was Tuesday expensive?"`. |
 | `/meter refresh` | Reads the other sessions' ledgers again. |
+| `/meter demo <id>` | Fires one surface with sample figures, labelled `(demo)`, changing nothing real: `band-handover`, `band-cache`, `band-limit`, `band-budget`, `ask-price`, `ask-cold`, `toast-rebuild`, `receipt`, `notify`; `off` clears the demo row, no id lists them. |
 | `/meter-report [YYYY-MM]` | Writes Markdown and CSV for the month: spend, tokens, average context, cache hit, subagent and workflow share, commits and lines from `git log`, PRs opened and merged from `gh`, spend per commit and per merged PR. |
 | `/meter backfill [YYYY-MM] [--force] [--dry-run] [--wait]` | Builds a ledger for every past session from the transcripts in `<Claude config dir>/projects`, split into main thread, subagents and workflow agents. Run it once after installing. Needs Node 23.6 or later on PATH; runs in the background and toasts the totals (`--wait` answers with them, for `claude -p`). Leaves any ledger with calls alone; `--force` rebuilds only what an earlier backfill wrote. |
 

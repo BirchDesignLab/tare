@@ -29,6 +29,12 @@ export type Preview = {
   stat: string[]
 }
 
+/** Sample data a /snapback demo draws instead of the real snapshots; null when no demo is on. */
+export type Demo = {
+  snaps: Snap[]
+  preview: Preview | null
+}
+
 export type Info = {
   /** The repository's root, or null when the session's folder is not in one. */
   root: string | null
@@ -42,6 +48,7 @@ declare module 'claude-code' {
       snaps: Snap[]
       preview: Preview | null
       info: Info
+      demo: Demo | null
     }
   }
 }

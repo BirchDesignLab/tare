@@ -1,6 +1,6 @@
 {
   "name": "shadow-undo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Snapshots the work tree on a hidden git ref before each shell or agent call that can write; /snapback shows the diff and restores after you confirm.",
   "author": { "name": "THobbs23" },
   "license": "MIT",

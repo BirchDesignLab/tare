@@ -21,6 +21,7 @@ Why: in our transcripts (`docs/ideas-10-23-26.md` section 2) calls at 300k+ cont
 | `/handoff` | Writes the handoff: by fork while the cache is warm and this process has run a main turn, else from the transcript. Answers at once; the pane opens when the file is saved. |
 | `/handoff transcript` | From the condensed transcript, whatever the cache. |
 | `/handoff open` | Opens the pane on this session's last handoff again. |
+| `/handoff demo <id>` | Fires one surface with sample data, labelled `(demo)`, through the real drawing code: `pane` (the pane as after a save; Start fresh fills the box with the sample resume prompt but skips `/clear`, Write again only toasts), `toast-saved`, `toast-cold`. Writes no file, calls no model. `/handoff demo off` clears the sample; `/handoff demo` lists the ids. |
 
 ## How it works
 

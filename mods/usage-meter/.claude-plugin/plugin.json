@@ -1,6 +1,6 @@
 {
   "name": "usage-meter",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Local ledger of every model call, a status entry, an alerts band and a /meter pane; a cache keeper, price tags before cache breakers, a switchboard of live sessions, /meter waste, turn receipts, a budget stop and /meter ask. Nothing leaves the machine except the ledger summary /meter ask sends to Haiku.",
   "author": { "name": "THobbs23" },
   "license": "MIT",

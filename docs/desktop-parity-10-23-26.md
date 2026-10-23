@@ -44,9 +44,9 @@ Out of scope: VS Code draws no mod UI at all (#99045).
 
 In order. Each item ends checked in the desktop by the user, with a screenshot in the plugin's README.
 
-1. **Desktop check sitting.** One session, the user's eyes, every ○ above. Easier with a command that fires each surface on demand (a `/suite demo` that opens every pane, shows a sample band per mod, sends a sample toast and ask), so the sitting does not wait on real thresholds. Record each result in the table above.
+1. **Desktop check sitting.** One session, the user's eyes, every ○ above. *Tooling built 10-23-26*: the [suite](../mods/suite) mod's `/suite` pane lists 28 surfaces with Show / OK / Wrong; Show runs each mod's own `/<command> demo <id>` (usage-meter 1.4.0, lean-gate 1.3.0, tiering-guard 1.3.0 with a new `/tiering`, handoff, radar, shadow-undo, inbox-batcher 0.2.0), and Write results hands the outcome to Claude. Seen in a terminal; the sitting itself is next. Record each result in the table above.
 2. **Footer placement.** One combined suite status entry (context, cost, limits, cache, then the loudest of the rest), the other mods' entries off by default and their detail in the popover or `/meter`. Decide what goes in the footer, the band, a pane or a toast.
-3. **Notify fallback.** Every `$.ui.notify` checks `isSent` and falls back to a toast (radar, the budget stop). Better still: tell the user once that a Notification hook brings these to the desktop.
+3. **Notify fallback.** Every `$.ui.notify` checks `isSent` and falls back to a toast (done 10-23-26: radar 0.2.0 added it; usage-meter's budget stop had it). Better still: tell the user once that a Notification hook brings these to the desktop.
 4. **Bands.** One strip for the suite: at most one band at a time, ranked (handover, cold cache, budget, rate limit, lean-gate's count), so mods do not stack.
 5. **Work with the app's own tools.** radar: in the desktop, stand back where the app's PR monitor already watches the PR (keep git and the in-place answers). handoff: Start fresh can offer the app's hand-off to a new session. inbox-batcher: check how linked-session notes arrive before holding them.
 6. **Trims for desktop texts.** Dump a desktop session's descriptions (the describe-dump mod via `CLAUDE_CODE_PLUGIN_DIRS`) and add cuts where the wording differs.

@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, UiNotifyResult } from 'claude-code'
 
 import {
   bucketOf,
@@ -15,6 +15,7 @@ import {
   statusText,
 } from '../hooks/watch'
 import type { Check, Pr, Remote } from '../hooks/watch'
+import { DEMO_NOTIFY_TEXT, demoStatusText, parseDemo } from '../hooks/demo'
 
 const OID = 'c81aad28f3305006a57d9e0f71e702e6a37b662f'
 const GIT_OUT = [
@@ -157,6 +158,7 @@ type World = {
   statuses: (string | undefined)[]
   submits: string[]
   notifies: string[]
+  toasts: string[]
   engineCalls: string[]
   /** What `gh pr view` answers next; null: no PR for the branch. */
   setPr: (p: Pr | null) => void
@@ -179,8 +181,11 @@ const rawPr = (p: Pr): string =>
     notes: p.notes.map(n => ({ a: n.author, t: n.at, k: n.kind })),
   })
 
-const world = (on: On, opts: { gh: 'on' | 'missing' | 'signed-out' } = { gh: 'on' }): World => {
-  const w: World = { argvs: [], statuses: [], submits: [], notifies: [], engineCalls: [], setPr: () => undefined, setGit: () => undefined }
+const world = (
+  on: On,
+  opts: { gh: 'on' | 'missing' | 'signed-out'; notify?: UiNotifyResult } = { gh: 'on' },
+): World => {
+  const w: World = { argvs: [], statuses: [], submits: [], notifies: [], toasts: [], engineCalls: [], setPr: () => undefined, setGit: () => undefined }
   let current: Pr | null = null
   let gitOut = GIT_OUT
   w.setPr = p => {
@@ -199,10 +204,13 @@ const world = (on: On, opts: { gh: 'on' | 'missing' | 'signed-out' } = { gh: 'on
     return { value: undefined }
   })
   on('ui.log', () => ({ value: undefined }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    w.toasts.push(e.text)
+    return { value: undefined }
+  })
   on('ui.notify', (_, e) => {
     w.notifies.push(e.text)
-    return { value: { isSent: true, channel: 'terminal_bell' } }
+    return { value: opts.notify ?? { isSent: true, channel: 'terminal_bell' } }
   })
   on('prompt.submit', (_, e) => {
     if (e.origin.kind === 'plugin') w.submits.push(e.text)
@@ -344,4 +352,93 @@ test('a work tree changed between turns (someone else, a checkout) is told besid
   expect((await $.prompt.submit(PROMPT)).context).toEqual([
     'radar, repo now: main +2 -1 · 4 dirty (the work tree changed since your last turn).',
   ])
+})
+
+const radarCmd = (args: string) =>
+  ({ command: 'radar', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as const
+
+describe('demo words', () => {
+  test('ids, off, nothing and strangers; anything else is the report', () => {
+    expect(parseDemo('')).toBeNull()
+    expect(parseDemo('status')).toBeNull()
+    expect(parseDemo('demo')).toEqual({ kind: 'list' })
+    expect(parseDemo(' Demo  Notify ')).toEqual({ kind: 'id', id: 'notify' })
+    expect(parseDemo('demo status')).toEqual({ kind: 'id', id: 'status' })
+    expect(parseDemo('demo off')).toEqual({ kind: 'off' })
+    expect(parseDemo('demo nope')).toEqual({ kind: 'unknown', text: 'nope' })
+    expect(demoStatusText(T0)).toBe('feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed (demo)')
+  })
+})
+
+test('demo notify goes through the real notify path and reports its result', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'signed-out' })
+  await $.session.start(START)
+  const before = w.statuses.length
+  const ran = await $.command.run(radarCmd('demo notify'))
+  expect(ran.text).toBe('notify: sent via terminal_bell')
+  expect(w.notifies).toEqual([DEMO_NOTIFY_TEXT])
+  expect(w.toasts.filter(t => !t.startsWith('on: '))).toEqual([])
+  expect(DEMO_NOTIFY_TEXT).toContain('(demo)')
+  // Nothing was queued or told: no wake-up, no change to what the model hears.
+  expect(w.submits).toEqual([])
+  expect(w.statuses.length).toBe(before)
+})
+
+test('demo notify with no surface (the desktop) falls back to a toast with the same news', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'signed-out', notify: { isSent: false, reason: 'no-surface' } })
+  await $.session.start(START)
+  const ran = await $.command.run(radarCmd('demo notify'))
+  expect(ran.text).toBe('notify: not sent (no-surface)')
+  expect(w.toasts.filter(t => !t.startsWith('on: '))).toEqual([DEMO_NOTIFY_TEXT])
+})
+
+test('the real away notification also falls back to a toast when none is sent', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'on', notify: { isSent: false, reason: 'no-surface' } })
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.prompt.submit(PROMPT)
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.advance(6 * 60_000)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.toasts.some(t => t.includes('CI on PR #41'))).toBe(true)
+})
+
+test('demo status shows a sample entry for two minutes or until demo off, then the real one', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('build', 'pass'), check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  const real = w.statuses.at(-1)
+  expect(real).toBe('feat/x +2 -1 · 4 dirty · PR #41 checks 1/2 0m')
+
+  const submitsBefore = w.submits.length
+  const argvsBefore = w.argvs.length
+  const ran = await $.command.run(radarCmd('demo status'))
+  expect(ran.text).toBe('status (demo): sample status entry for 2 minutes; /radar demo off clears it.')
+  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed (demo)')
+  // A poll in between keeps the demo on.
+  await clock.advance(60_000)
+  expect(w.statuses.at(-1)).toContain('(demo)')
+  // Self-clears.
+  await clock.advance(61_000)
+  expect(w.statuses.at(-1)).not.toContain('(demo)')
+  expect(w.statuses.at(-1)).toContain('feat/x +2 -1 · 4 dirty · PR #41')
+
+  // And off, early.
+  await $.command.run(radarCmd('demo status'))
+  expect(w.statuses.at(-1)).toContain('(demo)')
+  expect((await $.command.run(radarCmd('demo off'))).text).toBe('demo off.')
+  expect(w.statuses.at(-1)).not.toContain('(demo)')
+  // The demo itself started no turn.
+  expect(w.submits.length).toBe(submitsBefore)
+  expect(w.argvs.length).toBeGreaterThanOrEqual(argvsBefore)
+  expect((await $.command.run(radarCmd('demo'))).text).toBe('demo ids: /radar demo notify | status | off')
+  expect((await $.command.run(radarCmd('demo zzz'))).text).toBe('"zzz" is not a demo id. /radar demo notify | status | off')
 })

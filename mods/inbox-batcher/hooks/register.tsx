@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionReceiveInput } from 'claude-code'
 
-import type { Held } from '../types'
+import type { Demo, Held } from '../types'
 import {
   bandText,
   checkLane,
@@ -30,6 +30,8 @@ const configOf = (o: Record<string, unknown>): Config => ({
 
 const managerAtom = atom({ plugin: 'inbox-batcher', key: 'manager' } as const, false)
 const heldAtom = atom({ plugin: 'inbox-batcher', key: 'held' } as const, [] as Held[])
+// Sample held messages for /inbox demo: the band and the status entry draw from them in place of the real ones.
+const demoAtom = atom({ plugin: 'inbox-batcher', key: 'demo' } as const, { band: null, status: null } as Demo)
 
 const TICK_MS = 15_000
 const MANAGERS_KEPT = 50
@@ -52,6 +54,11 @@ const guard = async ($: EngineInterface, what: string, fn: () => Promise<void>):
 }
 
 const showStatus = async ($: EngineInterface): Promise<void> => {
+  const demo = await read($, demoAtom)
+  if (demo.status !== null) {
+    $.ui.status(statusText(true, demo.status, cfg.holdMs, await $.clock.now()))
+    return
+  }
   $.ui.status(statusText(await read($, managerAtom), await read($, heldAtom), cfg.holdMs, await $.clock.now()))
 }
 
@@ -126,6 +133,36 @@ const report = async ($: EngineInterface): Promise<string> => {
   ].join('\n')
 }
 
+const DEMO_IDS = 'band, status, off'
+
+/** Two sample messages from lane-a and lane-b, the oldest 3 minutes ago: the digest is 7 minutes off whatever the hold time. */
+const sampleHeld = (now: number): Held[] => [
+  { at: now + 7 * 60_000 - cfg.holdMs, text: 'LANE: lane-a\nASK: push request', label: 'lane-a', urgent: false },
+  { at: now + 8 * 60_000 - cfg.holdMs, text: 'LANE: lane-b\nASK: ruling needed', label: 'lane-b', urgent: false },
+]
+
+/** /inbox demo <id>: a surface through the real drawing code with sample data; nothing is held, delivered or marked. */
+const demo = async ($: EngineInterface, id: string): Promise<string> => {
+  if (id === 'off') {
+    const was = await read($, demoAtom)
+    await update($, demoAtom, () => ({ band: null, status: null }))
+    await showStatus($)
+    return was.band !== null || was.status !== null ? 'demo off: the sample band and status are cleared.' : 'demo off: nothing to clear.'
+  }
+  if (id === 'band') {
+    const sample = sampleHeld(await $.clock.now())
+    await update($, demoAtom, d => ({ ...d, band: sample }))
+    return 'demo band: the held-messages band shows 2 sample messages (Deliver now or /inbox demo off clears it).'
+  }
+  if (id === 'status') {
+    const sample = sampleHeld(await $.clock.now())
+    await update($, demoAtom, d => ({ ...d, status: sample }))
+    await showStatus($)
+    return 'demo status: the status entry shows 2 sample held messages (/inbox demo off restores it).'
+  }
+  return `demo ids: ${DEMO_IDS}`
+}
+
 export const register: Register = (on, options) => {
   cfg = configOf(options)
   busy = false
@@ -135,7 +172,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await guard($, 'start', async () => {
-      await $.command.register({ name: 'inbox', description: 'Inbox batcher: on (this session is a manager), off, now, or what is held' })
+      await $.command.register({ name: 'inbox', description: 'Inbox batcher: on (this session is a manager), off, now, demo <id>, or what is held' })
       // A resumed manager keeps its mark.
       if (!(await read($, managerAtom)) && managersOf(await $.store.get('managers')).includes(await $.session.id()))
         await update($, managerAtom, () => true)
@@ -147,6 +184,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'inbox' }, async ($, e) => {
     const sub = e.args.trim().toLowerCase()
+    if (sub === 'demo' || sub.startsWith('demo ')) return { text: await demo($, sub.slice(4).trim()) }
     if (sub === 'on' || sub === 'manager') {
       await setManager($, true)
       await showStatus($)
@@ -235,7 +273,9 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const held = (await read($, managerAtom)) ? await read($, heldAtom) : []
+    const sample = (await read($, demoAtom)).band
+    const isDemo = sample !== null
+    const held = sample ?? ((await read($, managerAtom)) ? await read($, heldAtom) : [])
     if (e.props.hasSurvey || held.length === 0) return next(e)
     const below = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -244,9 +284,18 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Box flexDirection="row" gap={1}>
           <Text color="suggestion" wrap="wrap">
-            {bandText(held, cfg.holdMs, now)}
+            {isDemo ? `${bandText(held, cfg.holdMs, now)} (demo)` : bandText(held, cfg.holdMs, now)}
           </Text>
-          <Button key="inbox-now" label="Deliver now" plain onPress={() => deliverLater($, 'band')} />
+          <Button
+            key="inbox-now"
+            label="Deliver now"
+            plain
+            onPress={() => {
+              if (!isDemo) return deliverLater($, 'band')
+              void update($, demoAtom, d => ({ ...d, band: null }))
+              $.ui.toast(`demo: Deliver now would send the ${held.length} held messages as one digest.`)
+            }}
+          />
         </Box>
         {below}
       </Box>

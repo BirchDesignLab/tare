@@ -3,6 +3,7 @@ import type { On } from 'claude-code'
 
 import { describeCall, hasFileRedirect, isReadOnlyCommand, needsSnapshot, parseAgentList } from '../hooks/classify'
 import { changeSummary, parseArgs } from '../hooks/format'
+import { demoWords, parseDemo, sampleSnaps } from '../hooks/demo'
 import { parseStatus, refOf } from '../hooks/git'
 
 describe('classify', () => {
@@ -143,6 +144,7 @@ const engine = (on: On, git: FakeGit, answer: string): string[] => {
   })
   on('ui.log', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.close', () => ({ value: undefined }))
   on('tool.call', (_, e) =>
     e.tool === 'AskUserQuestion'
       ? { result: { questions: e.questions, answers: { [e.questions[0]?.question ?? '']: answer } } }
@@ -250,4 +252,90 @@ test('session end deletes this session\'s refs', async ($, on) => {
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 'sess-1', resume: { id: 'sess-1' } } as never)
   const del = git.calls.find(c => c[1] === 'update-ref' && c[2] === '--stdin')
   expect(del).toBeDefined()
+})
+
+describe('demo words', () => {
+  test('demo is the first word, whatever follows; ids, off, nothing and strangers', () => {
+    expect(demoWords('demo')).toBe('')
+    expect(demoWords(' DEMO  pane ')).toBe('pane ')
+    expect(demoWords('3')).toBeNull()
+    expect(demoWords('list')).toBeNull()
+    expect(demoWords('demonstrate')).toBeNull()
+    expect(parseDemo('')).toEqual({ kind: 'list' })
+    expect(parseDemo('Pane ')).toEqual({ kind: 'id', id: 'pane' })
+    expect(parseDemo('ask')).toEqual({ kind: 'id', id: 'ask' })
+    expect(parseDemo('off')).toEqual({ kind: 'off' })
+    expect(parseDemo('nope')).toEqual({ kind: 'unknown', text: 'nope' })
+    expect(sampleSnaps().length).toBe(3)
+  })
+})
+
+// git calls a demo may make: none that read the tree or write anything.
+const touchedGit = (git: FakeGit): string[] =>
+  git.calls.map(c => c[1] ?? '').filter(sub => !['rev-parse', 'for-each-ref'].includes(sub))
+
+test('demo pane draws the sample rows through the real pane; its buttons only toast; off clears', async ($, on) => {
+  const git: FakeGit = { calls: [], tree: 'tree-1', changes: 'M\0a.txt\0' }
+  const toasts = engine(on, git, 'Snap back')
+  await $.session.start(START)
+  git.calls.length = 0
+
+  const ran = await $.command.run(snapback('demo pane'))
+  expect(ran.text).toBe('pane (demo): three sample snapshots; Snap back only toasts. /snapback demo off clears it.')
+  expect(ran.text).not.toContain('\n')
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /\(demo\)/ }))?.text).toBe('3 snapshots (demo)')
+    expect((await ui.find({ type: 'Text', text: /^#3 / }))?.text).toBe('#3 · 14:02 · Bash: npm run gen (+1 more) · 3 changed paths · 140 ms')
+    expect(await ui.find({ type: 'Button', key: 'back-1' })).toBeDefined()
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'back-3' })
+  await ui.unmount()
+  expect(toasts).toContain('demo: would snap back to #3')
+
+  expect(touchedGit(git)).toEqual([])
+
+  expect((await $.command.run(snapback('demo off'))).text).toBe('demo off.')
+  const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await after.find({ type: 'Text', text: /\(demo\)/ })).toBeUndefined()
+  await after.unmount()
+})
+
+const demoAsk = async (answer: 'Snap back' | 'Cancel', would: string): Promise<void> => {
+  await test(`demo ask, answered ${answer}: toasted as "${would}", nothing restored`, async ($, on) => {
+    const git: FakeGit = { calls: [], tree: 'tree-1', changes: 'M\0a.txt\0' }
+    const toasts = engine(on, git, answer)
+    await $.session.start(START)
+    // A real snapshot exists: /snapback demo must still never restore it.
+    await $.tool.call({ tool: 'Bash', command: 'npm run gen' })
+    git.tree = 'tree-2'
+    git.calls.length = 0
+
+    const ran = await $.command.run(snapback('demo ask'))
+    expect(ran.text).toBe(`ask (demo): answered ${answer}; ${would}, nothing restored.`)
+    expect(toasts).toContain(`demo: ${would}`)
+    expect(touchedGit(git)).toEqual([])
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /Snapping back to #3/ }))?.text).toContain('3 files: 1 comes back, 1 goes, 1 reverts')
+    await ui.unmount()
+  })
+}
+await demoAsk('Snap back', 'would snap back to #3')
+await demoAsk('Cancel', 'left as it is')
+
+test('demo with no or an unknown id lists the ids; real list clears a demo', async ($, on) => {
+  const git: FakeGit = { calls: [], tree: 'tree-1', changes: '' }
+  engine(on, git, 'Snap back')
+  await $.session.start(START)
+  const ids = 'demo ids: /snapback demo pane | ask | off'
+  expect((await $.command.run(snapback('demo'))).text).toBe(ids)
+  expect((await $.command.run(snapback('demo nope'))).text).toBe(`"nope" is not a demo id. /snapback demo pane | ask | off`)
+  await $.command.run(snapback('demo pane'))
+  await $.command.run(snapback('list'))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /\(demo\)/ })).toBeUndefined()
+  await ui.unmount()
 })

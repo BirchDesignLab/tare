@@ -200,6 +200,8 @@ declare module 'claude-code' {
       hold: Hold | null
       /** Holds of the other live sessions, by session id, for the switchboard's buttons. */
       holds: Record<string, Hold>
+      /** `/meter demo band-*`: one sample row drawn by the band beside the real ones, until Hide or `/meter demo off`. */
+      demo: Alert | null
     }
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "tiering-guard",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Subagent model and effort guard: a dispatch with no model is routed by a Haiku classification of its task (or gets its type's default, or is refused), siblings are staggered to share their cached prefix, Fable can be blocked, xhigh and max ask first with the fan-out's price (Workflow launches too), and tiered agent types ship with it.",
   "author": {
     "name": "THobbs23"

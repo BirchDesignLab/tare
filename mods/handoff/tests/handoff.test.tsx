@@ -269,3 +269,102 @@ test('a resume past the TTL on a big context says what the rebuild costs and off
     'resumed cold at 300k: the first prompt writes it again, about $2.40. /handoff writes a handoff from the transcript instead, no rebuild, and starts fresh from it.',
   ])
 })
+
+describe('demo', () => {
+  const setup = async ($: Engine, on: On) => {
+    const files = new Map<string, string>()
+    const toasts: string[] = []
+    mock.clock(on, { now: OCT_23 })
+    world(on, files, toasts)
+    let forks = 0
+    let completes = 0
+    on('model.fork', () => {
+      forks += 1
+
+      return { value: { isAnswered: true, text: REPLY, usage: WARM } }
+    })
+    on('model.complete', () => {
+      completes += 1
+
+      return { value: { isAnswered: true, text: REPLY, usage: WARM } }
+    })
+    const ran: string[] = []
+    on('command.run', { command: 'clear' }, () => {
+      ran.push('clear')
+
+      return { text: '' }
+    })
+    const filled: string[] = []
+    on('prompt.fill', (_, e) => {
+      filled.push(e.text)
+
+      return { isFilled: true }
+    })
+    await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+
+    return { files, toasts, ran, filled, calls: () => forks + completes }
+  }
+  const demo = ($: Engine, id: string) => $.command.run({ command: 'handoff', args: id === '' ? 'demo' : `demo ${id}`, ...CMD })
+
+  test('demo alone or an unknown id answers the ids', async ($, on) => {
+    await setup($, on)
+    expect((await demo($, '')).text).toBe('demo ids: pane, toast-saved, toast-cold, off')
+    expect((await demo($, 'zebra')).text).toBe('demo ids: pane, toast-saved, toast-cold, off')
+  })
+
+  test('toast-saved and toast-cold fire the real toasts, labelled demo', async ($, on) => {
+    const w = await setup($, on)
+    expect((await demo($, 'toast-saved')).text).toBe('demo toast-saved: the saved toast is up.')
+    expect((await demo($, 'toast-cold')).text).toBe('demo toast-cold: the cold-resume toast is up.')
+    expect(w.toasts).toEqual([
+      'saved docs/handoffs/10-23-26-demo.md: review it in the pane. (demo)',
+      'resumed cold at 300k: the first prompt writes it again, about $2.40. /handoff writes a handoff from the transcript instead, no rebuild, and starts fresh from it. (demo)',
+    ])
+  })
+
+  test('pane shows the sample; Write again only toasts; Start fresh fills the box, skips /clear, and clears the demo; nothing is written', async ($, on) => {
+    const w = await setup($, on)
+    expect((await demo($, 'pane')).text).toContain('demo pane')
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /\(demo\)/ }))?.text).toBe('docs/handoffs/10-23-26-demo.md (demo)')
+    expect((await ui.find({ type: 'Text', text: /written from the cache/ }))?.text).toBe(
+      'written from the cache (read 289k, wrote 13k) · 5k out · about $0.26 · 41 s · claude-opus-5-5',
+    )
+    expect(await ui.find({ key: 'close' })).toBeDefined()
+    await ui.press({ key: 'again' })
+    expect(w.toasts).toEqual(['demo: Write again would rewrite the same file from the cache.'])
+    await ui.press({ key: 'fresh' })
+    await ui.unmount()
+
+    expect(w.filled).toEqual(['Continue the demo. Read docs/handoffs/10-23-26-demo.md first.'])
+    expect(w.ran).toEqual([])
+    expect(w.toasts.at(-1)).toBe('demo: Start fresh would run /clear (skipped) and put the resume prompt in the box (done).')
+    expect(w.files.size).toBe(0)
+    expect(w.calls()).toBe(0)
+
+    // The demo is cleared: the pane is the real, empty one again.
+    const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await after.find({ type: 'Text', text: /No handoff yet/ })).toBeDefined()
+    await after.unmount()
+  })
+
+  test('Close and demo off clear the sample', async ($, on) => {
+    const w = await setup($, on)
+    await demo($, 'pane')
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.press({ key: 'close' })
+    await ui.unmount()
+    const closed = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await closed.find({ type: 'Text', text: /No handoff yet/ })).toBeDefined()
+    await closed.unmount()
+
+    expect((await demo($, 'off')).text).toBe('demo off: nothing to clear.')
+    await demo($, 'pane')
+    expect((await demo($, 'off')).text).toBe('demo off: the sample handoff is cleared.')
+    const off = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await off.find({ type: 'Text', text: /No handoff yet/ })).toBeDefined()
+    await off.unmount()
+    expect(w.files.size).toBe(0)
+  })
+})

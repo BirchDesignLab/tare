@@ -50,6 +50,7 @@ const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent|tool|trim):\S+$/
 const viewAtom = atom({ plugin: 'lean-gate', key: 'view' } as const, null)
 const bandHiddenAtom = atom({ plugin: 'lean-gate', key: 'isBandHidden' } as const, false)
 const turnsAtom = atom({ plugin: 'lean-gate', key: 'turnsSeen' } as const, 0)
+const demoBandAtom = atom({ plugin: 'lean-gate', key: 'isDemoBand' } as const, false)
 const heldAtom = atom({ plugin: 'lean-gate', key: 'held' } as const, {})
 const pendingAtom = atom({ plugin: 'lean-gate', key: 'pending' } as const, [])
 const answersAtom = atom({ plugin: 'lean-gate', key: 'answers' } as const, null)
@@ -507,6 +508,36 @@ const start = async ($: Engine): Promise<void> => {
   await refreshView($)
 }
 
+const DEMO_IDS = ['band']
+// Sample figures for the demo band: drawn by the real band code through the real summary().
+const DEMO_VIEW: GateView = {
+  repoRoot: null,
+  groups: [{ key: 'demo', label: 'demo', kind: 'mcp', skills: 0, tools: 0, agents: 0, mods: 0, hooks: 0, chars: 32_800, state: 'off' }],
+  offCount: 5,
+  offChars: 32_800,
+  isEstimate: false,
+  isLate: false,
+  trimmed: 0,
+  trimmedChars: 0,
+  lateLoads: [],
+}
+
+/** `/lean demo <id>`: fires a surface through its real drawing code with sample figures; changes no real state. */
+const demo = async ($: Engine, id: string): Promise<string> => {
+  if (id === 'off') {
+    await update($, demoBandAtom, () => false)
+
+    return 'demo cleared.'
+  }
+  if (id === 'band') {
+    await update($, demoBandAtom, () => true)
+
+    return 'demo: the session-open band is up (Hide or /lean demo off clears it).'
+  }
+
+  return `demo ids: ${DEMO_IDS.join(', ')}. /lean demo off clears.`
+}
+
 const frontCommand = (tool: string): string => `/lean front ${tool}`
 
 /** The toast after a late load: what it rewrote, and the command that keeps the tool in front from a session's start. */
@@ -920,6 +951,7 @@ export const register: Register = on => {
   on('command.run', { command: 'lean' }, async ($, e) => {
     await ensureLoaded($)
     const [typed = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
+    if (typed === 'demo') return { text: await demo($, raw) }
     // `defer` and `front` read better for a built-in tool; they are `off` and `on`.
     const sub = typed === 'defer' || typed === 'untrim' ? 'off' : typed === 'front' || typed === 'trim' ? 'on' : typed
     if (typed === 'trim' || typed === 'untrim') {
@@ -947,9 +979,10 @@ export const register: Register = on => {
   // Shown from when the session's engine starts until the second prompt: in a terminal that is before the
   // first prompt, but the desktop app starts the engine only with the first. The status entry stays after.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const view = await read($, viewAtom)
-    const isQuiet = e.props.hasSurvey || view === null || (await read($, bandHiddenAtom)) || (await read($, turnsAtom)) >= 2
-    if (isQuiet) return next(e)
+    const isDemo = await read($, demoBandAtom)
+    const view = isDemo ? DEMO_VIEW : await read($, viewAtom)
+    const isQuiet = !isDemo && (e.props.hasSurvey || (await read($, bandHiddenAtom)) || (await read($, turnsAtom)) >= 2)
+    if (view === null || isQuiet) return next(e)
     const below = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
 
@@ -957,7 +990,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         <Box flexDirection="row" gap={1}>
           <Text color="suggestion" wrap="wrap">
-            lean-gate: {summary(view)}.
+            lean-gate: {summary(view)}.{isDemo ? ' (demo)' : ''}
           </Text>
           <Button
             key="lean-manage"
@@ -965,7 +998,17 @@ export const register: Register = on => {
             plain
             onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))}
           />
-          <Button key="lean-hide" label="Hide" plain dimColor onPress={() => update($, bandHiddenAtom, () => true)} />
+          <Button
+            key="lean-hide"
+            label="Hide"
+            plain
+            dimColor
+            onPress={() =>
+              isDemo
+                ? update($, demoBandAtom, () => false).then(() => $.ui.toast('demo: Hide would hide the band for this session'))
+                : update($, bandHiddenAtom, () => true)
+            }
+          />
         </Box>
         {view.lateLoads.length > 0 && (
           <Text dimColor wrap="wrap">

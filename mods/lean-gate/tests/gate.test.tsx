@@ -476,6 +476,62 @@ test('the band shows when the session opens, above what lies beneath, and goes a
   await after.unmount()
 })
 
+test('/lean demo band: the band shows past the second prompt with sample figures; Hide clears it and changes nothing real', async ($, on) => {
+  world(on)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>beneath</Text>
+  })
+  await $.session.start(START)
+  await $.turn.start({ text: 'one', turnId: 't1' })
+  await $.turn.start({ text: 'two', turnId: 't2' })
+  const quiet = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await quiet.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
+  await quiet.unmount()
+
+  const before = (await $.command.run(lean('list'))).text
+  const ran = await $.command.run(lean('demo band'))
+  expect(ran.text).toMatch(/^demo: /)
+  expect(ran.text).not.toContain('\n')
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, hasSurvey: true } })
+    const text = (await ui.find({ type: 'Text', text: /lean-gate:/ }))?.text ?? ''
+    expect(text).toBe('lean-gate: 5 extensions off, about 8.2k tokens a call kept out. (demo)')
+    expect(await ui.find({ type: 'Button', key: 'lean-manage' })).toBeDefined()
+    await ui.unmount()
+  }
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'lean-hide' })
+  expect(toasts).toEqual(['demo: Hide would hide the band for this session'])
+  await ui.unmount()
+  const gone = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await gone.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
+  await gone.unmount()
+  // Nothing real moved.
+  expect((await $.command.run(lean('list'))).text).toBe(before)
+})
+
+test('/lean demo off clears the demo band; demo alone or an unknown id lists the ids', async ($, on) => {
+  world(on)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>beneath</Text>
+  })
+  await $.session.start(START)
+  await $.turn.start({ text: 'one', turnId: 't1' })
+  await $.turn.start({ text: 'two', turnId: 't2' })
+  await $.command.run(lean('demo band'))
+  expect((await $.command.run(lean('demo off'))).text).toBe('demo cleared.')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
+  await ui.unmount()
+  expect((await $.command.run(lean('demo'))).text).toBe('demo ids: band. /lean demo off clears.')
+  expect((await $.command.run(lean('demo nope'))).text).toBe('demo ids: band. /lean demo off clears.')
+})
+
 test('off here though on everywhere: refused and left out in this repo alone', async ($, on) => {
   world(on)
   await $.session.start(START)

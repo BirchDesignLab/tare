@@ -30,6 +30,7 @@ Before a session's first request the figures are the last session's in this repo
 | `/lean trim <tool> [all]` | Trims one: Artifact, PowerShell, Agent, Workflow, ScheduleWakeup. |
 | `/lean front <MCP tool> [all]` | Puts one MCP tool in front from a session's start (its server must be on), so loading it later costs no cache rewrite. Works for a built-in the engine defers itself too (Monitor). |
 | `/lean list` | Every group, its state, its key and size. |
+| `/lean demo band` / `/lean demo off` | Shows the session-open band now, with sample figures and `(demo)`, even past the second prompt; Hide (which only toasts what it would do) or `demo off` clears it. Changes no setting or group. `/lean demo` alone lists the ids. |
 
 A group can be named by part of its key or label (`/lean on gmail`); `skill:<name>` and `agent:<name>` turn on one item.
 

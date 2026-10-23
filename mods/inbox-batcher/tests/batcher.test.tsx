@@ -66,7 +66,7 @@ describe('inbox', () => {
   })
 })
 
-type World = { submits: string[]; statuses: (string | undefined)[]; queued: string[]; sent: string[] }
+type World = { submits: string[]; statuses: (string | undefined)[]; queued: string[]; sent: string[]; toasts: string[] }
 
 const START = { cwd: 'C:/repo', surface: 'terminal', isInteractive: true } as const
 const PROMPT = { text: 'hi', wait: false, origin: { kind: 'composer' } } as const
@@ -74,7 +74,7 @@ const PEER = { kind: 'peer-send-message' } as const
 const CMD = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
 
 const world = (on: On, id = 'S1', stored: string[] = []): World => {
-  const w: World = { submits: [], statuses: [], queued: [], sent: [] }
+  const w: World = { submits: [], statuses: [], queued: [], sent: [], toasts: [] }
   mock.store(on, { managers: stored })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: id }))
@@ -84,7 +84,10 @@ const world = (on: On, id = 'S1', stored: string[] = []): World => {
     return { value: undefined }
   })
   on('ui.log', () => ({ value: undefined }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    w.toasts.push(e.text)
+    return { value: undefined }
+  })
   on('prompt.submit', (_, e) => {
     if (e.origin.kind === 'plugin') w.submits.push(e.text)
     return { text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }
@@ -230,4 +233,85 @@ test("a lane's message with gaps goes with a note, and the lane is told once bes
   await $.command.run(inbox('on'))
   await $.session.send({ to: 'lane', text: 'ASK: go', origin: { kind: 'model' } })
   expect(w.sent[3]).toBe('ASK: go')
+})
+
+const BAND = {
+  plugin: 'inbox-batcher',
+  component: 'AbovePrompt',
+  requestId: 'above-prompt',
+  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 9 }, view: {} },
+} as const
+
+describe('demo', () => {
+  const IDS = 'demo ids: band, status, off'
+  // Stands for the engine and any mod beneath the band.
+  const beneath = (on: On): void => {
+    on('ui.render', ($, e) => {
+      const { Text } = $.ui.resolve(e)
+      return <Text>beneath</Text>
+    })
+  }
+
+  test('demo alone or an unknown id answers the ids', async ($, on) => {
+    mock.clock(on, { now: T0 })
+    world(on)
+    await $.session.start(START)
+    expect((await $.command.run(inbox('demo'))).text).toBe(IDS)
+    expect((await $.command.run(inbox('demo zebra'))).text).toBe(IDS)
+  })
+
+  test('band: two sample messages, digest in 7m, labelled demo; Deliver now toasts and clears; nothing is held or delivered', async ($, on) => {
+    mock.clock(on, { now: T0 })
+    const w = world(on)
+    beneath(on)
+    await $.session.start(START)
+    expect((await $.command.run(inbox('demo band'))).text).toContain('demo band')
+
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const ui = await $.ui.mount({ ...BAND, surface })
+      expect((await ui.find({ type: 'Text', text: /held/ }))?.text).toBe('inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m. (demo)')
+      expect(await ui.find({ key: 'inbox-now' })).toBeDefined()
+      if (surface === 'desktop') await ui.press({ key: 'inbox-now' })
+      await ui.unmount()
+    }
+    expect(w.toasts).toEqual(['demo: Deliver now would send the 2 held messages as one digest.'])
+    const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await after.find({ key: 'inbox-now' })).toBeUndefined()
+    await after.unmount()
+
+    expect(w.submits).toEqual([])
+    expect((await $.command.run(inbox(''))).text).toStartWith('Off in this session')
+  })
+
+  test('status: the entry shows the sample until demo off restores the real one; the mark is untouched', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 })
+    const w = world(on)
+    await $.session.start(START)
+    expect(w.statuses.at(-1)).toBeUndefined()
+    expect((await $.command.run(inbox('demo status'))).text).toContain('demo status')
+    expect(w.statuses.at(-1)).toBe('inbox 2 held · digest 7m')
+    // A real manager's tick does not overwrite it.
+    await $.command.run(inbox('on'))
+    await clock.advance(30_000)
+    expect(w.statuses.at(-1)).toBe('inbox 2 held · digest 7m')
+
+    expect((await $.command.run(inbox('demo off'))).text).toBe('demo off: the sample band and status are cleared.')
+    expect(w.statuses.at(-1)).toBe('inbox batching')
+    expect((await $.command.run(inbox('demo off'))).text).toBe('demo off: nothing to clear.')
+    expect(w.submits).toEqual([])
+  })
+
+  test('demo off clears the band and the status together', async ($, on) => {
+    mock.clock(on, { now: T0 })
+    const w = world(on)
+    beneath(on)
+    await $.session.start(START)
+    await $.command.run(inbox('demo band'))
+    await $.command.run(inbox('demo status'))
+    await $.command.run(inbox('demo off'))
+    expect(w.statuses.at(-1)).toBeUndefined()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'inbox-now' })).toBeUndefined()
+    await ui.unmount()
+  })
 })
