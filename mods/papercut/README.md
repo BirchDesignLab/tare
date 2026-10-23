@@ -61,6 +61,7 @@ lean-gate hides new mods: `/lean on papercut all` turns it on.
 ## Limits
 
 - Edit rescue retries through the tool path again, so a mode that asks before each edit asks again for the retry.
+- Engine 2.1.308 already matches an LF `old_string` against a CRLF file, so the line-endings step rarely fires; the whitespace step (trailing blanks, tabs against spaces, indentation) is the one that rescues. When the indentation differs by a different amount on different lines, `new_string` is kept as written and the note says so.
 - The git rule reads the session's working directory; a command that `cd`s first is left alone.
 - The length limit is a measurement, not a documented number: 7,000 to 8,000 characters is the band where commands start to fail, and a few long commands (31k, 46k) ran fine.
 - Not covered: a missing path or wrong directory for `ls` and `Read` (about 120 errors), the Browser pane being hidden (about 140), "File has not been read yet" before an Edit (25). The loop breaker catches them when they repeat.
