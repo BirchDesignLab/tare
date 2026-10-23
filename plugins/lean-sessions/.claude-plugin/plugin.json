@@ -1,0 +1,7 @@
+{
+  "name": "lean-sessions",
+  "version": "0.1.0",
+  "description": "Skills for running Claude Code sessions lean: a manager that watches context and limits, lane and planner briefs, one structured message per lane stop, handoff and STATUS templates.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT"
+}
