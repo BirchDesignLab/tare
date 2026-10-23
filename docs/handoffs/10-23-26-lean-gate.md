@@ -18,6 +18,7 @@
 4. **An installed folder-marketplace mod gets no `.claude-plugin/types/`**: hence `scripts/typecheck-mod.ps1`, which falls back to the `claude-code.d.ts` the plugin-authoring skill writes.
 5. **lean-gate in a real session** (`run-prompt-probe.ps1 -PluginDir mods\lean-gate`): first request 52,890 to 41,415 input tokens. Skill listing 29.9k to 7.8k characters, deferred-tool names 5.4k to 1.8k, MCP instructions 2.8k to none, agent listing 3.9k to 2.7k; the four plugin agents not offered; Claude Docs' three front tools moved behind ToolSearch.
 6. **Terminal, checked in `C:\git\queryModule`** (a folder the user trusted before; this repo's trust prompt is unanswered): an interactive 2.1.308 session shows, before any prompt, `lean-gate: 11 extensions off. Manage Hide` with the engine's `[-]` above the prompt, and below it `⚠ lean-gate: 11 off`, `⚠ usage-meter: session $0.00 · Oct $10.2 · 5h 33% · 7d 7%` (the last-known limits at open), then the caveman `[CAVEMAN]` line. The engine puts `⚠ <plugin>:` in front of each mod's status entry.
+8. **The desktop app starts a session's Claude Code process only with its first message** (`%LOCALAPPDATA%\Claude\Logs\main.log`: `LocalSessions.start` and `session spawn ... 7 plugin(s) go to Claude Code over stdin` at 00:21:09, the second the first prompt went; a draft session before that has only a short `temporary query` process for the composer and an MCP prewarm). So nothing a mod draws can show in the desktop before the first prompt: the user saw nothing there, and the band, which hid at the first prompt, could never show. Since `turnsSeen` it stays until the second prompt. Whether the desktop draws `AbovePrompt` and `$.ui.status` at all once the engine runs is not known yet.
 7. **Desktop, this session**: lean-gate took effect at this turn's start (the caveman agents left the agent listing at 01:19:51; the Claude Docs connector's front tools moved behind ToolSearch). Its first figures went to the store (`last:C:/git/genericBuildTools`): claude.ai skills 11.3k characters, own skills 4.0k, product-management 2.3k, Claude Docs 2.3k, caveman 2.0k, superpowers 1.9k. The band and pane themselves have not been seen in the desktop yet.
 
 ## Measured with prompt-probe (headless, this repo, Haiku 5.5, no gate)
@@ -58,8 +59,9 @@
 
 ## Next steps
 
-1. **Desktop check (user's eyes)**: in a fresh desktop session, before the first prompt, the lean-gate band (`lean-gate: N extensions off, about X tokens a call kept out (last session)`, Manage, Hide) and the status entries beside the caveman line; then `/lean` (the pane, and `list` with the desktop's id-named connectors labelled), an off connector's call refused, the desktop's own servers and the task list untouched.
-2. Answer this repo's folder-trust prompt (user) if terminal sessions here are wanted; `claude update` the PATH install (2.1.285) so a plain `claude` loads the mods.
+1. **Make both mods visible in the desktop app** (the user mostly works there). First ask the user what the desktop shows during and after the first turn of the session: lean-gate's band above the prompt box (`lean-gate: N extensions off ...`, Manage, Hide), the status entries (`lean-gate: N off`, usage-meter's line), anything else. Then find what the desktop draws: `AbovePrompt`, `$.ui.status`, `$.ui.toast`, `$.ui.notify` (native), a pane from `/lean` or `/meter` (`$.ui.open`), whether mod slash commands appear in the desktop's `/` menu; grep the types for the `desktop` element table and `session.attach`. Use the channels that work for usage-meter's numbers and lean-gate's summary, and test them in a fresh desktop session.
+2. Answer this repo's folder-trust prompt (user, tab `lean-gate check`) if terminal sessions here are wanted; `claude update` the PATH install (2.1.285) so a plain `claude` loads the mods.
+3. The user's plan after that: an idea session, a build for it, then heavy polish for the wow factor.
 3. At work: copy the mods folder in (config can be copied, not committed), add it as a folder marketplace, check the policy keys (`strictKnownMarketplaces`, `allowManagedHooksOnly`, mods allowed at all), confirm `rateLimitKinds`, set `monthlyBudgetUsd`, decide lean-gate's on-list there.
 4. lean-gate v0.2 ideas: optionally defer heavy built-ins (Artifact's 21.6k characters), a per-repo off-list, gating a classic plugin's hook context, keeping held texts across `/reload-plugins`.
 5. usage-meter v0.2: `/meter backfill`, PR counts via `gh`, an engine-versus-estimate line, the subagent cache TTL; skip writing a ledger for a session with no calls.
@@ -67,6 +69,8 @@
 
 ## Resume prompt
 
+Recommended: Opus 5.5, effort high (the API is intricate but the change is small; max costs more per call for little gain here).
+
 ```
-Continue genericBuildTools from docs/handoffs/10-23-26-lean-gate.md. Read that file first. Do next steps 1 and 2.
+Continue genericBuildTools from docs/handoffs/10-23-26-lean-gate.md. Read that file first, then do next step 1: this is a desktop session, so first ask me what I see above and below the prompt box during and after this first turn, then make usage-meter and lean-gate visible in the desktop app.
 ```

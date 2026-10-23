@@ -39,7 +39,8 @@ declare module 'claude-code' {
     'lean-gate': {
       view: GateView | null
       isBandHidden: boolean
-      hasTurnStarted: boolean
+      /** Main-thread prompts since lean-gate loaded: the band shows until the second, since the desktop starts a session's engine only at the first. */
+      turnsSeen: number
     }
   }
 }

@@ -317,7 +317,7 @@ test('a reload keeps the way the session began: one that trimmed from the start 
   expect(sent.context).toBeUndefined()
 })
 
-test('the band shows when the session opens, above what lies beneath, and goes at the first prompt', async ($, on) => {
+test('the band shows when the session opens, above what lies beneath, and goes at the second prompt', async ($, on) => {
   world(on)
   // This hook stands for the engine and any mod beneath, such as usage-meter's alerts.
   on('ui.render', ($, e) => {
@@ -335,7 +335,13 @@ test('the band shows when the session opens, above what lies beneath, and goes a
     await ui.unmount()
   }
 
+  // The desktop app starts the engine with the first prompt: the band is still up through that turn.
   await $.turn.start({ text: 'hi', turnId: 't1' })
+  const first = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await first.find({ type: 'Text', text: /lean-gate:/ })).toBeDefined()
+  await first.unmount()
+
+  await $.turn.start({ text: 'next', turnId: 't2' })
   const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await after.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
   await after.unmount()

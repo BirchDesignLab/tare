@@ -34,7 +34,7 @@ const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent):\S+$/
 
 const viewAtom = atom({ plugin: 'lean-gate', key: 'view' } as const, null)
 const bandHiddenAtom = atom({ plugin: 'lean-gate', key: 'isBandHidden' } as const, false)
-const startedAtom = atom({ plugin: 'lean-gate', key: 'hasTurnStarted' } as const, false)
+const turnsAtom = atom({ plugin: 'lean-gate', key: 'turnsSeen' } as const, 0)
 
 type Engine = EngineInterface
 type Where = GroupRow['state']
@@ -410,7 +410,7 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
-    if (!(await read($, startedAtom))) await update($, startedAtom, () => true)
+    if ((await read($, turnsAtom)) < 2) await update($, turnsAtom, n => n + 1)
     try {
       // A /clear starts a new conversation: none of its listings has been sent yet, so they are trimmed.
       const id = await $.session.id()
@@ -573,10 +573,11 @@ export const register: Register = on => {
     return { text: await openPane($) }
   })
 
-  // Shown when a session opens, before the first prompt; the status entry stays after.
+  // Shown from when the session's engine starts until the second prompt: in a terminal that is before the
+  // first prompt, but the desktop app starts the engine only with the first. The status entry stays after.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const view = await read($, viewAtom)
-    const isQuiet = e.props.hasSurvey || view === null || (await read($, bandHiddenAtom)) || (await read($, startedAtom))
+    const isQuiet = e.props.hasSurvey || view === null || (await read($, bandHiddenAtom)) || (await read($, turnsAtom)) >= 2
     if (isQuiet) return next(e)
     const below = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
