@@ -27,6 +27,7 @@ Why: on our history, status polls and sleep loops were ~6,000 calls, about $1,15
 - **gh is optional.** It is read only when the branch has an upstream. `gh api user` decides once per load: not installed or not signed in, radar watches git only. A repo whose remotes are not on GitHub: git only.
 - **Only changes radar saw happen count.** A first read, a reload, or a new head is a baseline; a check finishing counts only if radar saw it running on the same head.
 - **Cache-safe.** Everything the model is told goes in `prompt.submit` context or a tool result's context, after the cached prefix.
+- `RADAR_GH` (environment) replaces the `gh` command: a gh outside PATH, or `scripts/fake-gh.mjs` for a live wake-up check without pushing (`scripts/live-wake.ps1`).
 - `$.state` keeps whether the one-time note went out and what the model last heard, so a reload does not repeat them.
 
 ## Settings

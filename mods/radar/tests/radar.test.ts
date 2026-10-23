@@ -190,6 +190,7 @@ const world = (on: On, opts: { gh: 'on' | 'missing' | 'signed-out' } = { gh: 'on
     gitOut = out
   }
   mock.store(on)
+  mock.env(on, {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.turns', () => ({ value: 1 }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))

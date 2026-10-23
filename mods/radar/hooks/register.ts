@@ -66,6 +66,8 @@ let gh: 'unknown' | 'on' | 'off' = 'unknown'
 let ghWhy = ''
 let notGithub = false
 let self = ''
+/** How gh is started: `gh`, or what RADAR_GH says (a gh outside PATH, or a stand-in for a live test). */
+let ghCmd: string[] = ['gh']
 
 let busy = false
 let lastActivity = 0
@@ -117,6 +119,8 @@ const pollGit = async ($: EngineInterface): Promise<void> => {
   }
 }
 
+const viaGh = (argv: readonly string[]): string[] => [...ghCmd, ...argv.slice(1)]
+
 const ghReady = (): boolean =>
   gh !== 'off' && !notGithub && git !== null && git.upstream !== null && git.branch !== null && git.oid !== null
 
@@ -136,13 +140,13 @@ const pollGh = async ($: EngineInterface): Promise<void> => {
     const branch = git.branch ?? ''
     const oid = git.oid ?? ''
     if (gh === 'unknown') {
-      const who = await $.process.run([...USER_ARGV], { timeoutMs: 20_000 }).catch(() => null)
+      const who = await $.process.run(viaGh(USER_ARGV), { timeoutMs: 20_000 }).catch(() => null)
       if (who === null) return turnOffGh($, 'gh not found')
       if (who.exitCode !== 0) return turnOffGh($, 'gh not signed in')
       self = who.stdout.trim()
       gh = 'on'
     }
-    const ran = await $.process.run([...PR_ARGV], { timeoutMs: 30_000 })
+    const ran = await $.process.run(viaGh(PR_ARGV), { timeoutMs: 30_000 })
     let pr = null
     if (ran.exitCode === 0) pr = parsePr(ran.stdout)
     else {
@@ -161,7 +165,7 @@ const pollGh = async ($: EngineInterface): Promise<void> => {
     }
     let runs: Remote['runs'] = []
     if (pr === null) {
-      const r = await $.process.run(runsArgv(branch, oid), { timeoutMs: 30_000 })
+      const r = await $.process.run(viaGh(runsArgv(branch, oid)), { timeoutMs: 30_000 })
       if (r.exitCode === 0) runs = parseRuns(r.stdout).filter(x => x.headSha === oid)
       else log($, `gh run list: ${r.stderr.trim().slice(0, 200)}`)
     }
@@ -285,6 +289,8 @@ const answerAsk = async ($: EngineInterface, ask: Ask) => {
 const start = async ($: EngineInterface): Promise<void> => {
   ended = false
   lastActivity = await $.clock.now()
+  const override = (await $.env.get('RADAR_GH'))?.trim() ?? ''
+  ghCmd = override === '' ? ['gh'] : override.split(/\s+/)
   await $.command.register({ name: 'radar', description: 'What radar sees: repo, PR, CI, and whether gh is on' })
   if ((await $.store.get('welcomed')) !== true) {
     await $.store.set('welcomed', true)
