@@ -69,8 +69,17 @@
 
 ## Resume prompt
 
-Recommended: Opus 5.5, effort high (the API is intricate but the change is small; max costs more per call for little gain here).
+Next: the idea session (step 3). Recommended: Opus 5.5, effort high (research plus judgment; no build yet).
 
 ```
-Continue genericBuildTools from docs/handoffs/10-23-26-lean-gate.md. Read that file first, then do next step 1: this is a desktop session, so first ask me what I see above and below the prompt box during and after this first turn, then make usage-meter and lean-gate visible in the desktop app.
+Continue genericBuildTools from docs/handoffs/10-23-26-lean-gate.md (read it first, plus docs/discovery-10-22-26.md, docs/workflow-improvements-10-22-26.md and docs/claude-code-integration-10-22-26.md). Both mods (usage-meter, lean-gate) now work in the terminal and the desktop app. This is the idea session; no building yet.
+
+Goal: ideas for what to build next as Claude Code mods, CLI and desktop both in scope, judged on functionality and efficiency (fewer tokens, fewer wasted calls, less waiting, less friction for me).
+
+1. Research what is out there: community Claude Code plugins, hooks, status lines and usage tools (ccusage and similar), token-saving and context tools, and what other coding agents (Cursor, Codex CLI, Aider, Cline and others) do well that Claude Code lacks. Note what each does and where it falls short.
+2. Read our own leftovers: lean-gate v0.2 and usage-meter v0.2 ideas, the prompt-cache findings (mid-session ToolSearch rewrites), tiering-guard, the SDD kit, lean-sessions.
+3. Give me three kinds of idea: iterate (make an existing tool or ours better), innovate (take an outside idea further using the mod API: tool.describe, tool.call, prompt.attachment, prompt.submit, agent.offer, panes, bands, status), and new (something nobody has).
+4. For each idea: what it does, who it helps, the efficiency or functionality gain with a rough figure where you can, how hard it is with our API, and any risk. Rank them, then ask me to pick before anything gets built.
+
+Write the result to docs/ideas-<date>.md and commit it. Don't push.
 ```
