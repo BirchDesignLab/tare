@@ -54,7 +54,7 @@
 - `plugin.register` judges only modules registered after the judge; an inline `--plugin-dir` mod registered before the installed ones.
 - `AbovePrompt` is one instance: draw your row and embed `await next(e)` so a mod beneath still shows.
 - The test kit raises events as `$.<noun>.<verb>(input)` with the full input: `command.run` needs `origin` and `presentation`, `prompt.submit` needs `origin` and `wait`.
-- In PowerShell, `git commit -F -` does not take a here-string argument; use `git commit -m @'...'@`.
+- In Windows PowerShell 5.1, `git commit -F -` does not take a here-string, and `-m @'...'@` breaks on a message holding double quotes (5.1 splits native arguments there): write the message to a file and use `git commit -F <file>`.
 
 ## Next steps
 
