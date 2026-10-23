@@ -3,7 +3,7 @@
 ## State
 
 - Branch `master`, no remote, not pushed. Commit `4976af6`: `mods/inbox-batcher` and its marketplace entry; this handoff in the next commit.
-- **Not installed yet**: installing at user scope waits for the user's go-ahead in this session. Then `claude plugin install inbox-batcher@generic-build-tools --scope user`, and `/lean on inbox-batcher all` (lean-gate hides new mods).
+- **Installed at user scope** (10-23-26, user's go-ahead), read from `mods/inbox-batcher`. Settings unset, so the defaults hold (10 min, 4, check on). Still to do by the user: `/lean on inbox-batcher all` (lean-gate hides new mods).
 - Checks: `claude plugin test` 12 pass; `claude plugin validate` passes (only warning: no icon; `scripts/icons/make-icons.mjs` is shared, left alone); `scripts\typecheck-mod.ps1 mods\inbox-batcher` clean; marketplace validates.
 
 ## What it does
@@ -29,6 +29,6 @@ Not seen live: the 10-minute hold delivery and `/inbox now` (unit-tested), the d
 
 ## Open
 
-1. Install at user scope (user's go-ahead), `/lean on inbox-batcher all`, then try it in a real manager-and-lanes run.
+1. `/lean on inbox-batcher all`, then try it in a real manager-and-lanes run.
 2. Polish: an icon; the band's countdown redraws only on change; a `/inbox` pane listing held messages.
 3. Measure after a real run: wakes saved per manager (usage-meter's ledger, manager turns started by `plugin` origin against peer origin).
