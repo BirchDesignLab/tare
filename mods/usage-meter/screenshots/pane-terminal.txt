@@ -1,0 +1,24 @@
+❯ /meter
+{dim}  ⎿  usage-meter: pane opened.
+{dim}╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮
+{dim}│ {bold}This session{/}                                                                                                         │
+{dim}│ {plain}5 calls · main 3 · subagent 2{/}                                                                                        │
+{dim}│ {plain}cost: engine $0.05 · est. $0.05 (est. 17% above){/}                                                                     │
+{dim}│ {plain}split main $0.05 (98%) · subagent $0.001 (2%){/}                                                                        │
+{dim}│ {plain}avg ctx 32k · peak 44k · cache hit 91%{/}                                                                               │
+{dim}│ {plain}$/call by context: <100k $0.01×5{/}                                                                                     │
+{dim}│ {plain}main $/call █▃▂ last $0.007{/}                                                                                          │
+{dim}│ {plain}cache TTL main 1h (learned) · agents 5m (default) · cache 1h left{/}                                                    │
+{dim}│ {plain}rate limits: 5h 22% resets 12:30 · 7d 13% resets Oct 29 14:00{/}                                                        │
+{dim}│                                                                                                                      │
+{dim}│ {bold}Live sessions{/}                                                                                                        │
+{dim}│ {plain}genericBuildTools@master (this) · 44k ctx · engine $0.05 · est. $0.05 (est. 17% above) · idle 16s · cache 1h left{/}    │
+{dim}│ {plain}genericBuildTools@master · 231k ctx · engine $4.85 · est. $5.99 (est. 24% above) · idle 16s · cache 1h left{/}          │
+{dim}│ {plain}genericBuildTools@master · 44k ctx · engine $0.05 · est. $0.05 (est. 4% above) · idle 4m · cache 56m left{/}            │
+{dim}│ {plain}genericBuildTools@master · 41k ctx · est. $0.03 (no engine figure yet) · idle 11m · cache 49m left{/}                   │
+{dim}│ {plain}genericBuildTools@master · 44k ctx · engine $0.20 · est. $0.19 (est. 5% below) · idle 11m · cache 49m left{/}           │
+{dim}╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+{dim}────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+{dim}────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+{warn}  ⚠ usage-meter: 44k ctx · $0.02/call · session $0.05 · Oct $2,815 · 5h 22% · 7d 13% · cache 1h

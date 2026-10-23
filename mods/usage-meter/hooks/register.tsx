@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register, TurnStepInput, TurnUsage } from 'claude-code'
 
 import type { AgentKind, Alert, Ledger } from '../types'
-import { clockTime, count, dur, mainContext, monthName, paneSections, rateLabel, statusText, tok, ttlMs, usd } from './format'
+import type { Section } from './format'
+import { clockTime, count, dur, mainContext, monthName, paneRows, paneSections, rateLabel, statusText, tok, ttlMs, usd } from './format'
 import {
   applyStep,
   buildMonthView,
@@ -23,7 +24,7 @@ import type { CacheTtl, PriceRow } from './pricing'
 import { buildReport, countPrs, parseShortstat } from './report'
 import type { RepoOutput } from './report'
 
-const VERSION = '1.0.0'
+const VERSION = '1.1.0'
 const PANE = 'usage-meter'
 const MINUTE = 60_000
 const FLUSH_MS = 15_000
@@ -224,7 +225,10 @@ const ensureLedger = async ($: Engine): Promise<Ledger | null> => {
   models = []
   agentIds = []
   if (found !== null) await loadRows($, found)
-  const { endedAt: _endedAt, endReason: _endReason, ...resumed } = found ?? fresh
+  const { endedAt: _endedAt, endReason: _endReason, ...kept } = found ?? fresh
+  // A resumed session runs in a new process, whose engine counts its cost from 0 again.
+  const resumed =
+    found?.engine.costUsd === undefined ? kept : { ...kept, engine: { ...kept.engine, costBase: found.engine.costUsd } }
   const l = await update($, ledgerAtom, () => resumed)
   await update($, dismissedAtom, () => [])
   isDirty = true
@@ -546,11 +550,31 @@ const writeReport = async ($: Engine, wanted: string | undefined): Promise<strin
   return `Wrote ${dir}/usage-${month}.md and .csv: ${usd(report.total)} list-price over ${report.sessions} sessions.`
 }
 
+const currentSections = async ($: Engine): Promise<Section[]> => {
+  const now = await $.clock.now()
+  const t = ttl()
+
+  return paneSections({
+    ledger: await read($, ledgerAtom),
+    month: await read($, monthAtom),
+    monthKey: monthKey(now, tzOffset),
+    now,
+    tzOffset,
+    budget: cfg.budget,
+    ttl: t,
+    ttlSource:
+      cfg.cacheTtl !== 'auto' ? 'config' : settingsTtl !== undefined ? 'settings' : t === undefined ? 'not learned yet' : 'learned',
+    subagentTtl: agentTtl(),
+    subagentTtlSource: settingsAgentTtl === undefined ? 'default' : 'settings',
+  })
+}
+
 const openPane = async ($: Engine): Promise<string> => {
   $.clock.after(0, () => guard($, 'month', () => refreshMonth($)))
-  const opened = await $.ui.open({ id: PANE, title: 'Usage meter' })
+  // Inline above the prompt the pane opens a third of the screen tall unless asked: ask for the whole of it.
+  const opened = await $.ui.open({ id: PANE, title: 'Usage meter', rows: paneRows(await currentSections($)) })
 
-  return opened.isPlaced ? 'Usage meter opened.' : `Usage meter is waiting: ${opened.reason}.`
+  return opened.isPlaced ? 'pane opened.' : `pane waiting: ${opened.reason}.`
 }
 
 const start = async ($: Engine): Promise<void> => {
@@ -570,6 +594,14 @@ const start = async ($: Engine): Promise<void> => {
     argumentHint: '[YYYY-MM]',
   })
   await ensureLedger($)
+  if ((await $.store.get('welcomed')) !== true) {
+    await $.store.set('welcomed', true)
+    $.ui.toast(
+      // The engine puts the plugin's name in front of a toast. A terminal shows one line of it: keep it short.
+      'on: cost in the status entry, /meter for the pane, /meter backfill for past sessions.',
+      { timeoutMs: 15_000 },
+    )
+  }
   $.clock.every(FLUSH_MS, () => guard($, 'flush', () => flush($, false)))
   $.clock.every(TICK_MS, () => guard($, 'tick', () => tick($)))
   $.clock.every(MONTH_MS, () => guard($, 'month', () => refreshMonth($)))
@@ -695,7 +727,7 @@ export const register: Register = (on, options) => {
     if (sub === 'refresh') {
       await refreshMonth($)
 
-      return { text: 'Usage meter: ledgers read again.' }
+      return { text: 'ledgers read again.' }
     }
 
     return { text: await openPane($) }
@@ -717,7 +749,7 @@ export const register: Register = (on, options) => {
         {shown.map(alert => (
           <Box key={`alert-${alert.id}`} flexDirection="row" gap={1}>
             <Text color={alert.level === 'warn' ? 'warning' : 'suggestion'} wrap="wrap">
-              {alert.text}
+              usage-meter: {alert.text}
             </Text>
             <Button
               key={`hide-${alert.id}`}
@@ -734,21 +766,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
-    const now = await $.clock.now()
-    const t = ttl()
-    const sections = paneSections({
-      ledger: await read($, ledgerAtom),
-      month: await read($, monthAtom),
-      monthKey: monthKey(now, tzOffset),
-      now,
-      tzOffset,
-      budget: cfg.budget,
-      ttl: t,
-      ttlSource:
-        cfg.cacheTtl !== 'auto' ? 'config' : settingsTtl !== undefined ? 'settings' : t === undefined ? 'not learned yet' : 'learned',
-      subagentTtl: agentTtl(),
-      subagentTtlSource: settingsAgentTtl === undefined ? 'default' : 'settings',
-    })
+    const sections = await currentSections($)
 
     return (
       <Box flexDirection="column" gap={1}>

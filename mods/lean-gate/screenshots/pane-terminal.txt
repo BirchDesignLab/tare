@@ -1,0 +1,26 @@
+❯ /lean
+{dim}  ⎿  lean-gate: pane opened.
+{dim}╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮
+{dim}│ {bold}16 extensions off, about 8.2k tokens a call kept out (last session).{/}                                                 │
+{dim}│ Off until turned on: MCP servers, skills, hook contexts, agents and mods from plugins and claude.ai. Built-in tools  │
+{dim}│ stay in front unless deferred. Here: C:/git/genericBuildTools                                                        │
+{dim}│                                                                                                                      │
+{dim}│ {on}front · Artifact (built-in tool) · ~5.3k{/} {plain}Defer here Defer everywhere{/}                                                 │
+{dim}│ {off}off · claude.ai skills · 1 skill · ~2.8k{/} {plain}On here On everywhere{/}                                                       │
+{dim}│ {on}front · PowerShell (built-in tool) · ~2.1k{/} {plain}Defer here Defer everywhere{/}                                               │
+{dim}│ {off}off · caveman (plugin) · 8 skills · ~1.3k{/} {plain}On here On everywhere{/}                                                      │
+{dim}│ {off}off · superpowers (plugin) · 15 skills · ~1.3k{/} {plain}On here On everywhere{/}                                                 │
+{dim}│ {off}off · Your skills · 35 skills · ~994{/} {plain}On here On everywhere{/}                                                           │
+{dim}│ {off}off · product-management (plugin) · 9 skills, 14 tools · ~511{/} {plain}On here On everywhere{/}                                  │
+{dim}│ {off}off · MCP ba367d0a (d1_database_create, d1_database_delete, d1_database_get, …) · last sessio…{/} {plain}On here On everywhere{/} │
+{dim}│ {on}on · tiering-guard (plugin) · last session · ~191{/} {plain}Off here Off everywhere{/}                                            │
+{dim}│ {off}off · pdf-viewer (plugin) · 5 skills · ~185{/} {plain}On here On everywhere{/}                                                    │
+{dim}│ {off}off · cowork-plugin-management (plugin) · 2 skills · ~181{/} {plain}On here On everywhere{/}                                      │
+{dim}│ {off}off · engineering (plugin) · 10 skills, 16 tools · ~147{/} {plain}On here On everywhere{/}                                        │
+{dim}│ {off}off · design (plugin) · 7 skills, 4 tools · ~108{/} {plain}On here On everywhere{/}                                               │
+{dim}╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+{info}lean-gate: 16 extensions off, about 8.2k tokens a call kept out (last session). {plain}Manage{/} {dim}Hide{/}                         {dim}[-]{/}
+{dim}────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+{dim}────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+{warn}  ⚠ lean-gate: 16 off · ~8.2k tok kept out

@@ -2,8 +2,8 @@ import type { ModelUsage, On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import type { Ledger } from '../types'
-import { statusText, usd, versus } from '../hooks/format'
-import { applyStep, buildMonthView, dayKey, newLedger, pace, withAgent } from '../hooks/ledger'
+import { dur, paneRows, paneSections, statusText, usd, versus } from '../hooks/format'
+import { applyStep, buildMonthView, dayKey, newLedger, pace, withAgent, withEngine } from '../hooks/ledger'
 import { LIST_PRICES, callCost, parseOverrides, rebuildCost } from '../hooks/pricing'
 import { buildReport, countPrs, parseShortstat } from '../hooks/report'
 
@@ -92,6 +92,13 @@ describe('ledger', () => {
     expect(dayKey(Date.UTC(2026, 9, 23, 2, 0), 0)).toBe('2026-10-23')
   })
 
+  test("a resumed session adds the engine's figure from earlier processes", () => {
+    const l = ledgerWith(1)
+    const resumed = { ...l, engine: { ...l.engine, costBase: 2 } }
+    expect(withEngine(resumed, { cost: { usd: 0.5 }, context: { window: 200_000 }, rateLimits: [] }).engine.costUsd).toBe(2.5)
+    expect(withEngine(l, { cost: { usd: 0.5 }, context: { window: 200_000 }, rateLimits: [] }).engine.costUsd).toBe(0.5)
+  })
+
   test('pace projects the month from the days gone', () => {
     near(pace(100, '2026-10', Date.UTC(2026, 9, 11, 0, 0), 0), 310, 6)
     expect(pace(100, '2026-09', Date.UTC(2026, 9, 11, 0, 0), 0)).toBe(100)
@@ -131,6 +138,28 @@ describe('format and report', () => {
     expect(versus(2, 2.2)).toBe('engine $2.00 · est. $2.20 (est. 10% above)')
     expect(versus(2, 1.5)).toBe('engine $2.00 · est. $1.50 (est. 25% below)')
     expect(versus(2, 2.001)).toBe('engine $2.00 · est. $2.00 (est. matches)')
+  })
+
+  test('a session with no call yet says so, and the pane asks for every row it has', () => {
+    const fresh = newLedger({ sessionId: 's0', path: '/m/2026-10/s0.json', startedAt: OCT_22, cwd: 'C:/git/demo' })
+    const sections = paneSections({
+      ledger: fresh,
+      month: null,
+      monthKey: '2026-10',
+      now: OCT_22 + 5000,
+      tzOffset: 0,
+      budget: 0,
+      ttl: '1h',
+      ttlSource: 'learned',
+      subagentTtl: '5m',
+      subagentTtlSource: 'default',
+    })
+    const rows = sections.flatMap(section => section.rows)
+    expect(rows).toContain('cache TTL main 1h (learned) · agents 5m (default) · no call yet')
+    expect(rows.some(row => row.endsWith('(this) · est. $0.00 (no engine figure yet) · no call yet'))).toBe(true)
+    expect(paneRows(sections)).toBe(sections.length * 2 + 1 + rows.length)
+    expect(dur(3_600_000)).toBe('1h')
+    expect(dur(3_900_000)).toBe('1h 5m')
   })
 
   test('the report counts PRs from gh and leaves them out where gh could not say', () => {

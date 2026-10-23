@@ -70,10 +70,11 @@ describe('policy', () => {
 })
 
 // The engine beneath: a spawn resolves to the model it was given (or the parent's), the Agent tool to a plain result.
-const world = (on: On, answer: () => string): { statuses: string[]; spawned: (string | undefined)[]; calls: unknown[] } => {
+const world = (on: On, answer: () => string): { statuses: string[]; spawned: (string | undefined)[]; calls: unknown[]; toasts: string[] } => {
   const statuses: string[] = []
   const spawned: (string | undefined)[] = []
   const calls: unknown[] = []
+  const toasts: string[] = []
   mock.store(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.status', (_, e) => {
@@ -81,6 +82,10 @@ const world = (on: On, answer: () => string): { statuses: string[]; spawned: (st
     return { value: undefined }
   })
   on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
   on('agent.spawn', (_, e) => {
     spawned.push(e.model)
     return { model: e.model ?? e.parentModel, agentId: `a${spawned.length}` }
@@ -93,7 +98,7 @@ const world = (on: On, answer: () => string): { statuses: string[]; spawned: (st
     calls.push(e)
     return { result: {} }
   })
-  return { statuses, spawned, calls }
+  return { statuses, spawned, calls, toasts }
 }
 
 const START = { cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true } as const
@@ -128,7 +133,7 @@ test('refuse mode and blockFable deny the spawn', { options: { noModel: 'refuse'
 })
 
 test('xhigh asks first: run, lower or refuse', async ($, on) => {
-  let pick = 'Run it'
+  let pick = 'Run at xhigh'
   const w = world(on, () => pick)
   await $.session.start(START)
   const call = { tool: 'Agent', description: 'deep review', prompt: 'review', subagent_type: 'tiering-guard:opus-xhigh' } as const
@@ -142,4 +147,12 @@ test('xhigh asks first: run, lower or refuse', async ($, on) => {
   const types = w.calls.map(c => (c as { subagent_type?: string }).subagent_type)
   expect(types).toEqual(['tiering-guard:opus-xhigh', 'tiering-guard:opus-high'])
   expect((await $.tool.call({ tool: 'Agent', description: 'quick', prompt: 'look', effort: 'low' })).deny).toBeUndefined()
+})
+
+test('the first session after install says what the guard does, once', async ($, on) => {
+  const w = world(on, () => 'Refuse')
+  await $.session.start(START)
+  await $.session.start(START)
+  expect(w.toasts).toHaveLength(1)
+  expect(w.toasts[0]).toStartWith('on: ')
 })

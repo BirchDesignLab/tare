@@ -26,8 +26,9 @@ export const dur = (ms: number): string => {
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.round(seconds / 60)
   if (minutes < 60) return `${minutes}m`
+  const rest = minutes % 60
 
-  return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`
+  return rest === 0 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 60)}h ${rest}m`
 }
 
 export const monthName = (month: string): string => MONTHS[Number(month.slice(5, 7)) - 1] ?? month
@@ -153,7 +154,8 @@ const BUCKET_LABELS = BUCKETS.map((topTokens, i) =>
 )
 
 const cacheState = (lastAt: number | undefined, ttl: CacheTtl | undefined, now: number): string => {
-  if (lastAt === undefined || ttl === undefined) return 'cache ?'
+  if (lastAt === undefined) return 'no call yet'
+  if (ttl === undefined) return 'cache TTL unknown'
   const left = lastAt + ttlMs(ttl) - now
 
   return left > 0 ? `cache ${dur(left)} left` : 'cache cold'
@@ -184,7 +186,7 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
     rows.push(`main $/call ${sparkline(l.last.mainCosts)} last ${usd(l.last.mainCosts.at(-1) ?? 0)}`)
   }
   rows.push(
-    `cache TTL main ${p.ttl ?? '?'} (${p.ttlSource}) · ${cacheState(l.last.mainAt, p.ttl, p.now)} · agents ${p.subagentTtl} (${p.subagentTtlSource})`,
+    `cache TTL main ${p.ttl ?? 'unknown'} (${p.ttlSource}) · agents ${p.subagentTtl} (${p.subagentTtlSource}) · ${cacheState(l.last.mainAt, p.ttl, p.now)}`,
   )
   rows.push(
     l.engine.rateLimits.length === 0
@@ -205,10 +207,12 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
 
 const liveSection = (l: Ledger | null, m: MonthView | null, p: PaneInput): Section => {
   const rows: string[] = []
-  const line = (label: string, ctx: number, cost: string, lastAt: number) =>
-    `${label} · ${tok(ctx)} · ${cost} · idle ${dur(p.now - lastAt)} · ${cacheState(lastAt, p.ttl, p.now)}`
+  const line = (label: string, ctx: number, cost: string, lastAt: number | undefined) =>
+    lastAt === undefined
+      ? `${label} · ${cost} · no call yet`
+      : `${label} · ${tok(ctx)} ctx · ${cost} · idle ${dur(p.now - lastAt)} · ${cacheState(lastAt, p.ttl, p.now)}`
   if (l !== null) {
-    rows.push(line(`${sessionLabel(l)} (this)`, mainContext(l) ?? 0, versus(l.engine.costUsd, l.totals.cost), l.last.mainAt ?? l.startedAt))
+    rows.push(line(`${sessionLabel(l)} (this)`, mainContext(l) ?? 0, versus(l.engine.costUsd, l.totals.cost), l.last.mainAt))
   }
   // A row from a ledger read before v0.2 has only `cost`.
   for (const row of m?.live ?? []) {
@@ -244,3 +248,9 @@ export const paneSections = (p: PaneInput): Section[] => [
   liveSection(p.ledger, p.month, p),
   monthSection(p.ledger, p.month, p),
 ]
+
+/** The rows the pane's tree takes: headings, rows (a long one wraps), the gaps between and the buttons. */
+export const paneRows = (sections: readonly Section[], columns = 100): number =>
+  sections.reduce((sum, section) => sum + 1 + section.rows.reduce((n, row) => n + Math.max(1, Math.ceil(row.length / columns)), 0), 0) +
+  sections.length +
+  1

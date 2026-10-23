@@ -10,9 +10,9 @@ const mixAtom = atom({ plugin: 'tiering-guard', key: 'mix' } as const, EMPTY_MIX
 let cfg: Config
 let configError: string | undefined
 
-const ALLOW = 'Run it'
 const LOWER = 'Use high'
 const REFUSE = 'Refuse'
+const allowLabel = (level: string): string => `Run at ${level}`
 
 // The mix only feeds the status entry: a failure here never blocks a spawn.
 const bump = async ($: EngineInterface, fn: (m: Mix) => Mix): Promise<void> => {
@@ -33,6 +33,18 @@ export const register: Register = (on, options) => {
     const started = await next(e)
     if (configError !== undefined) $.ui.log(`tiering-guard: ${configError}`, { to: 'debug' })
     $.ui.status(statusText(await read($, mixAtom)))
+    try {
+      if ((await $.store.get('welcomed')) !== true) {
+        await $.store.set('welcomed', true)
+        $.ui.toast(
+          // The engine puts the plugin's name in front of a toast. A terminal shows one line of it: keep it short.
+          'on: a subagent with no model gets its type default; xhigh and max ask first.',
+          { timeoutMs: 15_000 },
+        )
+      }
+    } catch {
+      // a welcome only
+    }
     return started
   })
 
@@ -73,14 +85,15 @@ export const register: Register = (on, options) => {
     }
     let answer = REFUSE
     try {
+      // The safe pick first: Enter on the dialog lowers the effort rather than spending it.
       answer = await $.ui.ask(
-        `Subagent "${e.description}" asks for effort ${level} (${e.subagent_type ?? 'general-purpose'}). Run it?`,
-        { header: 'Effort', options: [ALLOW, LOWER, REFUSE] },
+        `tiering-guard: subagent "${e.description}" (${e.subagent_type ?? 'general-purpose'}) asks for effort ${level}, which spends several times the tokens of high. Run it at ${level}?`,
+        { header: 'Effort', options: [LOWER, allowLabel(level), REFUSE] },
       )
     } catch {
       // dismissed, or nobody to ask (-p): refuse
     }
-    if (answer === ALLOW) return next(e)
+    if (answer === allowLabel(level)) return next(e)
     if (answer === LOWER) return next(lowered(e))
     await bump($, refusedOne)
     return refusal

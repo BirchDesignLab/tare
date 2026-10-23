@@ -569,6 +569,18 @@ test('the pane offers off here for a group on everywhere, and defer for a heavy 
   }
 })
 
+test("before the first listing, last session's groups count too, and deferred built-ins are named apart", async ($, on) => {
+  world(on, { store: { 'last:C:/git/demo': [{ key: 'mcp:claude_ai_Slack', label: 'Slack (MCP)', chars: 4000 }] } })
+  await $.session.start(START)
+  await $.command.run(lean('defer Artifact'))
+  const ui = await $.ui.mount({ plugin: 'lean-gate', surface: 'terminal', component: 'Pane', requestId: 'lean-gate', props: PANE_PROPS })
+  const head = (await ui.find({ type: 'Text', text: /off/ }))?.text ?? ''
+  expect(head).toMatch(/^\d+ extensions off, 1 built-in tool deferred, about [\d.]+k tokens a call kept out \(last session\)\.$/)
+  expect((await ui.find({ type: 'Text', text: /Slack/ }))?.text).toBe('off · Slack (MCP) · last session · ~1.0k')
+  expect(await ui.find({ type: 'Button', key: 'all-mcp:claude_ai_Slack' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('defaults added since a store was made turn on once, unless turned off somewhere', () => {
   const v1 = { global: ['mod:usage-meter', 'plugin:usage-meter'], repos: {}, off: { global: [], repos: {} } }
   expect(migrateDefaults(v1, 1).global).toEqual([

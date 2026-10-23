@@ -1,0 +1,18 @@
+{bold}❯ Dispatch the tiering-guard:opus-xhigh agent with effort xhigh, description 'Deep review', and the prompt: reply with
+{bold}  the word ok.
+
+● tiering-guard:opus-xhigh(Deep review)
+{dim}────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+{accent} ☐ Effort
+
+ tiering-guard: subagent "Deep review" (tiering-guard:opus-xhigh) asks for effort xhigh, which spends several times the
+ tokens of high. Run it at xhigh?
+
+{info}❯ 1. Use high
+  2. Run at xhigh
+  3. Refuse
+  4. Type something.
+{dim}────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+{dim}Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -183,7 +183,7 @@ export const withEngine = (l: Ledger, m: Measure): Ledger => ({
   ...l,
   engine: {
     ...l.engine,
-    ...(m.cost === undefined ? {} : { costUsd: m.cost.usd }),
+    ...(m.cost === undefined ? {} : { costUsd: (l.engine.costBase ?? 0) + m.cost.usd }),
     ...(m.context.tokens === undefined ? {} : { ctxTokens: m.context.tokens }),
     ctxWindow: m.context.window,
     ...(m.context.percent === undefined ? {} : { ctxPercent: m.context.percent }),

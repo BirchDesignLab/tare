@@ -1,8 +1,10 @@
 # lean-sessions
 
-Skills for running several Claude Code sessions without burning limits: a manager that alone watches context and usage, short lane and planner briefs, one structured message per lane stop, and handoff and STATUS templates. Plain text; no hooks, no mod runtime, so it works on any Claude Code that loads plugins.
+**Skills for running several Claude Code sessions without burning limits**: a manager that alone watches context and usage, short lane and planner briefs, one structured message per lane stop, and handoff and STATUS templates. Plain text: no hooks and no mod runtime, so it works on any Claude Code that loads plugins.
 
-Why: in the 10-22-26 spend analysis the manager was 17% of spend and every long-lived main thread at about 290k context cost far more. The levers are smaller contexts (hand over near 150k, state in files), fewer calls per wake (one message per stop) and cheaper routers (a Sonnet manager). See `docs/discovery-10-22-26.md` section 2.
+Why: in the 10-22-26 spend analysis the manager was 17% of spend, and every long-lived main thread at about 290k context cost far more than a fresh one. The levers are smaller contexts (hand over near 150k, keep state in files), fewer calls per wake (one message per stop) and cheaper routers (a Sonnet manager). See `docs/discovery-10-22-26.md` section 2.
+
+## What you get
 
 | Skill | Use it for |
 |---|---|
@@ -23,6 +25,6 @@ claude plugin marketplace add C:\git\genericBuildTools
 claude plugin install lean-sessions@generic-build-tools --scope user
 ```
 
-Five skill descriptions join the skill listing (about 1k characters). To keep them out of sessions that are not managers, leave the plugin off and turn it on per repo with lean-gate (`/lean on plugin:lean-sessions`).
+With lean-gate, the five skills stay out of every session until you turn them on: `/lean on lean-sessions` in the repo where you run a manager (or `/lean on lean-sessions all`). Their descriptions add about 1k characters to the skill listing.
 
 Validate: `claude plugin validate plugins/lean-sessions`.

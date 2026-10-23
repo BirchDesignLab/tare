@@ -76,6 +76,8 @@ let owners: Promise<{ plugins: HookOwner[]; settingsEvents: Set<string> }> | nul
 let isViewQueued = false
 // Set once this session's skill listing went by: from then on its own figures stand, not last session's.
 let hasListed = false
+/** Last session's groups this session has not seen yet: shown, as last session's, until the first listing. */
+let lastRows: { key: string; label: string; chars: number }[] = []
 // MCP servers by the name their tools carry, so a `## ` heading inside one server's instructions is not taken for another.
 let servers = new Set<string>()
 // The session lean-gate joined after its first prompt, if this is one: there it refuses what is off but
@@ -357,7 +359,13 @@ const buildView = (): GateView => {
       chars: [...g.chars].reduce((sum, [id, n]) => (hasListed && id === SNAPSHOT ? sum : sum + n), 0),
       state: stateOf(g.key),
     }))
-    .sort((a, b) => b.chars - a.chars || a.key.localeCompare(b.key))
+  if (!hasListed) {
+    for (const row of lastRows) {
+      if (groups.has(row.key)) continue
+      rows.push({ ...row, kind: kindOf(row.key), skills: 0, tools: 0, agents: 0, mods: 0, hooks: 0, state: stateOf(row.key) })
+    }
+  }
+  rows.sort((a, b) => b.chars - a.chars || a.key.localeCompare(b.key))
   const off = rows.filter(row => !isOnState(row.state))
 
   return {
@@ -365,7 +373,7 @@ const buildView = (): GateView => {
     groups: rows,
     offCount: off.length,
     offChars: off.reduce((sum, row) => sum + row.chars, 0),
-    isEstimate: !hasListed && [...groups.values()].some(g => g.chars.has(SNAPSHOT)),
+    isEstimate: !hasListed && ([...groups.values()].some(g => g.chars.has(SNAPSHOT)) || lastRows.some(row => !groups.has(row.key))),
     isLate: isLate(),
   }
 }
@@ -429,12 +437,17 @@ const survey = async ($: Engine): Promise<void> => {
   }
   await learnTools($)
   const last = await $.store.get(snapshotKey())
+  lastRows = []
   if (Array.isArray(last)) {
     for (const row of last as { key?: unknown; label?: unknown; chars?: unknown }[]) {
       if (typeof row.key !== 'string' || typeof row.chars !== 'number') continue
-      // Only groups this session has: an extension removed since is not brought back.
+      // Only groups this session has: an extension removed since is not brought back. The rest the view shows
+      // as last session's until the first listing, so the count does not jump when the listing names them.
       const g = groups.get(row.key)
-      if (g === undefined) continue
+      if (g === undefined) {
+        lastRows.push({ key: row.key, label: typeof row.label === 'string' ? row.label : groupLabel(row.key), chars: row.chars })
+        continue
+      }
       if (typeof row.label === 'string' && row.label !== groupLabel(row.key)) g.label ??= row.label
       if (g.chars.size === 0) g.chars.set(SNAPSHOT, row.chars)
     }
@@ -445,7 +458,7 @@ const start = async ($: Engine): Promise<void> => {
   await $.command.register({
     name: 'lean',
     description: 'Lean gate: what this session may use (MCP servers, skills, agents, mods)',
-    argumentHint: '[on <group> [all] | off <group> | list]',
+    argumentHint: '[on | off | defer | front <group> [all] | list]',
   })
   await survey($)
   await refreshView($)
@@ -522,17 +535,18 @@ const resolveKey = (raw: string): string | null => {
   return hits.length === 1 ? (hits[0]?.key ?? null) : null
 }
 
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+
 const counts = (row: GroupRow): string =>
   [
-    row.skills > 0 ? `${row.skills} skills` : '',
-    row.tools > 0 ? `${row.tools} tools` : '',
-    row.agents > 0 ? `${row.agents} agents` : '',
+    row.skills > 0 ? plural(row.skills, 'skill') : '',
+    row.tools > 0 ? plural(row.tools, 'tool') : '',
+    row.agents > 0 ? plural(row.agents, 'agent') : '',
     row.mods > 0 ? 'mod' : '',
     row.hooks > 0 ? 'hook context' : '',
-    row.kind === 'tool' ? 'built-in tool' : '',
   ]
     .filter(Boolean)
-    .join(', ') || 'seen'
+    .join(', ') || (row.kind === 'tool' ? '' : hasListed ? 'seen' : 'last session')
 
 const STATE_WORDS: Record<Where, [string, string]> = {
   global: ['on', 'front'],
@@ -543,34 +557,45 @@ const STATE_WORDS: Record<Where, [string, string]> = {
 
 const stateWord = (row: GroupRow): string => STATE_WORDS[row.state][row.kind === 'tool' ? 1 : 0]
 
+/** `12 extensions off`, with deferred built-in tools named apart: they are tools of the engine's, not extensions. */
+const offWords = (view: GateView): string => {
+  const deferred = view.groups.filter(row => row.kind === 'tool' && !isOnState(row.state)).length
+  const extensions = view.offCount - deferred
+
+  return [extensions > 0 || deferred === 0 ? `${plural(extensions, 'extension')} off` : '', deferred > 0 ? `${plural(deferred, 'built-in tool')} deferred` : '']
+    .filter(Boolean)
+    .join(', ')
+}
+
 const summary = (view: GateView): string =>
   view.groups.length === 0
     ? 'extensions stay off until you turn them on'
     : view.isLate
-      ? `${view.offCount} extensions off: refused now, out of the prompt from the next session`
+      ? `${offWords(view)}: refused now, out of the prompt from the next session`
       : view.offChars === 0
-        ? `${view.offCount} extensions off`
-        : `${view.offCount} extensions off, about ${tokens(view.offChars)} tokens a call kept out${view.isEstimate ? ' (last session)' : ''}`
+        ? offWords(view)
+        : `${offWords(view)}, about ${tokens(view.offChars)} tokens a call kept out${view.isEstimate ? ' (last session)' : ''}`
 
 const listText = (): string => {
   const view = buildView()
 
   return [
     `${summary(view)}.`,
-    ...view.groups.map(row => `${stateWord(row).padEnd(13)} ${row.key}  ${counts(row)}  ~${tokens(row.chars)}`),
+    ...view.groups.map(row => `${stateWord(row).padEnd(13)} ${row.key}  ${counts(row) || 'built-in tool'}  ~${tokens(row.chars)}`),
     'On: /lean on <group> (this repo) or /lean on <group> all (everywhere). Off: /lean off <group> [all]. A heavy built-in tool: /lean defer <tool> [all], /lean front <tool> [all].',
   ].join('\n')
 }
 
 const openPane = async ($: Engine): Promise<string> => {
-  const opened = await $.ui.open({ id: PANE, title: 'Lean gate' })
+  // Inline above the prompt the pane opens a third of the screen tall unless asked: ask for every row.
+  const opened = await $.ui.open({ id: PANE, title: 'Lean gate', rows: buildView().groups.length + 11 })
 
-  return opened.isPlaced ? 'Lean gate opened.' : listText()
+  return opened.isPlaced ? 'pane opened.' : listText()
 }
 
 const pressSet = ($: Engine, key: string, where: Where): void => {
   setState($, key, where).then(
-    text => $.ui.toast(`lean-gate: ${text}`, { timeoutMs: 6000 }),
+    text => $.ui.toast(text, { timeoutMs: 6000 }),
     err => log($, `set ${key}: ${String(err)}`),
   )
 }
@@ -830,7 +855,7 @@ export const register: Register = on => {
             key="lean-manage"
             label="Manage"
             plain
-            onPress={() => openPane($).then(text => (text === 'Lean gate opened.' ? undefined : $.ui.toast(`lean-gate: ${text}`)))}
+            onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))}
           />
           <Button key="lean-hide" label="Hide" plain dimColor onPress={() => update($, bandHiddenAtom, () => true)} />
         </Box>
@@ -845,38 +870,42 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        <Text weight="bold">
-          Off until turned on: MCP servers, plugin and claude.ai skills and hook contexts, plugin and own agents, other mods.
-          Heavy built-in tools stay in front until deferred.
-        </Text>
-        <Text dimColor wrap="wrap">
-          {summary(view)}. {view.repoRoot === null ? 'No repository here.' : `This repo: ${view.repoRoot}`}
-        </Text>
-        {view.groups.map(row => {
-          const [onWord, offWord] = row.kind === 'tool' ? ['Front', 'Defer'] : ['On', 'Off']
-          const isOn = isOnState(row.state)
-          const hasRepo = view.repoRoot !== null
+        <Box flexDirection="column">
+          <Text weight="bold" wrap="wrap">
+            {summary(view)}.
+          </Text>
+          <Text dimColor wrap="wrap">
+            Off until turned on: MCP servers, skills, hook contexts, agents and mods from plugins and claude.ai. Built-in
+            tools stay in front unless deferred. {view.repoRoot === null ? 'No repository here.' : `Here: ${view.repoRoot}`}
+          </Text>
+        </Box>
+        <Box flexDirection="column">
+          {view.groups.map(row => {
+            const [onWord, offWord] = row.kind === 'tool' ? ['Front', 'Defer'] : ['On', 'Off']
+            const isOn = isOnState(row.state)
+            const hasRepo = view.repoRoot !== null
 
-          return (
-            <Box key={`row-${row.key}`} flexDirection="row" gap={1}>
-              <Text color={isOn ? 'success' : 'inactive'} wrap="truncate">
-                {stateWord(row)} · {row.label} · {counts(row)} · ~{tokens(row.chars)}
-              </Text>
-              {row.state !== 'repo' && hasRepo && (
-                <Button key={`here-${row.key}`} label={`${onWord} here`} plain onPress={() => pressSet($, row.key, 'repo')} />
-              )}
-              {row.state !== 'global' && (
-                <Button key={`all-${row.key}`} label={`${onWord} everywhere`} plain onPress={() => pressSet($, row.key, 'global')} />
-              )}
-              {isOn && hasRepo && (
-                <Button key={`offhere-${row.key}`} label={`${offWord} here`} plain dimColor onPress={() => pressSet($, row.key, 'off-repo')} />
-              )}
-              {row.state !== 'off' && (
-                <Button key={`off-${row.key}`} label={`${offWord} everywhere`} plain dimColor onPress={() => pressSet($, row.key, 'off')} />
-              )}
-            </Box>
-          )
-        })}
+            return (
+              <Box key={`row-${row.key}`} flexDirection="row" gap={1}>
+                <Text color={isOn ? 'success' : 'inactive'} wrap="truncate">
+                  {[stateWord(row), row.label, counts(row), `~${tokens(row.chars)}`].filter(Boolean).join(' · ')}
+                </Text>
+                {!isOn && hasRepo && (
+                  <Button key={`here-${row.key}`} label={`${onWord} here`} plain onPress={() => pressSet($, row.key, 'repo')} />
+                )}
+                {row.state !== 'global' && (
+                  <Button key={`all-${row.key}`} label={`${onWord} everywhere`} plain onPress={() => pressSet($, row.key, 'global')} />
+                )}
+                {isOn && hasRepo && (
+                  <Button key={`offhere-${row.key}`} label={`${offWord} here`} plain dimColor onPress={() => pressSet($, row.key, 'off-repo')} />
+                )}
+                {row.state !== 'off' && (
+                  <Button key={`off-${row.key}`} label={`${offWord} everywhere`} plain dimColor onPress={() => pressSet($, row.key, 'off')} />
+                )}
+              </Box>
+            )
+          })}
+        </Box>
         <Text dimColor wrap="wrap">
           Turning something on mid-session keeps the prompt cache: the model is told beside your next prompt and loads
           tools through ToolSearch. A mod changes after /reload-plugins, a built-in tool from the next session.

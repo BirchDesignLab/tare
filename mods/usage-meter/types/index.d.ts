@@ -53,6 +53,8 @@ export type Ledger = {
   /** What the engine itself reported (session.measure): cost at its prices, the live window, rate limits. */
   engine: {
     costUsd?: number
+    /** The engine's figure from earlier processes of a resumed session: the engine counts each process from 0. */
+    costBase?: number
     ctxTokens?: number
     ctxWindow?: number
     ctxPercent?: number

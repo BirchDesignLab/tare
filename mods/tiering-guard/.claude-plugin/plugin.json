@@ -1,6 +1,6 @@
 {
   "name": "tiering-guard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Subagent model and effort guard: a dispatch with no model gets its type's default (or is refused), Fable can be blocked, xhigh and max ask first, and tiered agent types ship with it.",
   "author": { "name": "THobbs23" },
   "license": "MIT",
