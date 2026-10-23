@@ -91,6 +91,8 @@ export type MonthView = {
   byModel: Record<string, number>
   byRepo: Record<string, number>
   live: LiveRow[]
+  /** The newest rate limits another session reported, windows not yet reset: shown until this session's first measure. */
+  rateLimits?: RateLimit[]
 }
 
 declare module 'claude-code' {

@@ -102,6 +102,25 @@ describe('format and report', () => {
     expect(usd(1234.5)).toBe('$1,235')
   })
 
+  test('a session that just opened shows the limits another session last saw, until its own measure', () => {
+    const fresh = newLedger({ sessionId: 's2', path: '/m/2026-10/s2.json', startedAt: OCT_22, cwd: 'C:/git/demo' })
+    const other = {
+      ...ledgerWith(1),
+      updatedAt: OCT_22 - 60_000,
+      engine: {
+        rateLimits: [
+          { kind: 'five_hour', percentUsed: 23, resetsAt: new Date(OCT_22 + 3_600_000).toISOString() },
+          { kind: 'seven_day', percentUsed: 6, resetsAt: new Date(OCT_22 - 1000).toISOString() },
+        ],
+        rateLimitKinds: ['five_hour', 'seven_day'],
+      },
+    }
+    const month = buildMonthView('2026-10', [other], OCT_22)
+    // The seven-day window has reset since: it is left out.
+    expect(month.rateLimits).toEqual([other.engine.rateLimits[0]])
+    expect(statusText({ ledger: fresh, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06 · 5h 23%')
+  })
+
   test('git shortstat output counts commits and lines', () => {
     const out = '@abc\n\n 2 files changed, 10 insertions(+), 3 deletions(-)\n@def\n\n 1 file changed, 1 insertion(+)\n'
     expect(parseShortstat(out)).toEqual({ commits: 2, added: 11, removed: 3 })

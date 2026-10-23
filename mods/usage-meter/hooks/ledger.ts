@@ -246,6 +246,7 @@ export const buildMonthView = (month: string, ledgers: readonly Ledger[], at: nu
     byRepo: {},
     live: [],
   }
+  let limitsAt = 0
   for (const l of ledgers) {
     const days = monthDays(l, month)
     if (days.length > 0) {
@@ -262,6 +263,10 @@ export const buildMonthView = (month: string, ledgers: readonly Ledger[], at: nu
       addTo(view.byRepo, repoLabel(l), cost)
     }
     if (l.endedAt === undefined && at - l.updatedAt < LIVE_MS) view.live.push(liveRow(l))
+    if (l.engine.rateLimits.length > 0 && l.updatedAt > limitsAt) {
+      limitsAt = l.updatedAt
+      view.rateLimits = l.engine.rateLimits.filter(r => r.resetsAt === undefined || Date.parse(r.resetsAt) > at)
+    }
   }
   view.live.sort((a, b) => b.updatedAt - a.updatedAt)
 

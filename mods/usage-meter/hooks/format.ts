@@ -86,7 +86,9 @@ export const statusText = (g: Glance): string => {
     const spent = g.month.cost + monthCost(l, g.monthKey)
     parts.push(`${monthName(g.monthKey)} ${usd(spent)}${g.budget > 0 ? ` of ${usd(g.budget)}` : ''}`)
   }
-  for (const r of l.engine.rateLimits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}`)
+  // Before this session's first measure, the account's limits as another session last saw them.
+  const limits = l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
+  for (const r of limits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}`)
   if (!g.isWorking && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
     parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}` : 'cache cold')
   }
