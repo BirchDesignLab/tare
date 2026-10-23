@@ -10,6 +10,7 @@
     { "name": "sdd-kit", "source": "./plugins/sdd-kit" },
     { "name": "shadow-undo", "source": "./mods/shadow-undo" },
     { "name": "radar", "source": "./mods/radar" },
-    { "name": "papercut", "source": "./mods/papercut" }
+    { "name": "papercut", "source": "./mods/papercut" },
+    { "name": "inbox-batcher", "source": "./mods/inbox-batcher" }
   ]
 }

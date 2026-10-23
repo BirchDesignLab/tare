@@ -1,0 +1,28 @@
+{
+  "name": "inbox-batcher",
+  "version": "0.1.0",
+  "description": "For a manager session with lanes: holds peer messages while idle and delivers one digest every few minutes (at once when one is urgent or blocked), and checks lanes' stop messages against the one-message format.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "holdMinutes": {
+      "type": "number",
+      "title": "Hold for (minutes)",
+      "description": "In a manager session, the longest a peer message waits while idle; the digest goes when the oldest held message reaches it.",
+      "default": 10
+    },
+    "maxHeld": {
+      "type": "number",
+      "title": "Deliver at (messages)",
+      "description": "The digest goes at once when this many messages wait.",
+      "default": 4
+    },
+    "checkSends": {
+      "type": "boolean",
+      "title": "Check lane messages",
+      "description": "Check a lane's stop message (LANE, BRANCH, HEAD, ASK, OPTIONS) before it leaves; add git's branch and head and name what is missing.",
+      "default": true
+    }
+  }
+}
