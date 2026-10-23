@@ -1,6 +1,6 @@
 # usage-meter
 
-**What every model call costs, on screen, for every session on this machine.** It records each call (main thread, subagents, workflow agents) in a local ledger and shows the numbers that matter. Since 1.2.0 it also guards the prompt cache: a keeper that holds a big idle cache warm while you are likely back, a price tag before a command that rewrites it, a guard before a prompt into a cold one, and a cause for every rebuild. Its only model tokens are the keeper's pings, each priced in the ledger; nothing leaves the machine.
+**What every model call costs, on screen, for every session on this machine.** It records each call (main thread, subagents, workflow agents) in a local ledger and shows the numbers that matter. Since 1.2.0 it also guards the prompt cache: a keeper that holds a big idle cache warm while you are likely back, a price tag before a command that rewrites it, a guard before a prompt into a cold one, and a cause for every rebuild. Since 1.3.0: a receipt after each turn, a budget stop for unattended runs, and `/meter ask`. Its only model tokens are the keeper's pings, each priced in the ledger, and `/meter ask`'s Haiku call; nothing leaves the machine but the ledger summary that ask sends to Haiku.
 
 ![/meter in a terminal: this session, live sessions, the status entry](screenshots/pane-terminal.svg)
 
@@ -14,6 +14,8 @@
 | **Band above the prompt** | Only when something needs action: context past the handover line (with **Hand off** when the handoff mod is loaded), the cache about to expire on a big context (with the rebuild cost, or when the keeper pings; **Keep warm** and **Let it go**), a rate limit at 80% or more, the month on pace over budget, Fable or effort xhigh/max on the main thread. One toast per crossing; Hide dismisses it until it crosses again. |
 | **`/meter` pane** | This session (calls by kind, the engine's cost beside the list-price estimate, cost per call by context size, cache hit, cache TTLs, the keeper's pings and the rebuilds they avoided, rebuilds by cause, rate limits), the **switchboard**: every live session on this machine with its context, warm minutes left or cold, the next call's price now and cold, idle time, the keeper's plan and what it waits on, with **Keep warm** and **Let go** per session; and the month by model, repo and day. Refresh, Write report, Close. |
 | **`/meter waste` pane** | The census live, for this session and the month: idle rebuilds, in-TTL rebuilds by cause, the keeper's pings against the rebuilds they avoided, polls, tool errors, carry by tool, priced. |
+| **Turn receipts** | One dim line after each main turn: `usage-meter: 7 calls · $0.84 · 2 polls · 1 error` (calls and list-price cost while the turn ran, its subagents' too; poll and errored tool calls; a cache rebuild's price; `stopped: budget`). Never sent to the model; `receipts` turns it off. |
+| **Budget stop** | Off by default. With `stopTurnUsd` or `stopTurnCalls` set: once the calls since your last prompt pass it, the running turn ends, a native notification (else a toast) and a transcript line say why, and every turn that starts without a prompt from you (a task notification, a peer's message) ends too, until you send one. |
 | **Toasts** | A rebuild inside the TTL that cost $0.50 or more: its likely cause and price. |
 | **Asks** | Before `/model`, `/fast`, `/effort` (not on a 5.5 model), `/mcp` or `/reload-plugins` on a warm cache over the alert floor: run it now, after the next `/clear`, or not now. Before a prompt into a cold cache over 200k: send, compact first, hand off instead (with the handoff mod: `/handoff transcript`), or cancel (the prompt goes back in the box). |
 
@@ -25,6 +27,7 @@ The first session after install says once, in a toast, where to look.
 |---|---|
 | `/meter` | Opens the pane. |
 | `/meter waste` | Opens the waste pane. |
+| `/meter ask "<question>"` | Haiku answers from a summary of this and last month's ledgers (days with weekdays, models, kinds, repos, the 40 costliest sessions with polls, errors and rebuilds), with its own price. E.g. `/meter ask "why was Tuesday expensive?"`. |
 | `/meter refresh` | Reads the other sessions' ledgers again. |
 | `/meter-report [YYYY-MM]` | Writes Markdown and CSV for the month: spend, tokens, average context, cache hit, subagent and workflow share, commits and lines from `git log`, PRs opened and merged from `gh`, spend per commit and per merged PR. |
 | `/meter backfill [YYYY-MM] [--force] [--dry-run] [--wait]` | Builds a ledger for every past session from the transcripts in `<Claude config dir>/projects`, split into main thread, subagents and workflow agents. Run it once after installing. Needs Node 23.6 or later on PATH; runs in the background and toasts the totals (`--wait` answers with them, for `claude -p`). Leaves any ledger with calls alone; `--force` rebuilds only what an earlier backfill wrote. |
@@ -54,6 +57,9 @@ In `/plugin`, usage-meter's configuration:
 | `keeperGapPings` | `2` | Pings per idle gap at most in your usual hours with nothing running |
 | `coldSendTokens` | `200000` | A prompt into a cold cache over this context asks first; 0 turns it off |
 | `priceTags` | `true` | Ask, with the price, before a command that rewrites a warm cache |
+| `receipts` | `true` | One dim line after each turn |
+| `stopTurnUsd` | `0` | Budget stop: list-price spend since your last prompt that ends the turn; 0 is off |
+| `stopTurnCalls` | `0` | Budget stop: model calls since your last prompt (subagents count) that end the turn; 0 is off |
 | `priceOverrides` | empty | JSON per million tokens, keyed by model regex: `{"opus-5-5":{"in":4,"out":20,"read":0.2}}` |
 | `ledgerDir`, `reportDir` | empty | Where ledgers and reports go (keep reports outside every repo) |
 
@@ -77,6 +83,9 @@ The mod is read from `mods/usage-meter/` itself: edit it there and run `/reload-
 - The desktop's model picker is no command, so it gets no price tag; its rebuild is still named (`model switch`) afterwards.
 - Rebuild causes are likely, not certain: the tools and system prompt are compared as hashes of what the engine rendered for the main thread; a cause the engine keeps to itself reads `unknown`.
 - No saving is claimed yet: measure with the census before and after (`scripts/analysis/waste-census.mjs`).
+- The budget stop ends the main turn, its running tools with it; a background subagent or shell started earlier may keep spending (counted, not stopped). It counts from the person's last prompt in this process: a reload starts it over.
+- A receipt counts the calls made while the turn ran, so a background agent's calls land in whichever turn is running. Keeper pings and `/meter ask` are left out.
+- `/meter ask` sees only the ledgers (no transcripts): it answers what, when and where, not which prompt.
 - Checks after changing the backfill script: `node mods/usage-meter/scripts/backfill.check.mjs`.
 
 Design: `docs/claude-code-integration-10-22-26.md`, section 4; the cache pack: `docs/ideas-10-23-26.md`, ideas 1, 5, 6 and 8.

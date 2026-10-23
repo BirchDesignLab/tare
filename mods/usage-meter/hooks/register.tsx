@@ -23,6 +23,8 @@ import {
   wasteOf,
 } from './cache'
 import type { KeeperPolicy, Plan, Shape } from './cache'
+import { ASK_SYSTEM, askPrompt, emptyTally, ledgerSummary, overBudget, questionOf, receiptText } from './extras'
+import type { TurnTally } from './extras'
 import type { Section } from './format'
 import {
   clockTime,
@@ -60,7 +62,7 @@ import type { CacheTtl, PriceRow } from './pricing'
 import { buildReport, countPrs, parseShortstat } from './report'
 import type { RepoOutput } from './report'
 
-const VERSION = '1.2.1'
+const VERSION = '1.3.0'
 const PANE = 'usage-meter'
 const WASTE_PANE = 'usage-meter-waste'
 // The keeper's one question over the session's own transcript: four output tokens in the fork-refresh check.
@@ -99,6 +101,9 @@ type Config = {
   keeperGapPings: number
   coldSendTokens: number
   priceTags: boolean
+  receipts: boolean
+  stopUsd: number
+  stopCalls: number
 }
 
 const configOf = (options: PluginOptions): Config => {
@@ -121,6 +126,9 @@ const configOf = (options: PluginOptions): Config => {
     keeperGapPings: num(options.keeperGapPings, 2),
     coldSendTokens: num(options.coldSendTokens, 200_000),
     priceTags: options.priceTags !== false,
+    receipts: options.receipts !== false,
+    stopUsd: num(options.stopTurnUsd, 0),
+    stopCalls: num(options.stopTurnCalls, 0),
   }
 }
 
@@ -152,6 +160,11 @@ let pendingBreaker: { command: string; args: string } | undefined
 const runningAgents = new Map<string, number>()
 let shells: number[] = []
 let mainSteps = 0
+// Idea 8's extras: the running main turn and what it spent, and what every call spent since the person's last prompt.
+let mainTurnId: string | undefined
+let turnTally: TurnTally = emptyTally()
+let sinceInput = { calls: 0, cost: 0 }
+let stoppedFor: string | undefined
 
 const slash = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
 const callsPath = (path: string): string => path.replace(/\.json$/, '.calls.json')
@@ -817,8 +830,58 @@ const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage, toolUse
     ])
   }
   isDirty = true
+  turnTally = { ...turnTally, calls: turnTally.calls + 1, cost: turnTally.cost + cost, rebuild: turnTally.rebuild + (sense?.missCost ?? 0) }
+  sinceInput = { calls: sinceInput.calls + 1, cost: sinceInput.cost + cost }
+  await stopIfOver($)
   await showStatus($, now)
   if (kind === 'main') await evaluateAlerts($, now)
+}
+
+/** The budget stop: past the limit with no prompt from the person, the running main turn ends, once per stretch. */
+const stopIfOver = async ($: Engine): Promise<void> => {
+  if (stoppedFor !== undefined) return
+  const why = overBudget(sinceInput, { usd: cfg.stopUsd, calls: cfg.stopCalls })
+  if (why === undefined) return
+  stoppedFor = why
+  const turnId = mainTurnId
+  if (turnId !== undefined) $.clock.after(0, () => guard($, 'stop', () => $.turn.abort({ turnId })))
+  const text = `Turn stopped: ${why}. Send a prompt to go on.`
+  $.ui.log(`usage-meter: ${text}`)
+  const sent = await $.ui.notify(text).catch(() => ({ isSent: false as const }))
+  if (!sent.isSent) $.ui.toast(text, { timeoutMs: 15_000 })
+}
+
+/** One dim transcript line after each main turn; the model never reads it. */
+const receipt = ($: Engine, isAborted: boolean): void => {
+  const t = turnTally
+  turnTally = emptyTally()
+  if (!cfg.receipts || t.calls === 0) return
+  $.ui.log(`usage-meter: ${receiptText(t, isAborted && stoppedFor !== undefined ? 'budget' : undefined)}`)
+}
+
+/** `/meter ask`: Haiku over a summary of this month's and last month's ledgers. */
+const ask = async ($: Engine, args: string): Promise<string> => {
+  const question = questionOf(args)
+  if (question === '') return 'Usage: /meter ask "why was Tuesday expensive?"'
+  const now = await $.clock.now()
+  const month = monthKey(now, tzOffset)
+  await flush($, true)
+  const ledgers = await loadLedgers($, [prevMonth(month), month])
+  // A session spanning a month end is in both folders: the newer file wins.
+  const bySession = new Map<string, Ledger>()
+  for (const l of ledgers) if ((bySession.get(l.sessionId)?.updatedAt ?? -1) < l.updatedAt) bySession.set(l.sessionId, l)
+  if (bySession.size === 0) return 'No ledgers yet: /meter backfill reads past sessions in.'
+  const r = await $.model.complete({
+    model: 'haiku',
+    system: ASK_SYSTEM,
+    prompt: askPrompt(question, ledgerSummary([...bySession.values()], dayKey(now, tzOffset))),
+    maxTokens: 800,
+    timeoutMs: 60_000,
+  })
+  if (!r.isAnswered) return `No answer: ${r.reason}${r.reason === 'api-error' ? ` (${r.status ?? 'no status'})` : ''}.`
+  const cost = callCost(prices, 'claude-haiku-5-5', r.usage, '5m')
+
+  return `${r.text.trim()}\n\n(Haiku over ${count(bySession.size)} ledgers, ${tok(contextOf(r.usage))} in, about ${usd(cost)}.)`
 }
 
 const gitOutput = async ($: Engine, repoRoot: string, month: string): Promise<RepoOutput> => {
@@ -1038,7 +1101,7 @@ const start = async ($: Engine): Promise<void> => {
   await $.command.register({
     name: 'meter',
     description: 'Usage meter pane: this session, live sessions, the month',
-    argumentHint: '[waste | refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait]]',
+    argumentHint: '[waste | ask "<question>" | refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait]]',
   })
   await $.command.register({
     name: 'meter-report',
@@ -1096,10 +1159,18 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       isWorking = true
+      mainTurnId = e.turnId
+      turnTally = emptyTally()
       try {
         await ensureLedger($)
       } catch (err) {
         log($, `turn: ${String(err)}`)
+      }
+      // Stopped and still no prompt from the person (a task notification, a peer's message): this turn ends too.
+      if (stoppedFor !== undefined) {
+        const turnId = e.turnId
+        $.clock.after(0, () => guard($, 'stop', () => $.turn.abort({ turnId })))
+        $.ui.log(`usage-meter: turn stopped: ${stoppedFor}. Send a prompt to go on.`)
       }
     }
 
@@ -1111,6 +1182,8 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) runningAgents.delete(e.agentId)
     if (e.agentId === undefined) {
       isWorking = false
+      mainTurnId = undefined
+      receipt($, e.reason === 'aborted')
       try {
         await flush($, false)
         await tick($)
@@ -1182,6 +1255,9 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'task-notification' && shells.length > 0) shells = shells.slice(1)
     if (!isPerson(e.origin) || e.command !== undefined || e.isMeta === true) return next(e)
+    // The person is here: the budget stop counts afresh.
+    sinceInput = { calls: 0, cost: 0 }
+    stoppedFor = undefined
     const now = await $.clock.now()
     typedAt = undefined
     $.clock.after(0, () => guard($, 'hours', () => countPrompt($, now)))
@@ -1254,6 +1330,8 @@ export const register: Register = (on, options) => {
       const input = e as unknown as { command?: unknown; run_in_background?: unknown }
       const key = toolKey(String(e.tool), typeof input.command === 'string' ? input.command : undefined)
       if (ran.isError === true) pendingErrors += 1
+      if (ran.isError === true) turnTally = { ...turnTally, errors: turnTally.errors + 1 }
+      if (isPoll(key)) turnTally = { ...turnTally, polls: turnTally.polls + 1 }
       if ((key.startsWith('Bash:') || key.startsWith('PowerShell:')) && input.run_in_background === true) shells.push(await $.clock.now())
       if (String(e.tool) === 'Monitor') shells.push(await $.clock.now())
       const tokens = tokensOfText(ran.text ?? '')
@@ -1300,6 +1378,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'meter' }, async ($, e) => {
     const [sub, ...rest] = e.args.trim().split(/\s+/)
     if (sub === 'waste') return { text: await openWaste($) }
+    if (sub === 'ask') return { text: await ask($, e.args) }
     if (sub === 'report') return { text: await writeReport($, rest[0]) }
     // --wait answers when the backfill is done, for `claude -p`, which exits before a toast.
     if (sub === 'backfill') return { text: rest.includes('--wait') ? await backfill($, rest) : startBackfill($, rest) }
