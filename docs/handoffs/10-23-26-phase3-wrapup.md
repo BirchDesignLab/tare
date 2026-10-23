@@ -2,7 +2,8 @@
 
 ## State
 
-- Branch `master`, no remote, nothing pushed anywhere. 41 commits from the roadmap (`c9e8f5a`) to this handoff, made by 18 sessions working in this one checkout (no worktrees), coordinated from the idea session.
+- Branch `master`, 41 commits from the roadmap (`c9e8f5a`) to this handoff, made by 18 sessions working in this one checkout (no worktrees), coordinated from the idea session.
+- **Remote** (added 10-23-26 after the wrap-up): `origin` is the private repo `BirchDesignLab/genericBuildTools`, with `master` pushed and tracking `origin/master`. Push only when the user asks.
 - Checked at wrap-up by the coordinating session: `claude plugin test` passes for every mod (0 failures), `claude plugin validate` is clean for all eleven plugins, sdd-kit's harness passes every scenario and its mutants are 36 of 36 caught. The work tree is clean.
 - The roadmap and the verdict on the ideas: [10-23-26-ideas.md](10-23-26-ideas.md). The ideas and the waste baseline: [docs/ideas-10-23-26.md](../ideas-10-23-26.md).
 
