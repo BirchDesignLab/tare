@@ -60,7 +60,7 @@
 ## Next steps
 
 1. **Done 10-23-26: both mods show in the desktop app** (see item 8; no code change needed). Was: make both mods visible in the desktop app (the user mostly works there). First ask the user what the desktop shows during and after the first turn of the session: lean-gate's band above the prompt box (`lean-gate: N extensions off ...`, Manage, Hide), the status entries (`lean-gate: N off`, usage-meter's line), anything else. Then find what the desktop draws: `AbovePrompt`, `$.ui.status`, `$.ui.toast`, `$.ui.notify` (native), a pane from `/lean` or `/meter` (`$.ui.open`), whether mod slash commands appear in the desktop's `/` menu; grep the types for the `desktop` element table and `session.attach`. Use the channels that work for usage-meter's numbers and lean-gate's summary, and test them in a fresh desktop session.
-2. `claude update` the PATH install (2.1.285) so a plain `claude` in a terminal loads the mods (the user's call).
+2. **Done 10-23-26: PATH `claude` updated to 2.1.308** (the user ran `claude update`), so a plain `claude` in a terminal loads the mods.
 3. The user's plan after that: an idea session, a build for it, then heavy polish for the wow factor.
 3. At work: copy the mods folder in (config can be copied, not committed), add it as a folder marketplace, check the policy keys (`strictKnownMarketplaces`, `allowManagedHooksOnly`, mods allowed at all), confirm `rateLimitKinds`, set `monthlyBudgetUsd`, decide lean-gate's on-list there.
 4. lean-gate v0.2 ideas: optionally defer heavy built-ins (Artifact's 21.6k characters), a per-repo off-list, gating a classic plugin's hook context, keeping held texts across `/reload-plugins`.
