@@ -1,0 +1,33 @@
+{
+  "name": "ts-pnpm",
+  "shell": "bash",
+  "budget": "standard",
+  "verify": {
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "test": "pnpm test",
+    "coverage": "pnpm coverage"
+  },
+  "formatFix": "pnpm exec biome check --write <files>",
+  "testSummaryHint": "the vitest \"Test Files\" and \"Tests\" summary lines",
+  "guards": {
+    "files": ["vitest*.config.*", "biome.json", "tsconfig*.json", "package.json scripts"],
+    "suppressions": ["biome-ignore", "@ts-ignore", "@ts-expect-error", "istanbul ignore", "v8 ignore", "c8 ignore", "eslint-disable"],
+    "skipMarkers": [".skip(", ".only(", "it.skip", "describe.only", "test.todo"],
+    "testFiles": "*.test.* or *.spec.* files"
+  },
+  "tiers": {
+    "gate": {
+      "focus": "gate-tier risk (CI workflows, check scripts, config and tooling that guard the verify gate: fail-open checks, git or tool failures read as pass, empty inputs, rename or path bypasses, a weakened threshold)",
+      "budget": "standard",
+      "roles": { "reReviewer": { "model": "sonnet", "effort": "high" } }
+    },
+    "critical": {
+      "focus": "sensitive-code risk (credential handling, audit logging that can be skipped or rewritten, permission checks, fail-open paths, secrets or real-looking records in fixtures)",
+      "budget": "strict"
+    }
+  },
+  "dataPolicy": "fixtures and test values are obviously synthetic; a real-looking person, account or credential is a breach",
+  "globalConstraints": "- TypeScript strict; no any.\n- TDD: a failing test before each behaviour change.\n- No new runtime dependency without a ruling.",
+  "trailer": "Co-Authored-By: Claude <noreply@anthropic.com>"
+}

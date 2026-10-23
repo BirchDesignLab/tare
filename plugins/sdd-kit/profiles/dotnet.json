@@ -1,0 +1,20 @@
+{
+  "name": "dotnet",
+  "shell": "powershell",
+  "budget": "lean",
+  "verify": {
+    "lint": "dotnet format --verify-no-changes",
+    "typecheck": "dotnet build --no-restore -warnaserror",
+    "test": "dotnet test --no-build"
+  },
+  "formatFix": "dotnet format --include <files>",
+  "testSummaryHint": "the dotnet test \"Passed!\" or \"Failed!\" summary line with its Total, Passed and Failed counts",
+  "guards": {
+    "files": ["Directory.Build.props", "*.csproj analyzer and warning settings", ".editorconfig", "*.runsettings"],
+    "suppressions": ["#pragma warning disable", "[SuppressMessage", "[ExcludeFromCodeCoverage"],
+    "skipMarkers": ["[Fact(Skip", "[Theory(Skip", "[Ignore", "[Explicit"],
+    "testFiles": "test classes (*Tests.cs)"
+  },
+  "globalConstraints": "- Nullable reference types on; no new warnings.\n- TDD: a failing test before each behaviour change.",
+  "trailer": "Co-Authored-By: Claude <noreply@anthropic.com>"
+}

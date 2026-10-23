@@ -1,0 +1,7 @@
+{
+  "name": "sdd-kit",
+  "version": "0.1.0",
+  "description": "Generic subagent-driven development workflows: sdd-task (implement, review, rule, fix, gate one plan task) with a repo profile stamped at install, budget presets and an args builder.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT"
+}
