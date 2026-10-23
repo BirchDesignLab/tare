@@ -64,4 +64,6 @@ node mods/shadow-undo/scripts/check.mjs
 - The classifier reads the command text: a read-only-looking command that writes through a script (`awk` with `system()`, a PowerShell method call) can slip through. In doubt it snapshots.
 - Untracked files are hashed on every snapshot that sees them: a large untracked, unignored folder (a `node_modules` missing from `.gitignore`) costs time on every write-capable call; `maxFiles` caps it.
 - Files another program holds open (Windows) are left as HEAD has them in that snapshot.
+- Restored files come back as git checks them out: line endings follow `core.autocrlf` and `.gitattributes`. A file whose endings differ from git's checkout form (LF written into a `core.autocrlf=true` checkout) comes back in that form; its content is the same and `git diff` is empty.
+- The snapshot is taken when the call is made, before its permission prompt: a call you refuse still leaves one (the next write-capable call with the same tree adds no new one).
 - Snap back asks through the question dialog: under `claude -p` there is nobody to ask, so nothing is restored.
