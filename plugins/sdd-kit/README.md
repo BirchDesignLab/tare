@@ -8,7 +8,7 @@ Subagent-driven development as Workflow scripts, generic ports of queryModule's:
 
 The repo-specific parts (verify commands, shell, guard files, requirements doc, risk tiers, no-remote list, trailer, review settings) live in a **profile** stamped into the scripts at install. The controller's one-page card is [CONTROLLER.md](CONTROLLER.md); this file is the reference.
 
-v0.2: the three workflows, the installer, the args builder (task and wave mode), per-repo profiles, budget presets, `append-ledger.mjs`, the mock harness, the mutants and the fleet lint.
+v0.2.1: the three workflows, the installer, the args builder (task and wave mode), per-repo profiles, budget presets, `append-ledger.mjs`, `run-cost.mjs`, the mock harness, the mutants and the fleet lint. 0.2.1 is the first run with real agents (lean task, two-task wave, branch review on a toy repo): the kit now installs into the repo, git-excluded.
 
 ## Install
 
@@ -21,9 +21,9 @@ node C:/git/genericBuildTools/plugins/sdd-kit/scripts/install.mjs --for C:/git/m
 ```
 
 - Profile: `--profile <file | inline JSON>`, else the repo's own profile (`--for`, else `--repo`, else the current folder). A missing one is an error that lists the profiles there.
-- Target: `~/.claude/sdd/<profile name>/workflows/` (user scope; nothing lands in a repo). `--to <dir>`: any folder. `--repo <dir>`: `<dir>/.claude/workflows/`, plus a `.gitattributes` line pinning LF and `.superpowers/sdd/.gitignore`.
+- Target: `<repo>/.claude/sdd-kit/` (the repo: `--for`, else the current folder), listed once in the repo's `.git/info/exclude`, so git never sees it and nothing is committed. Not `~/.claude`: `Workflow({ scriptPath })`, nested calls included, loads only files in the session's folders, and the desktop refuses to add a folder under `~/.claude` (real run 10-23-26). `--to <dir>`: any folder the controller session can read. `--repo <dir>`: `<dir>/.claude/workflows/` for a committed install, plus a `.gitattributes` line pinning LF and `.superpowers/sdd/.gitignore`.
 - Every workflow is stamped: the profile and `KIT` (version, profile name, the absolute install folder) become literals. `sdd-kit.json` records the absolute `scriptPath` of each. Re-run after editing the profile or updating the kit; `sdd-args` warns when the repo profile changed since.
-- `--sdd-home <dir>` moves `~/.claude/sdd` (profiles, kits, run folders).
+- `--sdd-home <dir>` moves `~/.claude/sdd` (profiles and run folders; only Node and the agents' shells read them).
 
 Profile fields:
 
@@ -53,7 +53,7 @@ Profile fields:
    node C:/git/genericBuildTools/plugins/sdd-kit/scripts/sdd-args.mjs build --plan docs/plans/my-plan.md --task 3 --repo . --budget lean
    ```
 
-   `--kit <installed folder>` names the kit; without it the repo's profile names it. `workDir` defaults to `~/.claude/sdd/runs/<repo>/<plan>` (outside the repo). An existing args file with different content is refused without `--force`, because a resume needs identical args.
+   `--kit <installed folder>` names the kit; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo>/<plan>` (outside the repo). An existing args file with different content is refused without `--force`, because a resume needs identical args.
 3. Launch with the printed absolute path and the file's JSON as `args`: `Workflow({ scriptPath: "<abs>/sdd-task.js", args: {...} })`.
 4. Act on `status`: `complete`, `parked` (adjudicate `parked`) or `stopped` (answer it: re-run with `resumeFromRunId`, the same args and an appended `answers` entry; see the header of `workflows/sdd-task.js`). Append the result's `ledgerLines` with `append-ledger.mjs`.
 
@@ -84,7 +84,9 @@ Profile fields:
 node C:/git/genericBuildTools/plugins/sdd-kit/scripts/append-ledger.mjs <result file> <ledger.md> [--create]
 ```
 
-Finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string; the outermost list of a wave result), appends only lines not already there (stop lines excepted), keeps the ledger's line ending. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines.
+Run cost (needs usage-meter's ledger): `node C:/git/genericBuildTools/plugins/sdd-kit/scripts/run-cost.mjs <run transcript dir>`, the folder the Workflow tool prints as "Transcript dir". One line per agent (label, model, calls, tokens, dollars) and the total; a wave's nested tasks are in the same folder.
+
+`append-ledger` finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string; the outermost list of a wave result), appends only lines not already there (stop lines excepted), keeps the ledger's line ending. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines.
 
 ## Budget presets
 

@@ -6,10 +6,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const KIT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-// The user-scope home of installed kits (<home>/<name>/workflows), per-repo profiles
-// (<home>/profiles/<repo folder>.json) and run work folders (<home>/runs). --sdd-home moves it.
+// The user-scope home of per-repo profiles (<home>/profiles/<repo folder>.json) and run work
+// folders (<home>/runs). --sdd-home moves it. Node reads it; Workflow scripts never load from it.
 export const defaultSddHome = () => path.join(os.homedir(), '.claude', 'sdd')
-export const kitDirFor = (name, sddHome = defaultSddHome()) => path.join(sddHome, name, 'workflows')
+// The installed kit of a repo: <repo>/.claude/sdd-kit, git-excluded (Workflow loads scripts only
+// from folders the session can read, and ~/.claude cannot be added as one).
+export const localKitDir = (repoDir) => path.join(path.resolve(repoDir), '.claude', 'sdd-kit')
 export const WORKFLOW_FILES = ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']
 export const PROFILE_MARKER = 'const STAMPED_PROFILE = null // sdd-kit:profile'
 export const KIT_MARKER = 'const KIT = null // sdd-kit:kit'

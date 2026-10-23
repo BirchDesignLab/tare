@@ -1,6 +1,6 @@
 {
   "name": "sdd-kit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Generic subagent-driven development workflows: sdd-task, sdd-wave and branch-review, with a repo profile stamped at install, per-repo profiles, budget presets, an args builder and a ledger appender.",
   "author": {
     "name": "THobbs23"

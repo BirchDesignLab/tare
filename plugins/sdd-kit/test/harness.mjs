@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledger.mjs'
 import { install } from '../scripts/install.mjs'
 import { PRESETS, PROFILE_MARKER, checkProfile, loadProfile, stamp } from '../scripts/lib/profile.mjs'
+import { costOf, runAgents } from '../scripts/run-cost.mjs'
 import { briefTitle, build, extractBrief } from '../scripts/sdd-args.mjs'
 import { lintCall, lintRun, lintText, wrapScript } from './fleet-lint.mjs'
 
@@ -37,6 +38,12 @@ const WF_DIR = path.resolve(argOf('--workflows-dir') || path.join(KIT, 'workflow
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sdd-kit-harness-'))
 const TS = loadProfile(path.join(KIT, 'profiles', 'ts-pnpm.json'))
 const DOTNET = loadProfile(path.join(KIT, 'profiles', 'dotnet.json'))
+// A real (empty) git repo: install's default target needs one.
+const gitRepo = (dir) => {
+  fs.mkdirSync(dir, { recursive: true })
+  execFileSync('git', ['init', '-q', dir])
+  return dir
+}
 
 // ---------- loading ----------
 async function loadText(src) {
@@ -192,6 +199,9 @@ scenario('standard happy path: implementer, verify-head, reviewer and gate-0 onl
   assert.equal(find('implementer').model + '/' + find('implementer').effort, 'sonnet/medium')
   assert.equal(find('review').model + '/' + find('review').effort, 'opus/medium')
   assert.ok(res.ledgerLines.at(-1).includes('complete') && res.ledgerLines.at(-1).includes('budget standard'))
+  // real run 10-23-26: a brief with no commit message, and RED order raised as cannot-verify
+  assert.ok(find('implementer').prompt.includes(`(if it gives none: "feat(task-${baseArgs().task}): ${baseArgs().title}")`))
+  assert.ok(find('review').prompt.includes('never a cannotVerify item'))
 })
 
 scenario('standard fix round: fixer, progress checker, verify-head, re-reviewer, gate', async () => {
@@ -972,6 +982,31 @@ scenario('append-ledger: the outermost lines of a wave result win, in text and e
   assert.equal(appendText('- a\r\n', ['- b']), '- b\r\n')
 })
 
+scenario('run-cost: sums usage-meter ledger rows per agent of one run transcript dir; exit 3 without a ledger', () => {
+  const run = path.join(TMP, 'proj', 'sess-1', 'subagents', 'workflows', 'wf_x')
+  fs.mkdirSync(run, { recursive: true })
+  fs.writeFileSync(path.join(run, 'agent-a1.meta.json'), JSON.stringify({ description: 'implementer', workflowPhase: 'Implement', model: 'sonnet' }))
+  fs.writeFileSync(path.join(run, 'agent-a2.meta.json'), JSON.stringify({ description: 'verify-head-impl', model: 'haiku' }))
+  const meter = path.join(TMP, 'meter')
+  fs.mkdirSync(path.join(meter, '2026-10'), { recursive: true })
+  const ledger = { columns: ['tSec', 'agent', 'model', 'in', 'cacheWrite', 'cacheRead', 'out', 'costMicroUsd'], agents: ['a1', 'other', 'a2'], rows: [[1, 0, 0, 2, 10, 100, 5, 20000], [2, 1, 0, 9, 9, 9, 9, 999999], [3, 0, 0, 1, 0, 50, 3, 10000], [4, -1, 0, 1, 1, 1, 1, 5], [5, 2, 0, 1, 0, 40, 1, 2000]] }
+  fs.writeFileSync(path.join(meter, '2026-10', 'sess-1.calls.json'), JSON.stringify(ledger))
+  const r = costOf(ledger, runAgents(run))
+  const impl = r.rows.find((a) => a.label === 'implementer')
+  assert.deepEqual([impl.calls, impl.in + impl.cacheWrite + impl.cacheRead + impl.out], [2, 171])
+  assert.equal(Math.round(r.usd * 1e6), 32000)
+  const cli = path.join(KIT, 'scripts', 'run-cost.mjs')
+  const out = execFileSync(process.execPath, [cli, run, '--meter-home', meter], { encoding: 'utf8' })
+  assert.ok(out.includes('total: 2 agents, 213 tokens, $0.032'), out)
+  let code = 0
+  try {
+    execFileSync(process.execPath, [cli, run, '--meter-home', path.join(TMP, 'no-meter')], { stdio: 'pipe' })
+  } catch (e) {
+    code = e.status
+  }
+  assert.equal(code, 3)
+})
+
 scenario('append-ledger CLI: exit codes 0, 2 and 3; --create; UTF-16 input read, UTF-16 ledger refused', () => {
   const cli = path.join(KIT, 'scripts', 'append-ledger.mjs')
   const runCli = (...a) => {
@@ -1046,16 +1081,23 @@ scenario('fleet lint CLI: every kit workflow passes with sample args; a broken s
 })
 
 // ---------- per-repo profiles ----------
-scenario('profiles: install finds <sdd-home>/profiles/<repo folder>.json, names the kit by the folder, stamps every workflow', async () => {
+scenario('profiles: install finds <sdd-home>/profiles/<repo folder>.json, installs to <repo>/.claude/sdd-kit (git-excluded once), stamps every workflow', async () => {
   const home = path.join(TMP, 'home1')
   fs.mkdirSync(path.join(home, 'profiles'), { recursive: true })
   const p = Object.assign({}, DOTNET)
   delete p.name
   fs.writeFileSync(path.join(home, 'profiles', 'acme-api.json'), JSON.stringify(p))
-  const repo = path.join(TMP, 'repos', 'acme-api')
+  const repo = gitRepo(path.join(TMP, 'repos', 'acme-api'))
   const r = install({ forRepo: repo, sddHome: home })
-  const kitDir = fwdp(path.join(home, 'acme-api', 'workflows'))
+  const kitDir = fwdp(path.join(repo, '.claude', 'sdd-kit'))
   assert.equal(r.dir, kitDir)
+  const exclude = path.join(repo, '.git', 'info', 'exclude')
+  assert.equal(fwdp(r.excluded), fwdp(exclude))
+  install({ forRepo: repo, sddHome: home })
+  assert.equal(fs.readFileSync(exclude, 'utf8').split('\n').filter((l) => l === '/.claude/sdd-kit/').length, 1)
+  assert.equal(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' }), '')
+  // outside a git repo the default target is refused; --to still works there
+  assert.throws(() => install({ profile: JSON.stringify(DOTNET), forRepo: path.join(TMP, 'repos', 'plain') }), /is not a git repo; pass --for <repo> or --to <dir>/)
   assert.equal(r.profileFile, fwdp(path.join(home, 'profiles', 'acme-api.json')))
   assert.deepEqual(Object.keys(r.scriptPaths), ['sdd-task', 'sdd-wave', 'branch-review'])
   for (const f of ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']) {
@@ -1079,20 +1121,20 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   fs.mkdirSync(path.join(home, 'profiles'), { recursive: true })
   const pf = path.join(home, 'profiles', 'shop.json')
   fs.writeFileSync(pf, JSON.stringify(TS))
-  const repo = path.join(TMP, 'repos', 'shop')
+  const repo = gitRepo(path.join(TMP, 'repos', 'shop'))
   install({ forRepo: repo, sddHome: home })
   const plan = path.join(TMP, 'shop-plan.md')
   fs.writeFileSync(plan, PLAN)
   const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/s', 'rev-parse HEAD': sha(3), 'status --porcelain': '' })[a.join(' ')]
   const o = { plan, task: '1', repo, sddHome: home }
   const r = build(o, fakeGit)
-  assert.equal(r.scriptPath, fwdp(path.join(home, 'ts-pnpm', 'workflows', 'sdd-task.js')))
+  assert.equal(r.scriptPath, fwdp(path.join(repo, '.claude', 'sdd-kit', 'sdd-task.js')))
   assert.equal(r.tasks[0].args.workDir, fwdp(path.join(home, 'runs', 'shop', 'shop-plan')))
   assert.deepEqual(r.warnings, [])
   fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { budget: 'lean' })))
   assert.ok(build(o, fakeGit).warnings.some((w) => w.includes('changed since the kit was installed')))
-  fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { name: 'fresh' })))
-  assert.throws(() => build(o, fakeGit), /names kit "fresh".*run install.mjs first/)
+  fs.writeFileSync(path.join(home, 'profiles', 'fresh.json'), JSON.stringify(TS))
+  assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /sdd-kit has no sdd-kit.json; run install.mjs --for .*fresh first/)
   assert.throws(() => build(Object.assign({}, o, { repo: path.join(TMP, 'repos', 'nope') }), fakeGit), /no profile for repo "nope"/)
 })
 

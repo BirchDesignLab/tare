@@ -560,6 +560,8 @@ const HOUSE = [
 ].join('\n')
 const READONLY = 'Your review is read-only on this checkout: do not change the working tree, the index, HEAD or any branch. Write only your review file and your scratch directory.'
 const TRAILER = `End every commit message with the attribution trailer your session's system reminder gives; if it gives none, use:\n${trailerText}`
+// A brief with no commit message got an improvised one and a deferred minor (run 10-23-26).
+const COMMIT_MSG = `the brief's commit message (if it gives none: "feat(task-${N}): ${A.title}")`
 const SELF_CHECK = `Before each commit run ${CMDS}, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red. Report the commands and their results.`
 const postGateCheck = (expected) => `Before you reply, run git rev-parse HEAD and git status --porcelain in ${REPO}. git rev-parse HEAD must equal ${expected}. Report head (full sha), treeClean (true only when git status --porcelain prints nothing) and dirtyFiles (each path it prints). You must leave both exactly as you found them.`
 // Returns '' when res left the repository as gate-0 saw it, else what changed.
@@ -1075,7 +1077,7 @@ const implPrompt = [
   `Precondition: git branch --show-current is ${A.branch}, git rev-parse HEAD is ${A.base}, and git status --porcelain prints nothing. If any is not so, change nothing, set preconditionFailed to what you found (for a dirty tree, name each untracked or modified file from git status --porcelain), and report BLOCKED.`,
   'Your job: implement exactly what the brief specifies, nothing more. TDD: write the failing test, run it and see it fail for the expected reason, implement, see it pass. While iterating run the focused test.',
   SELF_CHECK,
-  `Commit only this task's files (git add <paths>, never git add -A) with the brief's commit message. ${TRAILER}`,
+  `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
   GIT,
   HOUSE,
   '',
@@ -1120,7 +1122,7 @@ async function implementStage() {
         '',
         'Finish the task exactly as the brief specifies, with TDD (failing test first, seen failing, then green).',
         SELF_CHECK,
-        `Commit only this task's files (git add <paths>, never git add -A) with the brief's commit message. ${TRAILER}`,
+        `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
         `Append a "## Continuation" section to ${A.reportPath} with what you did, TDD evidence and the results of ${CMDS}.`,
         GIT,
         HOUSE,
@@ -1225,7 +1227,8 @@ const SPEC_CHECKS = [
   `Spec compliance: compare the diff with the brief${SPEC ? ` and with the spec sections ${SPEC}` : ''}.${A.ids ? ` Requirement IDs: ${A.ids}; cite each ID verbatim${REQ_DOC ? ` as it appears in "${REQ_DOC}"` : ''}${REQ_IDS ? ` (${REQ_IDS})` : ''}, never a paraphrase.` : ''}`,
   'Report Missing (skipped or claimed without implementing), Extra (unrequested features, over-engineering) and Misunderstood (right feature built wrong). If the brief lists several files each with its own change, check every listed file has its hunk; an untouched listed file is a Missing finding.',
   DATA_POLICY ? `Check every fixture and test value in the diff against this data policy (a breach is a critical finding): ${DATA_POLICY}` : '',
-  'TDD evidence: missing or implausible RED evidence for a behavioural change is an important finding.',
+  // A real run spent a ruler on "RED order not visible in one commit", which the reviewer itself called optional.
+  "TDD evidence: missing or implausible RED evidence for a behavioural change is an important finding. Plausible RED output in the implementer's report is the evidence: one commit holding both test and code is the normal shape, never a cannotVerify item; list only checks you would act on.",
 ].filter(Boolean)
 const QUALITY_CHECKS = "Code quality: separation of concerns, error handling, DRY without premature abstraction, edge cases; tests verify real behaviour and cover the task's edge cases; each file has one responsibility and follows the plan's file structure; flag new files that are already large or files this change grew a lot."
 const focusParts = []

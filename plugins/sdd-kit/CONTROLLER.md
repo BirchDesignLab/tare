@@ -4,7 +4,8 @@ One page for the session that launches the workflows. The [README](README.md) is
 
 ## Before a launch
 
-- Profile: `~/.claude/sdd/profiles/<repo folder>.json` (copy `profiles/ts-pnpm.json` or `profiles/dotnet.json`). Install once per profile change: `node <kit>/scripts/install.mjs --for <repo>`. It prints absolute script paths; use them as printed.
+- Profile: `~/.claude/sdd/profiles/<repo folder>.json` (copy `profiles/ts-pnpm.json` or `profiles/dotnet.json`). Install once per profile change: `node <kit>/scripts/install.mjs --for <repo>`. It writes `<repo>/.claude/sdd-kit/` (git-excluded) and prints absolute script paths; use them as printed.
+- The controller session runs in the repo, or has it added as a folder: Workflow loads a script only from the session's folders.
 - The task's branch is checked out, the tree is clean, nothing else edits the repo while a run is active.
 - Say the role plan and the worst-case agent count before you launch (the budget preset's `maxAgents` per task; cheap roles count too).
 
@@ -43,6 +44,7 @@ In a wave: `answers: { "<stoppedTask>": [ ... ] }`. `budget` stops: `{ at: "budg
 ## Fallbacks
 
 - "Workflow script file not found": the path was relative or the kit moved; use the absolute path `install.mjs` printed.
+- "scriptPath must be a script path this tool returned, or a file you can already read": the kit is outside the session's folders (an old `~/.claude/sdd/<name>/workflows` install); re-run `install.mjs --for <repo>` and launch from the repo.
 - "hidden control characters" or CRLF: re-run `install.mjs` (it writes LF); with `--repo` it also pins LF in `.gitattributes`.
 - A thrown argument error before any agent: fix the args, start fresh (no `resumeFromRunId`).
 - `precondition:verifyHead`: git did not confirm a head. Check `git rev-parse HEAD`, fix the repo, answer it.

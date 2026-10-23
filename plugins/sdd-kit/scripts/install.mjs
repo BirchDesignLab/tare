@@ -2,7 +2,7 @@
 // launches them with an absolute scriptPath. Node only, no dependencies.
 //
 // Usage (PowerShell or Git Bash):
-//   node <kit>/scripts/install.mjs [--profile <file.json | inline JSON> | --for <repoDir>]
+//   node <kit>/scripts/install.mjs [--profile <file.json | inline JSON>] [--for <repoDir>]
 //       [--to <dir> | --repo <repoDir>] [--dry-run] [--sdd-home <dir>]
 //
 // Profile: --profile, else the repo's own profile ~/.claude/sdd/profiles/<repo folder name>.json,
@@ -10,37 +10,52 @@
 // folder name, so each repo gets its own kit folder).
 //
 // Targets:
-//   (default)       ~/.claude/sdd/<profile.name>/workflows/   user scope; nothing lands in a repo
-//   --to <dir>      <dir>
+//   (default)       <repo>/.claude/sdd-kit/ (the repo: --for, else the current folder), listed in
+//                   the repo's .git/info/exclude so git never sees it. Workflow({ scriptPath }) loads
+//                   only files the session can read (its folders, nested calls too), and ~/.claude
+//                   cannot be added as one (run 10-23-26), so the kit lives in the repo, uncommitted.
+//   --to <dir>      <dir> (a folder the controller session can read)
 //   --repo <dir>    <dir>/.claude/workflows/, plus "<.claude/workflows/** eol=lf>" in <dir>/.gitattributes
 //                   and <dir>/.superpowers/sdd/.gitignore (ignore everything), both idempotent
 // Each target gets the stamped workflows (LF endings, the profile and kit inlined as literals:
 // workflow scripts cannot read files), profile.json (the profile as given) and sdd-kit.json (kit
 // version, profile name, the absolute scriptPath of each workflow). Re-running overwrites them.
 // Every workflow is stamped (sdd-task, sdd-wave, branch-review); sdd-wave nests sdd-task by the
-// absolute path KIT.dir/sdd-task.js. --sdd-home moves ~/.claude/sdd (profiles and default targets).
+// absolute path KIT.dir/sdd-task.js. --sdd-home moves ~/.claude/sdd (profiles and run folders).
 // Prints the absolute scriptPath to launch. Exit codes: 0 installed, 2 usage or a bad profile.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { KIT_DIR, WORKFLOW_FILES, checkProfile, defaultSddHome, fwd, kitDirFor, kitVersion, loadProfile, readText, repoProfile, stamp } from './lib/profile.mjs'
+import { KIT_DIR, WORKFLOW_FILES, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, readText, repoProfile, stamp } from './lib/profile.mjs'
 
 const GITATTR_LINE = '.claude/workflows/** text eol=lf'
+const EXCLUDE_LINE = '/.claude/sdd-kit/'
 
-export function targetDir(opts, profile) {
+export function targetDir(opts) {
   if (opts.repo) return path.join(path.resolve(opts.repo), '.claude', 'workflows')
   if (opts.to) return path.resolve(opts.to)
-  return kitDirFor(profile.name || 'default', opts.sddHome || defaultSddHome())
+  return localKitDir(opts.forRepo || process.cwd())
 }
 
-// Returns { dir, files: [abs paths written], scriptPaths: { name: abs }, profileFile? }; throws on a
-// bad or missing profile.
+// The repo's info/exclude file (worktrees included), or null when repoDir is not a git repo.
+function excludeFile(repoDir) {
+  try {
+    const rel = execFileSync('git', ['-C', repoDir, 'rev-parse', '--git-path', 'info/exclude'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return rel ? path.resolve(repoDir, rel) : null
+  } catch {
+    return null
+  }
+}
+
+// Returns { dir, files: [abs paths written], scriptPaths: { name: abs }, profileFile?, excluded? };
+// throws on a bad or missing profile, or a default target outside a git repo.
 export function install(opts) {
   const found = opts.profile ? null : repoProfile(opts.forRepo || opts.repo || process.cwd(), opts.sddHome || defaultSddHome())
   const profile = found ? found.profile : loadProfile(opts.profile)
   const errs = checkProfile(profile)
   if (errs.length) throw Object.assign(new Error(`profile has ${errs.length} problem(s):\n- ${errs.join('\n- ')}`), { exitCode: 2 })
-  const dir = targetDir(opts, profile)
+  const dir = targetDir(opts)
   const version = kitVersion()
   const scriptPaths = {}
   const writes = []
@@ -63,13 +78,22 @@ export function install(opts) {
     const gi = path.join(repo, '.superpowers', 'sdd', '.gitignore')
     if (!fs.existsSync(gi)) writes.push([gi, '# sdd-kit work files (briefs, reports, reviews, scratch)\n*\n'])
   }
+  let excluded
+  if (!opts.repo && !opts.to) {
+    const repo = path.resolve(opts.forRepo || process.cwd())
+    const ex = excludeFile(repo)
+    if (!ex) throw Object.assign(new Error(`${fwd(repo)} is not a git repo; pass --for <repo> or --to <dir>`), { exitCode: 2 })
+    excluded = fwd(ex)
+    const cur = fs.existsSync(ex) ? readText(ex) : ''
+    if (!cur.split(/\r?\n/).includes(EXCLUDE_LINE)) writes.push([ex, `${cur}${cur && !/\n$/.test(cur) ? '\n' : ''}# sdd-kit: the stamped workflows (install.mjs)\n${EXCLUDE_LINE}\n`])
+  }
   if (!opts.dryRun) {
     for (const [file, text] of writes) {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, text)
     }
   }
-  return { dir: fwd(dir), files: writes.map(([f]) => fwd(f)), scriptPaths, profileFile: found ? found.file : undefined }
+  return { dir: fwd(dir), files: writes.map(([f]) => fwd(f)), scriptPaths, profileFile: found ? found.file : undefined, excluded }
 }
 
 function parse(argv) {
@@ -89,7 +113,6 @@ function parse(argv) {
     else if (a === '--dry-run') o.dryRun = true
     else throw Object.assign(new Error(`unknown option ${a}`), { exitCode: 2 })
   }
-  if (o.profile && o.forRepo) throw Object.assign(new Error('--profile and --for are exclusive'), { exitCode: 2 })
   if (o.to && o.repo) throw Object.assign(new Error('--to and --repo are exclusive'), { exitCode: 2 })
   return o
 }

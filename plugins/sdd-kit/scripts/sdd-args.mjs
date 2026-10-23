@@ -14,9 +14,9 @@
 //     <workDir>/<label>-t<N>-args.json, then prints the launch line with the absolute scriptPath.
 //     --wave <name>: one sdd-wave args file instead, <workDir>/<label>-<name>-wave-args.json, with a
 //     tasks entry per task in the order given (base is the first task's; the wave chains the rest).
-//     --kit omitted: the kit of the repo's own profile, ~/.claude/sdd/profiles/<repo folder>.json
-//     (installed by install.mjs to ~/.claude/sdd/<profile name>/workflows); a warning when that
-//     profile changed since the install. --profile stays the per-run override.
+//     --kit omitted: the kit install.mjs put in <repo>/.claude/sdd-kit for the repo's own profile,
+//     ~/.claude/sdd/profiles/<repo folder>.json; a warning when that profile changed since the
+//     install. --profile stays the per-run override.
 //     base and branch come from git in repoDir (git rev-parse HEAD, git branch --show-current) unless
 //     given. workDir defaults to ~/.claude/sdd/runs/<repo folder>/<plan file name>, outside the repo.
 //     Optional fields are written only when given, so the profile supplies the rest at run time.
@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { PRESETS, defaultSddHome, fwd, kitDirFor, loadProfile, readText, repoProfile } from './lib/profile.mjs'
+import { PRESETS, defaultSddHome, fwd, loadProfile, localKitDir, readText, repoProfile } from './lib/profile.mjs'
 
 const usage = (msg) => Object.assign(new Error(msg), { exitCode: 2 })
 
@@ -81,13 +81,13 @@ const textArg = (v) => (v !== undefined && v.startsWith('@') ? readText(path.res
 const gitDefault = (repo, gitArgs) => execFileSync('git', ['-C', repo, ...gitArgs], { encoding: 'utf8' }).trim()
 
 // The installed kit folder: --kit, else the kit of the repo's own profile
-// (<sddHome>/profiles/<repo folder>.json names it; its folder is <sddHome>/<name>/workflows).
+// (<sddHome>/profiles/<repo folder>.json; the kit install.mjs put in <repo>/.claude/sdd-kit).
 export function findKit(o) {
   const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
   if (o.kit) return { kitDir: path.resolve(o.kit), warnings: [] }
   const rp = repoProfile(o.repo, sddHome)
-  const kitDir = kitDirFor(rp.profile.name, sddHome)
-  if (!fs.existsSync(path.join(kitDir, 'sdd-kit.json'))) throw usage(`build: the profile ${rp.file} names kit "${rp.profile.name}", but ${fwd(kitDir)} has no sdd-kit.json; run install.mjs first (it finds the same profile)`)
+  const kitDir = localKitDir(o.repo)
+  if (!fs.existsSync(path.join(kitDir, 'sdd-kit.json'))) throw usage(`build: ${fwd(kitDir)} has no sdd-kit.json; run install.mjs --for ${fwd(path.resolve(o.repo))} first (it stamps ${rp.file})`)
   const warnings = []
   const installed = path.join(kitDir, 'profile.json')
   if (fs.existsSync(installed) && JSON.stringify(JSON.parse(readText(installed))) !== JSON.stringify(rp.profile)) {

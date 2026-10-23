@@ -33,6 +33,8 @@ const MUTANTS = [
   ['sdd-task drops the no-remote rule', TASK, '  `- ${NO_REMOTE}`,\n].join', "  '- omitted',\n].join", 'standard happy path'],
   ['sdd-task gives no effort', TASK, 'return { model: r.model, effort: r.effort }', 'return { model: r.model }', 'standard happy path'],
   ['lean sends cannot-verify items to a checker', TASK, "lean: { maxRounds: 1, maxAgents: 12, checker: 'ruler'", "lean: { maxRounds: 1, maxAgents: 12, checker: 'agent'", 'lean: cannot-verify items go to the ruler'],
+  ['sdd-task drops the commit message fallback', TASK, 'with ${COMMIT_MSG}. ${TRAILER}`,\n  GIT,', "with the brief's commit message. ${TRAILER}`,\n  GIT,", 'standard happy path'],
+  ['the reviewer may raise RED order as cannot-verify', TASK, 'one commit holding both test and code is the normal shape, never a cannotVerify item; ', '', 'standard happy path'],
   ['sdd-task verifyHead accepts a sha cat-file did not confirm', TASK, "return new RegExp(`(?<![A-Za-z])EXISTS ${sha}(?![0-9a-f])`).test(String(catFile || '')) ? sha : null", 'return sha', 'verifyHead: a fabricated head'],
   // sdd-wave
   ['the wave accepts a relative sddTaskPath', WAVE, 'if (!isAbsolute(A.sddTaskPath)) fail(', 'if (false) fail(', 'wave: a relative sddTaskPath'],
