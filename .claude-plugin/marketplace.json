@@ -1,0 +1,6 @@
+{
+  "name": "generic-build-tools",
+  "owner": { "name": "THobbs23" },
+  "description": "Claude Code mods built in genericBuildTools.",
+  "plugins": [{ "name": "usage-meter", "source": "./mods/usage-meter" }]
+}

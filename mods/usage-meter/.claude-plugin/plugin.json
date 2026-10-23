@@ -1,0 +1,59 @@
+{
+  "name": "usage-meter",
+  "version": "0.1.0",
+  "description": "Local ledger of every model call, an at-a-glance status entry, an alerts band and a /meter pane. Zero model tokens; nothing leaves the machine.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "monthlyBudgetUsd": {
+      "type": "number",
+      "title": "Monthly budget (USD)",
+      "description": "List-price budget for the month; 0 shows no budget and no pace alert.",
+      "default": 0
+    },
+    "handoverTokens": {
+      "type": "number",
+      "title": "Handover line (tokens)",
+      "description": "Main-thread context that raises the handover alert.",
+      "default": 150000
+    },
+    "alertPercent": {
+      "type": "number",
+      "title": "Rate-limit alert (%)",
+      "description": "A rate-limit window or spend limit at or above this raises an alert.",
+      "default": 80
+    },
+    "cacheTtl": {
+      "type": "string",
+      "title": "Main-thread cache TTL",
+      "description": "auto learns it from the first idle gap over 5 minutes.",
+      "default": "auto",
+      "options": ["auto", "5m", "1h"]
+    },
+    "cacheAlertTokens": {
+      "type": "number",
+      "title": "Cache alert floor (tokens)",
+      "description": "Warn about an expiring cache only above this main-thread context.",
+      "default": 100000
+    },
+    "priceOverrides": {
+      "type": "string",
+      "title": "Price overrides (JSON)",
+      "description": "Per million tokens, keyed by model regex: {\"opus-5-5\":{\"in\":4,\"out\":20,\"read\":0.2}}",
+      "default": ""
+    },
+    "ledgerDir": {
+      "type": "string",
+      "title": "Ledger folder",
+      "description": "Empty: <Claude config dir>/usage-meter.",
+      "default": ""
+    },
+    "reportDir": {
+      "type": "string",
+      "title": "Report folder",
+      "description": "Empty: <ledger folder>/reports. Keep it outside every repo.",
+      "default": ""
+    }
+  }
+}
