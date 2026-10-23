@@ -11,6 +11,7 @@
     { "name": "shadow-undo", "source": "./mods/shadow-undo" },
     { "name": "radar", "source": "./mods/radar" },
     { "name": "papercut", "source": "./mods/papercut" },
-    { "name": "inbox-batcher", "source": "./mods/inbox-batcher" }
+    { "name": "inbox-batcher", "source": "./mods/inbox-batcher" },
+    { "name": "coach", "source": "./mods/coach" }
   ]
 }
