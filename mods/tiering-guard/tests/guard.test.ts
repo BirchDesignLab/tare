@@ -142,7 +142,11 @@ test('xhigh asks first: run, lower or refuse', async ($, on) => {
   pick = 'Use high'
   await $.tool.call(call)
   pick = 'Refuse'
-  expect((await $.tool.call(call)).deny).toContain('effort xhigh refused')
+  const refused = (await $.tool.call(call)).deny ?? ''
+  expect(refused).toContain('effort xhigh refused')
+  expect(refused).toContain('the user chose Refuse. Do not retry it at this effort')
+  pick = 'only after lunch'
+  expect((await $.tool.call(call)).deny).toContain('the user answered instead: "only after lunch"')
 
   const types = w.calls.map(c => (c as { subagent_type?: string }).subagent_type)
   expect(types).toEqual(['tiering-guard:opus-xhigh', 'tiering-guard:opus-high'])

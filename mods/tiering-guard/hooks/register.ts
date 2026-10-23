@@ -76,14 +76,15 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     const level = highEffortOf(e)
     if (level === null || cfg.highEffort === 'allow') return next(e)
-    const refusal = {
-      deny: `tiering-guard: effort ${level} refused for "${e.description}". Use effort high or lower, or ask the user to allow it.`,
+    // The deny is what the model reads: it says who refused, so the model does not offer to retry what the user said no to.
+    const refused = async (why: string) => {
+      await bump($, refusedOne)
+      return { deny: `tiering-guard: effort ${level} refused for "${e.description}": ${why}` }
     }
     if (cfg.highEffort === 'refuse') {
-      await bump($, refusedOne)
-      return refusal
+      return refused('the highEffort setting is refuse. Dispatch at effort high or lower.')
     }
-    let answer = REFUSE
+    let answer: string | undefined
     try {
       // The safe pick first: Enter on the dialog lowers the effort rather than spending it.
       answer = await $.ui.ask(
@@ -91,12 +92,15 @@ export const register: Register = (on, options) => {
         { header: 'Effort', options: [LOWER, allowLabel(level), REFUSE] },
       )
     } catch {
-      // dismissed, or nobody to ask (-p): refuse
+      // dismissed, or nobody to ask (-p)
     }
     if (answer === allowLabel(level)) return next(e)
     if (answer === LOWER) return next(lowered(e))
-    await bump($, refusedOne)
-    return refusal
+    if (answer === REFUSE) {
+      return refused('the user chose Refuse. Do not retry it at this effort; go on without it, or at effort high or lower if the task still needs it.')
+    }
+    if (answer !== undefined) return refused(`the user answered instead: "${answer}". Follow that.`)
+    return refused('nobody answered the question (dismissed, or no one to ask). Dispatch at effort high or lower, or ask the user first.')
   }).catch(($, e, next) => {
     if (next.called) throw new Error('tiering-guard: effort hook failed after the call')
     $.ui.log('tiering-guard: effort hook failed; call passed unguarded', { to: 'debug' })
