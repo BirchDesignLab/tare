@@ -1,0 +1,34 @@
+{
+  "name": "shadow-undo",
+  "version": "0.1.0",
+  "description": "Snapshots the work tree on a hidden git ref before each shell or agent call that can write; /snapback shows the diff and restores after you confirm.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "readOnlyAgents": {
+      "type": "string",
+      "title": "Agent types that skip the snapshot",
+      "description": "Comma-separated subagent types that do not write. Empty: Explore, Plan, claude-code-guide.",
+      "default": ""
+    },
+    "maxFiles": {
+      "type": "number",
+      "title": "Most changed paths per snapshot",
+      "description": "Past this many paths git status reports changed, the call runs without a snapshot.",
+      "default": 20000
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "title": "Snapshot time limit (seconds)",
+      "description": "Each git step may take this long; past it the call runs without a snapshot.",
+      "default": 20
+    },
+    "keepDays": {
+      "type": "number",
+      "title": "Keep other sessions' snapshots (days)",
+      "description": "A session's own snapshots go at its end; ones a crashed session left go after this many days.",
+      "default": 3
+    }
+  }
+}

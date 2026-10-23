@@ -1,0 +1,47 @@
+// shadow-undo's $.state contract: this session's snapshots, the repository, and the diff on show while /snapback asks.
+
+export type Snap = {
+  /** Its number in this session, from 1. */
+  n: number
+  /** The hidden ref holding it: refs/gbt/snap/<session>/<n>. */
+  ref: string
+  commit: string
+  tree: string
+  /** When it was taken, $.clock.now() milliseconds. */
+  at: number
+  /** The tool whose call followed: Bash, PowerShell, Agent, or snapback for the tree before a snap back. */
+  tool: string
+  /** That call's command, or the agent's type and description, on one line. */
+  line: string
+  /** Later write-capable calls that found the same tree, so took no snapshot of their own. */
+  more: number
+  /** Paths git status reported changed against HEAD. */
+  files: number
+  /** How long the snapshot took. */
+  ms: number
+}
+
+export type Preview = {
+  n: number
+  line: string
+  summary: string
+  /** git diff --stat from the work tree now to the snapshot, one line each. */
+  stat: string[]
+}
+
+export type Info = {
+  /** The repository's root, or null when the session's folder is not in one. */
+  root: string | null
+  /** The last snapshot failure, shown in the pane. */
+  lastError: string | null
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'shadow-undo': {
+      snaps: Snap[]
+      preview: Preview | null
+      info: Info
+    }
+  }
+}
