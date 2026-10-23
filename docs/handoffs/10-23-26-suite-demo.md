@@ -27,12 +27,12 @@
 
 ## Next
 
-1. Install: `claude plugin install suite@generic-build-tools --scope user`, `/lean on suite all`, `/reload-plugins` in the sitting's session (the updated mods load in new sessions as is).
-2. The sitting: in the desktop, `/suite`, Show / OK / Wrong down the list; tell Claude what was wrong; `/suite results`. Then the same in a terminal if wanted.
+1. ~~Install~~: done 10-23-26 (user scope, on everywhere in lean-gate; checked with a fresh `claude -p`).
+2. The sitting (paused 10-23-26, nothing marked yet; steps per row in [desktop-check-steps.md](../desktop-check-steps.md)): in the desktop, `/suite`, Show / OK / Wrong down the list; tell Claude what was wrong; `/suite results`. Then the same in a terminal if wanted.
 3. Fix what was wrong, then backlog item 2 (footer placement).
 
 ## Resume prompt
 
 ```
-Continue genericBuildTools from docs/handoffs/10-23-26-suite-demo.md: the desktop check sitting. suite is installed and on; I will run /suite in the desktop and mark each surface. Read my results when I write them (they ride with my prompt), fix what is wrong per the polish conventions, and update docs/desktop-parity-10-23-26.md section 2. Load the plugin-authoring skill first. Don't push.
+Continue genericBuildTools from docs/handoffs/10-23-26-suite-demo.md: the desktop check sitting. suite is installed and on; steps per row are in docs/desktop-check-steps.md. I will run /suite in the desktop and mark each surface. Read my results when I write them (they ride with my prompt), fix what is wrong per the polish conventions, and update docs/desktop-parity-10-23-26.md section 2. Load the plugin-authoring skill first. Don't push.
 ```
