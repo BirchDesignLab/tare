@@ -1,0 +1,58 @@
+{
+  "name": "papercut",
+  "version": "1.0.0",
+  "description": "Small guards against repeat errors: an Edit that misses on line endings or whitespace is retried once and applied when exactly one place matches; Windows slips (unbalanced bash quotes, git outside a repository, PowerShell 5.1's && and ??) are refused with the fix; the same error three times in a turn is stopped or hinted. One setting per rule.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "userConfig": {
+    "editRescue": {
+      "type": "boolean",
+      "title": "Edit rescue",
+      "description": "An Edit that fails with 'String to replace not found' is retried once with line endings, then whitespace, ignored; applied only when exactly one place matches, and the result says what was relaxed.",
+      "default": true
+    },
+    "pythonEncoding": {
+      "type": "boolean",
+      "title": "Python output as UTF-8",
+      "description": "Set PYTHONIOENCODING=utf-8 once per session (Windows Python prints with cp1252 and fails on non-ASCII). Skipped when you already set it.",
+      "default": true
+    },
+    "bashQuotes": {
+      "type": "boolean",
+      "title": "Refuse unbalanced bash quotes",
+      "description": "A Bash command that ends inside a quote is refused at once with the heredoc-to-file hint, instead of failing with 'unexpected EOF'.",
+      "default": true
+    },
+    "bashMaxChars": {
+      "type": "number",
+      "title": "Longest Bash command",
+      "description": "A Bash command longer than this many characters is refused with the write-it-to-a-file hint: the Bash tool cuts commands past about 7,500 and the shell fails with 'unexpected EOF'. 0 turns the rule off.",
+      "default": 7500
+    },
+    "gitRepo": {
+      "type": "boolean",
+      "title": "Refuse git outside a repository",
+      "description": "A git command run where the working directory is not in a repository is refused, naming the directory.",
+      "default": true
+    },
+    "powershell51": {
+      "type": "boolean",
+      "title": "Refuse PowerShell 7 syntax",
+      "description": "&&, || and ?? in a PowerShell command are refused with the 5.1 form. Turn off where the PowerShell tool is PowerShell 7.",
+      "default": true
+    },
+    "loopBreaker": {
+      "type": "string",
+      "title": "Same error three times",
+      "description": "hint: add a note to the third result; stop: end the turn with a toast (main thread only; a subagent gets the hint); off.",
+      "default": "hint",
+      "options": ["hint", "stop", "off"]
+    },
+    "loopLimit": {
+      "type": "number",
+      "title": "Errors before the loop breaker acts",
+      "description": "How many times the same error must come back in one turn.",
+      "default": 3
+    }
+  }
+}

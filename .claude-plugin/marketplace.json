@@ -9,6 +9,7 @@
     { "name": "tiering-guard", "source": "./mods/tiering-guard" },
     { "name": "sdd-kit", "source": "./plugins/sdd-kit" },
     { "name": "shadow-undo", "source": "./mods/shadow-undo" },
-    { "name": "radar", "source": "./mods/radar" }
+    { "name": "radar", "source": "./mods/radar" },
+    { "name": "papercut", "source": "./mods/papercut" }
   ]
 }
