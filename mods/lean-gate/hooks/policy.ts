@@ -9,8 +9,21 @@ export type Provider = { plugin: string; tier: string }
 /** One row of `$.command.list()`; skills are commands too. */
 export type CommandRow = { name: string; source: string; plugin?: string }
 
-/** usage-meter stays on: it costs no model tokens. */
-export const DEFAULT_ON: OnList = { global: ['mod:usage-meter', 'plugin:usage-meter'], repos: {} }
+/** One way a key can stand: on everywhere or here, off everywhere or here. */
+export type Where = 'global' | 'repo' | 'off' | 'off-repo'
+
+/** An installed classic plugin and the hook events its own hooks answer. */
+export type HookOwner = { plugin: string; events: string[] }
+
+/** usage-meter and tiering-guard stay on: the one costs no model tokens, the other is a guard that off would defeat. */
+export const DEFAULT_ON: OnList = {
+  global: ['mod:usage-meter', 'plugin:usage-meter', 'mod:tiering-guard', 'plugin:tiering-guard'],
+  repos: {},
+  off: { global: [], repos: {} },
+}
+
+/** Built-in tools whose description is at least this long are offered for deferral (Artifact's is 21.6k). */
+export const HEAVY_TOOL_CHARS = 5000
 
 /** MCP servers the desktop app and the engine bring as part of themselves: never gated. */
 const HOST_SERVERS =
@@ -117,7 +130,24 @@ export const modGroup = (e: { name: string; tier: string }): string | null => (e
 export const kindOf = (key: string): GroupKind => {
   const kind = prefixOf(key)
 
-  return kind === 'mcp' || kind === 'skills' || kind === 'agents' || kind === 'mod' ? kind : 'plugin'
+  return kind === 'mcp' || kind === 'skills' || kind === 'agents' || kind === 'mod' || kind === 'tool' ? kind : 'plugin'
+}
+
+/** A built-in tool (`tool:<name>`) stays in front unless deferred; everything else is off until turned on. */
+export const isDefaultOn = (key: string): boolean => key.startsWith('tool:')
+
+export const isOnState = (where: Where): boolean => where === 'global' || where === 'repo'
+
+/** How a key stands in `repo`: a repo's own word beats the global one, which beats the default. */
+export const effective = (on: OnList, repo: string | null, key: string): Where => {
+  if (repo !== null) {
+    if ((on.repos[repo] ?? []).includes(key)) return 'repo'
+    if ((on.off.repos[repo] ?? []).includes(key)) return 'off-repo'
+  }
+  if (on.global.includes(key)) return 'global'
+  if (on.off.global.includes(key)) return 'off'
+
+  return isDefaultOn(key) ? 'global' : 'off'
 }
 
 export const groupLabel = (key: string): string => {
@@ -131,42 +161,121 @@ export const groupLabel = (key: string): string => {
       return rest === 'user' ? 'Your agents' : 'Project agents'
     case 'mod':
       return `${rest} (mod)`
+    case 'tool':
+      return `${rest} (built-in tool)`
     default:
       return `${rest} (plugin)`
   }
 }
 
-export const enabledKeys = (on: OnList, repo: string | null): Set<string> =>
-  new Set([...on.global, ...(repo === null ? [] : (on.repos[repo] ?? []))])
+/** The extension keys on in `repo`: on everywhere and not off here, or on here. */
+export const enabledKeys = (on: OnList, repo: string | null): Set<string> => {
+  const offHere = new Set(repo === null ? [] : (on.off.repos[repo] ?? []))
+
+  return new Set([...on.global.filter(key => !offHere.has(key)), ...(repo === null ? [] : (on.repos[repo] ?? []))])
+}
 
 /** Whether something may be used: it is the app's own (no group), or its group or the item itself is on. */
 export const isAllowed = (enabled: ReadonlySet<string>, group: string | null, item?: string): boolean =>
   group === null || enabled.has(group) || (item !== undefined && enabled.has(item))
 
-export const parseOnList = (stored: unknown): OnList | null => {
-  if (typeof stored !== 'object' || stored === null) return null
-  const { global, repos } = stored as { global?: unknown; repos?: unknown }
-  if (!Array.isArray(global)) return null
-  const strings = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []
-  const byRepo: Record<string, string[]> = {}
-  if (typeof repos === 'object' && repos !== null) {
-    for (const [root, keys] of Object.entries(repos)) byRepo[root] = strings(keys)
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []
+
+const byRepo = (value: unknown): Record<string, string[]> => {
+  const out: Record<string, string[]> = {}
+  if (typeof value === 'object' && value !== null) {
+    for (const [root, keys] of Object.entries(value)) out[root] = strings(keys)
   }
 
-  return { global: strings(global), repos: byRepo }
+  return out
 }
 
-/** The on-list with `key` on everywhere, on in `repo`, or off in both. */
-export const withKey = (on: OnList, key: string, where: 'global' | 'repo' | 'off', repo: string | null): OnList => {
-  const global = on.global.filter(one => one !== key)
-  const repos = { ...on.repos }
-  if (repo !== null) repos[repo] = (repos[repo] ?? []).filter(one => one !== key)
-  if (where === 'global') global.push(key)
-  if (where === 'repo' && repo !== null) repos[repo] = [...(repos[repo] ?? []), key]
-  if (repo !== null && repos[repo]?.length === 0) delete repos[repo]
+export const parseOnList = (stored: unknown): OnList | null => {
+  if (typeof stored !== 'object' || stored === null) return null
+  const { global, repos, off } = stored as { global?: unknown; repos?: unknown; off?: { global?: unknown; repos?: unknown } }
+  if (!Array.isArray(global)) return null
 
-  return { global, repos }
+  // v0.1 kept no off-list.
+  return { global: strings(global), repos: byRepo(repos), off: { global: strings(off?.global), repos: byRepo(off?.repos) } }
+}
+
+const without = (list: readonly string[], key: string): string[] => list.filter(one => one !== key)
+
+/** `map` with `repo`'s list rewritten; an emptied list goes. */
+const editRepo = (map: Record<string, string[]>, repo: string, edit: (list: string[]) => string[]): Record<string, string[]> => {
+  const next = { ...map }
+  const list = edit(next[repo] ?? [])
+  if (list.length > 0) next[repo] = list
+  else delete next[repo]
+
+  return next
+}
+
+/**
+ * The on-list with `key` on or off everywhere (which also clears this repo's own word on it), or on or off
+ * in `repo` alone. Only what is on by default, a built-in tool, needs a word to be off everywhere.
+ */
+export const withKey = (on: OnList, key: string, where: Where, repo: string | null): OnList => {
+  const isRepoWord = (where === 'repo' || where === 'off-repo') && repo !== null
+  let { global, repos } = on
+  let { global: offGlobal, repos: offRepos } = on.off
+  if (!isRepoWord) {
+    global = without(global, key)
+    offGlobal = without(offGlobal, key)
+    if (where !== 'off' && where !== 'off-repo' && !isDefaultOn(key)) global = [...global, key]
+    if ((where === 'off' || where === 'off-repo') && isDefaultOn(key)) offGlobal = [...offGlobal, key]
+  }
+  if (repo !== null) {
+    repos = editRepo(repos, repo, list => [...without(list, key), ...(isRepoWord && where === 'repo' ? [key] : [])])
+    offRepos = editRepo(offRepos, repo, list => [...without(list, key), ...(isRepoWord && where === 'off-repo' ? [key] : [])])
+  }
+
+  return { global, repos, off: { global: offGlobal, repos: offRepos } }
+}
+
+/** A short fingerprint of a text, so an answer can be found again by what was asked. */
+export const fingerprint = (text: string): string => {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0
+
+  return `${text.length}:${hash.toString(36)}`
+}
+
+/** The hook events a plugin's hooks config answers: a hooks.json (`{ hooks: { Event: [...] } }`) or plugin.json's inline `hooks`. */
+export const hookEvents = (config: unknown): string[] => {
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) return []
+  const inner = (config as { hooks?: unknown }).hooks
+  const table = typeof inner === 'object' && inner !== null && !Array.isArray(inner) ? inner : config
+
+  return Object.entries(table).flatMap(([event, entries]) =>
+    /^[A-Z][A-Za-z]+$/.test(event) && Array.isArray(entries) ? [event] : [],
+  )
+}
+
+const mentions = (text: string, name: string): boolean => {
+  const at = new RegExp(`(^|[^a-z0-9_-])${name.replace(/[^A-Za-z0-9_-]/g, '\$&')}($|[^a-z0-9_-])`, 'i')
+
+  return at.test(text)
+}
+
+/**
+ * The plugin whose hook wrote a hook context, by the event and the text: the one plugin hooked on that event
+ * that the text names, else the only plugin hooked on it where no settings hook is. Null when it is not
+ * clear, and such a text is left alone: it may be the person's own settings hook.
+ */
+export const hookOwner = (
+  text: string,
+  event: string,
+  owners: readonly HookOwner[],
+  hasSettingsHook: boolean,
+): string | null => {
+  const candidates = owners.filter(o => o.events.includes(event))
+  const named = candidates.filter(o => mentions(text, o.plugin))
+  if (named.length === 1) return named[0]?.plugin ?? null
+  if (named.length === 0 && candidates.length === 1 && !hasSettingsHook) return candidates[0]?.plugin ?? null
+
+  return null
 }
 
 /**

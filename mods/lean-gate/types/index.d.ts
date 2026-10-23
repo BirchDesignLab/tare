@@ -1,12 +1,22 @@
-// lean-gate's $.state contract: what the band, the pane and the status entry draw from.
-// The on-list itself is kept in $.store as `on`, last session's figures per repo as `last:<repo root>`.
+// lean-gate's $.state contract: what the band, the pane and the status entry draw from, and what a reload
+// must find again. The on-list itself is kept in $.store as `on`, last session's figures per repo as `last:<repo root>`.
 
-export type GroupKind = 'plugin' | 'mcp' | 'skills' | 'agents' | 'mod'
+export type GroupKind = 'plugin' | 'mcp' | 'skills' | 'agents' | 'mod' | 'tool'
 
-/** Keys that are on: everywhere, and per repository root (forward slashes). */
-export type OnList = { global: string[]; repos: Record<string, string[]> }
+/** One way a key can stand. */
+export type Where = 'global' | 'repo' | 'off' | 'off-repo'
 
-/** One group of extensions as this session has seen it: a plugin, an MCP server, a set of skills or agents, a mod. */
+/**
+ * Keys that are on: everywhere, and per repository root (forward slashes); and keys that are off, everywhere
+ * (only a built-in tool, on by default, needs it) and per repository root (off here though on everywhere).
+ */
+export type OnList = {
+  global: string[]
+  repos: Record<string, string[]>
+  off: { global: string[]; repos: Record<string, string[]> }
+}
+
+/** One group as this session has seen it: a plugin, an MCP server, a set of skills or agents, a mod, a built-in tool. */
 export type GroupRow = {
   key: string
   label: string
@@ -15,9 +25,11 @@ export type GroupRow = {
   tools: number
   agents: number
   mods: number
+  /** Hook contexts the group's classic hooks wrote. */
+  hooks: number
   /** Characters the group puts in a request while on, about four to a token. */
   chars: number
-  state: 'global' | 'repo' | 'off'
+  state: Where
 }
 
 export type GateView = {
@@ -34,6 +46,20 @@ export type GateView = {
   isLate: boolean
 }
 
+/** What lean-gate answered one ask: the engine's own, a text of its own (null: left out), or the tool moved behind ToolSearch. */
+export type Answer = 'as-given' | { text: string | null } | { isDeferred: true }
+
+/**
+ * The answers given in one conversation, by what was asked (an attachment by its text's fingerprint, a tool by
+ * name), in the order asked, so a reload answers each again as it was answered and the prompt stays as sent.
+ */
+export type Answers = {
+  session: string
+  byAsk: Record<string, Answer[]>
+  /** False where lean-gate v0.2 first saw the conversation after it began: hook contexts and built-in tools stay as sent. */
+  isFresh: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'lean-gate': {
@@ -41,6 +67,11 @@ declare module 'claude-code' {
       isBandHidden: boolean
       /** Main-thread prompts since lean-gate loaded: the band shows until the second, since the desktop starts a session's engine only at the first. */
       turnsSeen: number
+      /** What the model was not shown, by group and item, so turning a group on mid-session can tell it. */
+      held: Record<string, Record<string, string>>
+      /** Groups turned on or off since the last prompt, to be told beside the next. */
+      pending: { key: string; isOn: boolean }[]
+      answers: Answers | null
     }
   }
 }

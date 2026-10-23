@@ -1,20 +1,26 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { GateView, GroupRow, OnList } from '../types'
+import type { Answer, Answers, GateView, GroupRow, OnList } from '../types'
 import {
   DEFAULT_ON,
+  HEAVY_TOOL_CHARS,
   agentGroup,
+  effective,
   enabledKeys,
   filterInstructions,
   filterSkillListing,
   filterToolNames,
+  fingerprint,
   groupLabel,
+  hookEvents,
+  hookOwner,
   idLabel,
   instructionsName,
   isAllowed,
   isHostServer,
   isIdName,
+  isOnState,
   kindOf,
   mcpGroup,
   modGroup,
@@ -25,20 +31,22 @@ import {
   tokens,
   withKey,
 } from './policy'
-import type { CommandRow, Provider } from './policy'
+import type { CommandRow, HookOwner, Provider, Where } from './policy'
 
 const SELF = 'lean-gate'
 const PANE = 'lean-gate'
 const SNAPSHOT = 'snapshot'
-const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent):\S+$/
+const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent|tool):\S+$/
 
 const viewAtom = atom({ plugin: 'lean-gate', key: 'view' } as const, null)
 const bandHiddenAtom = atom({ plugin: 'lean-gate', key: 'isBandHidden' } as const, false)
 const turnsAtom = atom({ plugin: 'lean-gate', key: 'turnsSeen' } as const, 0)
+const heldAtom = atom({ plugin: 'lean-gate', key: 'held' } as const, {})
+const pendingAtom = atom({ plugin: 'lean-gate', key: 'pending' } as const, [])
+const answersAtom = atom({ plugin: 'lean-gate', key: 'answers' } as const, null)
 
 type Engine = EngineInterface
-type Where = GroupRow['state']
-type Kind = 'skills' | 'tools' | 'agents' | 'mods'
+type Kind = 'skills' | 'tools' | 'agents' | 'mods' | 'hooks'
 type Group = { key: string; label?: string; items: Record<Kind, Set<string>>; chars: Map<string, number> }
 type Mode = { late: boolean; told: boolean; at: number }
 
@@ -50,9 +58,18 @@ let enabled: Set<string> = enabledKeys(DEFAULT_ON, null)
 let commands = new Map<string, CommandRow>()
 let providers = new Map<string, Provider>()
 let groups = new Map<string, Group>()
-// What the model was not shown, by group, so a group turned on mid-session can be announced to it.
+// What the model was not shown, by group, so a group turned on mid-session can be announced to it. Kept in
+// $.state with the pending changes and the answers given, so a reload tells the same and changes no prompt.
 let held = new Map<string, Map<string, string>>()
 let pending: { key: string; isOn: boolean }[] = []
+let answers: Answers | null = null
+// How often each ask came since this module loaded: a reload's engine asks again in order, so the n-th ask
+// of one text gets the n-th answer given to it.
+let asked = new Map<string, number>()
+let isPersistQueued = false
+let persisted: Promise<void> = Promise.resolve()
+// Installed classic plugins and the hook events they answer, read once, and the events settings hooks answer.
+let owners: Promise<{ plugins: HookOwner[]; settingsEvents: Set<string> }> | null = null
 let isViewQueued = false
 // Set once this session's skill listing went by: from then on its own figures stand, not last session's.
 let hasListed = false
@@ -80,6 +97,130 @@ const load = async ($: Engine): Promise<void> => {
   const repo = await $.session.repo()
   repoRoot = repo === null ? null : slash(repo.root)
   enabled = enabledKeys(onList, repoRoot)
+  await restore($)
+}
+
+let isDirty = false
+
+/** Writes what a reload must find again; a write asked for while one waits goes with it. */
+const persist = ($: Engine): Promise<void> => {
+  if (!isDirty || isPersistQueued) return persisted
+  isPersistQueued = true
+  persisted = persisted
+    .then(async () => {
+      isPersistQueued = false
+      isDirty = false
+      const texts = Object.fromEntries([...held].map(([key, byId]) => [key, Object.fromEntries(byId)]))
+      const kept = answers === null ? null : (JSON.parse(JSON.stringify(answers)) as Answers)
+      await update($, heldAtom, () => texts)
+      await update($, pendingAtom, () => [...pending])
+      await update($, answersAtom, () => kept)
+    })
+    .catch(err => log($, `persist: ${String(err)}`))
+
+  return persisted
+}
+
+/** A new conversation: nothing told or answered yet. `isFresh` where it has had no prompt, so all of it is lean-gate's to shape. */
+const startConversation = async ($: Engine, id: string, isFresh: boolean): Promise<void> => {
+  answers = { session: id, byAsk: {}, isFresh }
+  held = new Map()
+  pending = []
+  asked = new Map()
+  isDirty = true
+  await persist($)
+}
+
+/** What this conversation was told and answered before a reload; one new to lean-gate v0.2 starts empty. */
+const restore = async ($: Engine): Promise<void> => {
+  const id = await $.session.id()
+  const kept = await read($, answersAtom)
+  if (kept === null || kept.session !== id) return startConversation($, id, (await $.session.turns()) === 0)
+  answers = kept
+  held = new Map(Object.entries(await read($, heldAtom)).map(([key, byId]) => [key, new Map(Object.entries(byId))]))
+  pending = [...(await read($, pendingAtom))]
+}
+
+/** Whether lean-gate shaped this conversation from its start: only then may it leave out a hook context or move a built-in tool. */
+const isFresh = (): boolean => answers?.isFresh === true && !isLate()
+
+/**
+ * The answer to one ask: the one this conversation gave it before, where a reload asks again, else `fresh`,
+ * kept. `ask` names what was asked: an attachment's type and text, a tool's name.
+ */
+const settle = (ask: string, fresh: Answer): Answer => {
+  const n = asked.get(ask) ?? 0
+  asked.set(ask, n + 1)
+  if (answers === null) return fresh
+  const given = answers.byAsk[ask] ?? []
+  const before = given[n]
+  if (before !== undefined) return before
+  if (given.length === n) {
+    answers.byAsk[ask] = [...given, fresh]
+    isDirty = true
+  }
+
+  return fresh
+}
+
+/** An attachment's answer: `text` the first time this text is asked in the conversation, what was answered before after a reload. */
+const reply = async (
+  $: Engine,
+  type: string,
+  shown: { text: string | null },
+  text: string | null,
+): Promise<{ text: string | null }> => {
+  if (shown.text === null) return shown
+  const answer = settle(`${type}:${fingerprint(shown.text)}`, text === shown.text ? 'as-given' : { text })
+  await persist($)
+
+  return answer !== 'as-given' && 'text' in answer ? { text: answer.text } : shown
+}
+
+const readJson = async ($: Engine, path: string): Promise<unknown> => {
+  try {
+    return JSON.parse(await $.fs.read(path)) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+/** The installed classic plugins with hooks of their own, by the events they answer; and the events settings hooks answer. */
+const readOwners = async ($: Engine): Promise<{ plugins: HookOwner[]; settingsEvents: Set<string> }> => {
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
+  const config = slash((await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`)
+  const installed = (await readJson($, `${config}/plugins/installed_plugins.json`)) as
+    | { plugins?: Record<string, { installPath?: unknown }[]> }
+    | undefined
+  const plugins: HookOwner[] = []
+  for (const [id, installs] of Object.entries(installed?.plugins ?? {})) {
+    const plugin = id.split('@')[0] ?? id
+    const events = new Set<string>()
+    for (const install of Array.isArray(installs) ? installs : []) {
+      if (typeof install?.installPath !== 'string') continue
+      const root = slash(install.installPath)
+      for (const event of hookEvents(await readJson($, `${root}/hooks/hooks.json`))) events.add(event)
+      const inline = ((await readJson($, `${root}/.claude-plugin/plugin.json`)) as { hooks?: unknown } | undefined)?.hooks
+      for (const ref of Array.isArray(inline) ? inline : [inline]) {
+        const hooks = typeof ref === 'string' ? await readJson($, `${root}/${ref.replace(/^\.\//, '')}`) : ref
+        for (const event of hookEvents(hooks)) events.add(event)
+      }
+    }
+    if (plugin !== SELF && events.size > 0) plugins.push({ plugin, events: [...events] })
+  }
+  const settingsEvents = new Set(hookEvents(await $.settings.read({ key: 'hooks' }).catch(() => undefined)))
+
+  return { plugins, settingsEvents }
+}
+
+const ensureOwners = ($: Engine): Promise<{ plugins: HookOwner[]; settingsEvents: Set<string> }> => {
+  owners ??= readOwners($).catch(err => {
+    log($, `owners: ${String(err)}`)
+
+    return { plugins: [], settingsEvents: new Set<string>() }
+  })
+
+  return owners
 }
 
 /** Reads the on-list once; until it is read, the defaults stand. */
@@ -105,7 +246,7 @@ const groupOf = (key: string): Group => {
   if (found !== undefined) return found
   const made: Group = {
     key,
-    items: { skills: new Set(), tools: new Set(), agents: new Set(), mods: new Set() },
+    items: { skills: new Set(), tools: new Set(), agents: new Set(), mods: new Set(), hooks: new Set() },
     chars: new Map(),
   }
   groups.set(key, made)
@@ -124,8 +265,10 @@ const note = (key: string, kind: Kind, item: string, chars: number, label?: stri
 
 const hold = (key: string, id: string, text: string): void => {
   const texts = held.get(key) ?? new Map<string, string>()
+  if (texts.get(id) === text) return
   texts.set(id, text)
   held.set(key, texts)
+  isDirty = true
 }
 
 const learnServer = (server: string): void => {
@@ -191,12 +334,7 @@ const decideMode = async ($: Engine): Promise<void> => {
   isLateUntold = mode.late && !mode.told
 }
 
-const stateOf = (key: string): Where =>
-  onList.global.includes(key)
-    ? 'global'
-    : repoRoot !== null && (onList.repos[repoRoot] ?? []).includes(key)
-      ? 'repo'
-      : 'off'
+const stateOf = (key: string): Where => effective(onList, repoRoot, key)
 
 const buildView = (): GateView => {
   const rows: GroupRow[] = [...groups.values()]
@@ -209,11 +347,12 @@ const buildView = (): GateView => {
       tools: [...g.items.tools].filter(item => item.startsWith('mcp__')).length,
       agents: g.items.agents.size,
       mods: g.items.mods.size,
+      hooks: g.items.hooks.size,
       chars: [...g.chars].reduce((sum, [id, n]) => (hasListed && id === SNAPSHOT ? sum : sum + n), 0),
       state: stateOf(g.key),
     }))
     .sort((a, b) => b.chars - a.chars || a.key.localeCompare(b.key))
-  const off = rows.filter(row => row.state === 'off')
+  const off = rows.filter(row => !isOnState(row.state))
 
   return {
     repoRoot,
@@ -251,9 +390,17 @@ const queueView = ($: Engine): void => {
   $.clock.after(250, () => guard($, 'view', () => refreshView($)))
 }
 
-/** The MCP tools connected now, by group, and their servers' names. */
+/** A built-in tool with a heavy description, or one deferred somewhere, becomes a row of its own: `tool:<name>`. */
+const noteBuiltin = (name: string, chars: number): void => {
+  const key = `tool:${name}`
+  if (name === 'ToolSearch' || (chars < HEAVY_TOOL_CHARS && stateOf(key) === 'global')) return
+  note(key, 'tools', name, chars, `${name} (built-in tool)`)
+}
+
+/** The tools connected now: the heavy built-ins, the MCP tools by group, and their servers' names. */
 const learnTools = async ($: Engine): Promise<void> => {
   for (const t of await $.tool.list()) {
+    if (!t.mcp) noteBuiltin(t.name, t.description.length)
     const server = t.mcp ? serverOf(t.name) : null
     if (server === null) continue
     learnServer(server)
@@ -320,23 +467,36 @@ const announcement = (): string => {
   return lines.join('\n').slice(0, 60_000)
 }
 
+const SAID: Record<Where, string> = { global: 'everywhere', repo: 'in this repo', off: 'everywhere', 'off-repo': 'in this repo' }
+
 const setState = async ($: Engine, key: string, where: Where): Promise<string> => {
   await ensureLoaded($)
-  if (where === 'repo' && repoRoot === null) return 'No repository here; use /lean on <group> all.'
-  const wasOn = enabled.has(key)
+  if ((where === 'repo' || where === 'off-repo') && repoRoot === null) return 'No repository here; add all to say everywhere.'
+  const wasOn = isOnState(stateOf(key))
   onList = withKey(onList, key, where, repoRoot)
   await $.store.set('on', onList)
   enabled = enabledKeys(onList, repoRoot)
-  const isOn = enabled.has(key)
-  if (isOn !== wasOn && kindOf(key) !== 'mod') pending = [...pending.filter(p => p.key !== key), { key, isOn }]
+  const isOn = isOnState(stateOf(key))
+  const kind = kindOf(key)
+  if (isOn !== wasOn && kind !== 'mod' && kind !== 'tool') {
+    pending = [...pending.filter(p => p.key !== key), { key, isOn }]
+    isDirty = true
+    await persist($)
+  }
   await refreshView($)
   const label = labelFor(key)
-  const said = where === 'off' ? 'off' : where === 'global' ? 'on everywhere' : 'on in this repo'
+  const word = kind === 'tool' ? (isOnState(where) ? 'in front' : 'deferred') : isOnState(where) ? 'on' : 'off'
   const when =
-    kindOf(key) === 'mod' ? ' It changes after /reload-plugins.' : isOn !== wasOn ? ' The model hears on your next prompt.' : ''
+    kind === 'mod'
+      ? ' It changes after /reload-plugins.'
+      : kind === 'tool'
+        ? ' From the next session: the tool list already sent stays, so the prompt cache holds.'
+        : isOn !== wasOn
+          ? ' The model hears on your next prompt.'
+          : ''
 
   // The engine names the plugin in front of a command's output: no prefix of our own.
-  return `${label} ${said}.${when}`
+  return `${label} ${word} ${SAID[where]}.${when}`
 }
 
 const resolveKey = (raw: string): string | null => {
@@ -356,11 +516,20 @@ const counts = (row: GroupRow): string =>
     row.tools > 0 ? `${row.tools} tools` : '',
     row.agents > 0 ? `${row.agents} agents` : '',
     row.mods > 0 ? 'mod' : '',
+    row.hooks > 0 ? 'hook context' : '',
+    row.kind === 'tool' ? 'built-in tool' : '',
   ]
     .filter(Boolean)
     .join(', ') || 'seen'
 
-const stateWord = (state: Where): string => (state === 'global' ? 'on' : state === 'repo' ? 'on here' : 'off')
+const STATE_WORDS: Record<Where, [string, string]> = {
+  global: ['on', 'front'],
+  repo: ['on here', 'front here'],
+  off: ['off', 'deferred'],
+  'off-repo': ['off here', 'deferred here'],
+}
+
+const stateWord = (row: GroupRow): string => STATE_WORDS[row.state][row.kind === 'tool' ? 1 : 0]
 
 const summary = (view: GateView): string =>
   view.groups.length === 0
@@ -376,8 +545,8 @@ const listText = (): string => {
 
   return [
     `${summary(view)}.`,
-    ...view.groups.map(row => `${stateWord(row.state).padEnd(8)} ${row.key}  ${counts(row)}  ~${tokens(row.chars)}`),
-    'Turn on: /lean on <group> (this repo) or /lean on <group> all (everywhere). Off: /lean off <group>.',
+    ...view.groups.map(row => `${stateWord(row).padEnd(13)} ${row.key}  ${counts(row)}  ~${tokens(row.chars)}`),
+    'On: /lean on <group> (this repo) or /lean on <group> all (everywhere). Off: /lean off <group> [all]. A heavy built-in tool: /lean defer <tool> [all], /lean front <tool> [all].',
   ].join('\n')
 }
 
@@ -398,6 +567,9 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     try {
+      // A fresh load (a reload too): read the on-list and this conversation's answers again from the store and $.state.
+      loading = null
+      asked = new Map()
       await ensureLoaded($)
       await decideMode($).catch(err => log($, `mode: ${String(err)}`))
       await start($)
@@ -419,6 +591,7 @@ export const register: Register = on => {
         lateSession = null
         isLateUntold = false
         await saveMode($, id, { late: false, told: false, at: await $.clock.now() })
+        await startConversation($, id, true)
         queueView($)
       }
     } catch (err) {
@@ -453,8 +626,28 @@ export const register: Register = on => {
     const isDeferred = described.isDeferred ?? e.isDeferred === true
     note(group, 'tools', e.tool, isDeferred ? e.tool.length + 1 : described.description.length, providerLabel(provider))
     queueView($)
+    const fresh: Answer = isAllowed(enabled, group) || isDeferred || isLate() ? 'as-given' : { isDeferred: true }
+    const answer = settle(`describe:${e.tool}:${e.isDeferred === true ? 'deferred' : 'front'}`, fresh)
+    await persist($)
 
-    return isAllowed(enabled, group) || isDeferred || isLate() ? described : { ...described, isDeferred: true }
+    return answer === 'as-given' ? described : { ...described, isDeferred: true }
+  }).catch(($, e, next) => next(e))
+
+  // Built-in tools: a heavy one stays in front unless deferred, here or everywhere, from a session's start.
+  on('tool.describe', { tool: /^(?!mcp__)/ }, async ($, e, next) => {
+    const described = await next(e)
+    if (e.provider.plugin !== 'engine' || e.tool === 'ToolSearch' || e.isDeferred === true || described.isDeferred === true) {
+      return described
+    }
+    await ensureLoaded($)
+    const key = `tool:${e.tool}`
+    noteBuiltin(e.tool, described.description.length)
+    if (groups.has(key)) queueView($)
+    const fresh: Answer = isFresh() && !isOnState(stateOf(key)) ? { isDeferred: true } : 'as-given'
+    const answer = settle(`describe:${e.tool}`, fresh)
+    await persist($)
+
+    return answer === 'as-given' ? described : { ...described, isDeferred: true }
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: /^mcp__/ }, async ($, e, next) => {
@@ -505,7 +698,7 @@ export const register: Register = on => {
     hasListed = true
     queueView($)
 
-    return isLate() ? shown : { text: filtered.text }
+    return reply($, e.type, shown, isLate() ? shown.text : filtered.text)
   }).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: 'deferred_tools_delta' }, async ($, e, next) => {
@@ -523,7 +716,7 @@ export const register: Register = on => {
     })
     queueView($)
 
-    return isLate() ? shown : { text: filtered.text }
+    return reply($, e.type, shown, isLate() ? shown.text : filtered.text)
   }).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: 'mcp_instructions_delta' }, async ($, e, next) => {
@@ -542,14 +735,36 @@ export const register: Register = on => {
     }
     queueView($)
 
-    return isLate() ? shown : { text: filtered.text }
+    return reply($, e.type, shown, isLate() ? shown.text : filtered.text)
+  }).catch(($, e, next) => next(e))
+
+  // A classic plugin's hook context (its SessionStart text, a per-prompt reminder) goes with its plugin's group.
+  on('prompt.attachment', { type: /^hook_(additional_context|success)$/ }, async ($, e, next) => {
+    const shown = await next(e)
+    if (shown.text === null || e.origin.kind !== 'hook') return shown
+    await ensureLoaded($)
+    const { event } = e.origin
+    const { plugins, settingsEvents } = await ensureOwners($)
+    const owner = hookOwner(shown.text, event, plugins, settingsEvents.has(event))
+    const group = owner === null ? null : `plugin:${owner}`
+    if (group === null) return reply($, e.type, shown, shown.text)
+    note(group, 'hooks', `hook:${event}`, shown.text.length)
+    queueView($)
+    const isOff = !isAllowed(enabled, group)
+    if (isOff) hold(group, `hook:${event}`, `Its ${event} hook context:\n${shown.text}`)
+
+    return reply($, e.type, shown, isOff && isFresh() ? null : shown.text)
   }).catch(($, e, next) => next(e))
 
   // What changed mid-session is said beside the next prompt: the cached prompt stays as it is.
   on('prompt.submit', async ($, e, next) => {
-    if ((pending.length === 0 && !isLateUntold) || e.command !== undefined) return next(e)
+    if (e.command !== undefined) return next(e)
+    await ensureLoaded($)
+    if (pending.length === 0 && !isLateUntold) return next(e)
     const texts = [...(isLateUntold ? [lateAnnouncement()] : []), ...(pending.length > 0 ? [announcement()] : [])]
     pending = []
+    isDirty = true
+    await persist($)
     if (isLateUntold && sessionId !== null) {
       isLateUntold = false
       await saveMode($, sessionId, { late: true, told: true, at: await $.clock.now() })
@@ -560,11 +775,14 @@ export const register: Register = on => {
 
   on('command.run', { command: 'lean' }, async ($, e) => {
     await ensureLoaded($)
-    const [sub = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
+    const [typed = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
+    // `defer` and `front` read better for a built-in tool; they are `off` and `on`.
+    const sub = typed === 'defer' ? 'off' : typed === 'front' ? 'on' : typed
     if (sub === 'on' || sub === 'off') {
-      const key = resolveKey(raw)
+      const key = resolveKey(raw) ?? (typed === 'defer' || typed === 'front' ? resolveKey(`tool:${raw}`) : null)
       if (key === null) return { text: `No group matches "${raw}". /lean list names them.` }
-      const where: Where = sub === 'off' ? 'off' : /^(all|everywhere|global)$/.test(scope) || repoRoot === null ? 'global' : 'repo'
+      const isEverywhere = /^(all|everywhere|global)$/.test(scope) || repoRoot === null
+      const where: Where = sub === 'off' ? (isEverywhere ? 'off' : 'off-repo') : isEverywhere ? 'global' : 'repo'
 
       return { text: await setState($, key, where) }
     }
@@ -607,29 +825,41 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        <Text weight="bold">Off until turned on: MCP servers, plugin and claude.ai skills, plugin and own agents, other mods</Text>
+        <Text weight="bold">
+          Off until turned on: MCP servers, plugin and claude.ai skills and hook contexts, plugin and own agents, other mods.
+          Heavy built-in tools stay in front until deferred.
+        </Text>
         <Text dimColor wrap="wrap">
           {summary(view)}. {view.repoRoot === null ? 'No repository here.' : `This repo: ${view.repoRoot}`}
         </Text>
-        {view.groups.map(row => (
-          <Box key={`row-${row.key}`} flexDirection="row" gap={1}>
-            <Text color={row.state === 'off' ? 'inactive' : 'success'} wrap="truncate">
-              {stateWord(row.state)} · {row.label} · {counts(row)} · ~{tokens(row.chars)}
-            </Text>
-            {row.state !== 'repo' && view.repoRoot !== null && (
-              <Button key={`here-${row.key}`} label="On here" plain onPress={() => pressSet($, row.key, 'repo')} />
-            )}
-            {row.state !== 'global' && (
-              <Button key={`all-${row.key}`} label="On everywhere" plain onPress={() => pressSet($, row.key, 'global')} />
-            )}
-            {row.state !== 'off' && (
-              <Button key={`off-${row.key}`} label="Off" plain dimColor onPress={() => pressSet($, row.key, 'off')} />
-            )}
-          </Box>
-        ))}
+        {view.groups.map(row => {
+          const [onWord, offWord] = row.kind === 'tool' ? ['Front', 'Defer'] : ['On', 'Off']
+          const isOn = isOnState(row.state)
+          const hasRepo = view.repoRoot !== null
+
+          return (
+            <Box key={`row-${row.key}`} flexDirection="row" gap={1}>
+              <Text color={isOn ? 'success' : 'inactive'} wrap="truncate">
+                {stateWord(row)} · {row.label} · {counts(row)} · ~{tokens(row.chars)}
+              </Text>
+              {row.state !== 'repo' && hasRepo && (
+                <Button key={`here-${row.key}`} label={`${onWord} here`} plain onPress={() => pressSet($, row.key, 'repo')} />
+              )}
+              {row.state !== 'global' && (
+                <Button key={`all-${row.key}`} label={`${onWord} everywhere`} plain onPress={() => pressSet($, row.key, 'global')} />
+              )}
+              {isOn && hasRepo && (
+                <Button key={`offhere-${row.key}`} label={`${offWord} here`} plain dimColor onPress={() => pressSet($, row.key, 'off-repo')} />
+              )}
+              {row.state !== 'off' && (
+                <Button key={`off-${row.key}`} label={`${offWord} everywhere`} plain dimColor onPress={() => pressSet($, row.key, 'off')} />
+              )}
+            </Box>
+          )
+        })}
         <Text dimColor wrap="wrap">
           Turning something on mid-session keeps the prompt cache: the model is told beside your next prompt and loads
-          tools through ToolSearch. A mod changes after /reload-plugins.
+          tools through ToolSearch. A mod changes after /reload-plugins, a built-in tool from the next session.
           {view.isLate
             ? ' lean-gate joined this session after it began, so the listings already sent stay as they are (a rewrite would rebuild the whole prompt cache); what is off is refused.'
             : ''}

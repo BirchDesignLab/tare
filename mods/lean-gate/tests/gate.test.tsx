@@ -3,16 +3,47 @@ import type { On } from 'claude-code'
 
 import {
   agentGroup,
+  effective,
+  enabledKeys,
   filterInstructions,
   filterSkillListing,
   filterToolNames,
+  fingerprint,
+  hookEvents,
+  hookOwner,
   idLabel,
   instructionsName,
   mcpGroup,
   modGroup,
+  parseOnList,
   skillGroup,
   withKey,
 } from '../hooks/policy'
+
+// As caveman ships it: its hooks inline in plugin.json.
+const CAVEMAN_MANIFEST = {
+  name: 'caveman',
+  hooks: {
+    SessionStart: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/caveman-activate.js"' }] }],
+    UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/caveman-mode-tracker.js"' }] }],
+  },
+}
+const SUPERPOWERS_HOOKS = { hooks: { SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'run-hook.cmd' }] }] } }
+const INSTALLED = {
+  version: 2,
+  plugins: {
+    'caveman@caveman': [{ scope: 'user', installPath: 'C:\\home\\.claude\\plugins\\cache\\caveman' }],
+    'superpowers@claude-plugins-official': [{ scope: 'user', installPath: 'C:\\home\\.claude\\plugins\\cache\\superpowers' }],
+  },
+}
+const FILES: Record<string, unknown> = {
+  'C:/home/.claude/plugins/installed_plugins.json': INSTALLED,
+  'C:/home/.claude/plugins/cache/caveman/.claude-plugin/plugin.json': CAVEMAN_MANIFEST,
+  'C:/home/.claude/plugins/cache/superpowers/hooks/hooks.json': SUPERPOWERS_HOOKS,
+}
+const CAVEMAN_START = 'CAVEMAN MODE ACTIVE — level: full\n\nRespond terse like smart caveman.'
+const SUPERPOWERS_START = "<EXTREMELY_IMPORTANT>\nYou have superpowers. Read the 'superpowers:using-superpowers' skill."
+const ARTIFACT = { tool: 'Artifact', description: 'x'.repeat(21_600), provider: { plugin: 'engine', tier: 'core' as const } }
 
 const SKILLS = [
   'The following skills are available for use with the Skill tool:',
@@ -176,27 +207,84 @@ describe('policy', () => {
   })
 
   test('the on-list moves a key between everywhere, this repo and off', () => {
-    const empty = { global: [], repos: {} }
+    const empty = { global: [], repos: {}, off: { global: [], repos: {} } }
     const here = withKey(empty, 'plugin:caveman', 'repo', 'C:/git/demo')
-    expect(here).toEqual({ global: [], repos: { 'C:/git/demo': ['plugin:caveman'] } })
+    expect(here).toEqual({ ...empty, repos: { 'C:/git/demo': ['plugin:caveman'] } })
     const everywhere = withKey(here, 'plugin:caveman', 'global', 'C:/git/demo')
-    expect(everywhere).toEqual({ global: ['plugin:caveman'], repos: {} })
+    expect(everywhere).toEqual({ ...empty, global: ['plugin:caveman'] })
     expect(withKey(everywhere, 'plugin:caveman', 'off', 'C:/git/demo')).toEqual(empty)
+  })
+
+  test('off here though on everywhere; a built-in tool is in front until deferred', () => {
+    const empty = { global: [], repos: {}, off: { global: [], repos: {} } }
+    const everywhere = withKey(empty, 'plugin:caveman', 'global', 'C:/git/demo')
+    const offHere = withKey(everywhere, 'plugin:caveman', 'off-repo', 'C:/git/demo')
+    expect(offHere.global).toEqual(['plugin:caveman'])
+    expect(effective(offHere, 'C:/git/demo', 'plugin:caveman')).toBe('off-repo')
+    expect(effective(offHere, 'C:/git/other', 'plugin:caveman')).toBe('global')
+    expect([...enabledKeys(offHere, 'C:/git/demo')]).toEqual([])
+    expect([...enabledKeys(offHere, 'C:/git/other')]).toEqual(['plugin:caveman'])
+
+    expect(effective(empty, 'C:/git/demo', 'tool:Artifact')).toBe('global')
+    const deferred = withKey(empty, 'tool:Artifact', 'off', 'C:/git/demo')
+    expect(deferred.off.global).toEqual(['tool:Artifact'])
+    expect(effective(deferred, 'C:/git/demo', 'tool:Artifact')).toBe('off')
+    const frontHere = withKey(deferred, 'tool:Artifact', 'repo', 'C:/git/demo')
+    expect(effective(frontHere, 'C:/git/demo', 'tool:Artifact')).toBe('repo')
+    expect(withKey(deferred, 'tool:Artifact', 'global', 'C:/git/demo')).toEqual(empty)
+    expect(parseOnList({ global: ['mod:usage-meter'], repos: {} })).toEqual({ ...empty, global: ['mod:usage-meter'] })
+  })
+
+  test("a hook context goes to the plugin it names, among the plugins hooked on that event", () => {
+    expect(hookEvents(CAVEMAN_MANIFEST.hooks)).toEqual(['SessionStart', 'UserPromptSubmit'])
+    expect(hookEvents({ hooks: { SessionStart: [{ hooks: [] }] } })).toEqual(['SessionStart'])
+    expect(hookEvents({ modules: ['./register.tsx'] })).toEqual([])
+    const owners = [
+      { plugin: 'caveman', events: ['SessionStart', 'UserPromptSubmit'] },
+      { plugin: 'superpowers', events: ['SessionStart'] },
+    ]
+    expect(hookOwner('CAVEMAN MODE ACTIVE — level: full', 'SessionStart', owners, false)).toBe('caveman')
+    expect(hookOwner("the 'superpowers:using-superpowers' skill", 'SessionStart', owners, false)).toBe('superpowers')
+    expect(hookOwner('Lint passed.', 'SessionStart', owners, false)).toBeNull()
+    expect(hookOwner('Be terse.', 'UserPromptSubmit', owners, false)).toBe('caveman')
+    // The person's own settings hook may have written it.
+    expect(hookOwner('Be terse.', 'UserPromptSubmit', owners, true)).toBeNull()
+    expect(fingerprint('abc')).toBe(fingerprint('abc'))
+    expect(fingerprint('abc')).not.toBe(fingerprint('abd'))
   })
 })
 
 // `turns`: the prompts the session had sent when lean-gate loaded; more than none is a mid-session load.
-const world = (on: On, { turns = 0 }: { turns?: number | (() => number) } = {}): string[] => {
+// `session`: the session's id, which a new session or a /clear changes.
+const world = (
+  on: On,
+  { turns = 0, session = () => 'sess-1' }: { turns?: number | (() => number); session?: () => string } = {},
+): string[] => {
   const statuses: string[] = []
   mock.store(on)
   mock.clock(on, { now: 1_792_700_000_000 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('session.id', () => ({ value: 'sess-1' }))
+  on('session.id', () => ({ value: session() }))
   on('session.turns', () => ({ value: typeof turns === 'function' ? turns() : turns }))
   on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
   on('command.list', () => ({ value: COMMANDS }))
-  on('tool.list', () => ({ value: [{ name: 'mcp__claude_ai_Gmail__search_threads', description: 'Search mail', mcp: true }] }))
+  on('tool.list', () => ({
+    value: [
+      { name: 'mcp__claude_ai_Gmail__search_threads', description: 'Search mail', mcp: true },
+      { name: 'Artifact', description: ARTIFACT.description, mcp: false },
+      { name: 'Read', description: 'Reads a file.', mcp: false },
+    ],
+  }))
+  on('env.get', (_, e) => ({ value: e.name === 'USERPROFILE' ? 'C:\\home' : undefined }))
+  on('fs.read', (_, e) => {
+    // The engine hands the path in the platform's own form.
+    const found = FILES[e.path.replace(/\\/g, '/')]
+    if (found === undefined) throw new Error(`ENOENT: ${e.path}`)
+
+    return { value: JSON.stringify(found) }
+  })
+  on('settings.read', () => ({ value: {} }))
   on('tool.describe', (_, e) => ({ description: e.description }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.status', (_, e) => {
@@ -345,4 +433,102 @@ test('the band shows when the session opens, above what lies beneath, and goes a
   const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await after.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
   await after.unmount()
+})
+
+test('off here though on everywhere: refused and left out in this repo alone', async ($, on) => {
+  world(on)
+  await $.session.start(START)
+  expect((await $.command.run(lean('on caveman all'))).text).toContain('on everywhere')
+  const ran = await $.command.run(lean('off caveman'))
+  expect(ran.text).toContain('caveman (plugin) off in this repo.')
+
+  const skill = await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman-commit' })
+  expect(JSON.stringify(skill)).toContain('/lean on plugin:caveman')
+  expect((await $.agent.offer(CAVEMAN_AGENT)).isOffered).toBe(false)
+  expect((await $.command.run(lean('list'))).text).toMatch(/off here\s+plugin:caveman/)
+})
+
+test("a classic plugin's hook context goes with its group, and is told when the group is turned on", async ($, on) => {
+  world(on)
+  await $.session.start(START)
+  const hook = (text: string, event = 'SessionStart') =>
+    $.prompt.attachment({ type: 'hook_success', text, origin: { kind: 'hook', event } })
+
+  expect((await hook(CAVEMAN_START)).text).toBeNull()
+  expect((await hook(SUPERPOWERS_START)).text).toBeNull()
+  // A text no installed plugin's hooks account for is the person's own: it stays.
+  expect((await hook('Lint passed.', 'Stop')).text).toBe('Lint passed.')
+  expect((await $.command.run(lean('list'))).text).toMatch(/off\s+plugin:superpowers\s+hook context/)
+
+  await $.command.run(lean('on caveman all'))
+  const sent = await $.prompt.submit({ text: 'go', ...TYPED })
+  expect(sent.context?.join('\n')).toContain(`Its SessionStart hook context:\n${CAVEMAN_START}`)
+  // From now on its per-prompt reminder goes through.
+  const reminder = await $.prompt.attachment({
+    type: 'hook_additional_context',
+    text: 'CAVEMAN MODE ACTIVE (full).',
+    origin: { kind: 'hook', event: 'UserPromptSubmit' },
+  })
+  expect(reminder.text).toBe('CAVEMAN MODE ACTIVE (full).')
+})
+
+test('a heavy built-in tool stays in front until deferred, and the deferral starts with the next session', async ($, on) => {
+  let session = 'sess-1'
+  world(on, { session: () => session })
+  await $.session.start(START)
+  expect((await $.tool.describe(ARTIFACT)).isDeferred).toBeUndefined()
+  expect((await $.command.run(lean('list'))).text).toMatch(/front\s+tool:Artifact\s+built-in tool\s+~5\.4k/)
+
+  const ran = await $.command.run(lean('defer Artifact all'))
+  expect(ran.text).toContain('Artifact (built-in tool) deferred everywhere. From the next session')
+  // A reload in this session answers as the session began.
+  await $.session.start(START)
+  expect((await $.tool.describe(ARTIFACT)).isDeferred).toBeUndefined()
+
+  session = 'sess-2'
+  await $.session.start(START)
+  expect((await $.tool.describe(ARTIFACT)).isDeferred).toBe(true)
+  const read = { tool: 'Read', description: 'Reads a file.', provider: { plugin: 'engine', tier: 'core' as const } }
+  expect((await $.tool.describe(read)).isDeferred).toBeUndefined()
+})
+
+test('a reload changes no prompt: listings are answered as before, and held texts are still told', async ($, on) => {
+  world(on)
+  await $.session.start(START)
+  const listing = () => $.prompt.attachment({ type: 'skill_listing', text: SKILLS, origin: { kind: 'engine' } })
+  expect((await listing()).text).not.toContain('wrangler')
+
+  await $.command.run(lean('on skills:user all'))
+  // /reload-plugins: lean-gate loads again and the engine asks again for what the conversation holds.
+  await $.session.start(START)
+  expect((await listing()).text).not.toContain('wrangler')
+  expect((await $.tool.describe(GMAIL_TOOL)).isDeferred).toBe(true)
+
+  const sent = await $.prompt.submit({ text: 'use wrangler', ...TYPED })
+  const told = sent.context?.join('\n') ?? ''
+  expect(told).toContain('Now on: Your skills (skills:user)')
+  expect(told).toContain('Skill wrangler: Run Wrangler CLI commands.')
+  // A new listing, past what the conversation held, is answered by the list as it stands.
+  expect((await listing()).text).toContain('wrangler')
+})
+
+test('loaded into a conversation lean-gate v0.1 began: hook contexts and built-in tools stay as sent', async ($, on) => {
+  world(on, { turns: 3 })
+  // v0.1 left its view in the session's state, and no answers: the first read of the view finds it.
+  let isFirstViewRead = true
+  on('state.get', (_, e, next) => {
+    if (e.key !== 'view' || !isFirstViewRead) return next(e)
+    isFirstViewRead = false
+    const view = { repoRoot: null, groups: [], offCount: 0, offChars: 0, isEstimate: false, isLate: false }
+
+    return { value: { value: view, version: 1 } }
+  })
+  await $.session.start(START)
+  await $.command.run(lean('defer Artifact all'))
+  expect((await $.tool.describe(ARTIFACT)).isDeferred).toBeUndefined()
+  const hook = await $.prompt.attachment({ type: 'hook_success', text: CAVEMAN_START, origin: { kind: 'hook', event: 'SessionStart' } })
+  expect(hook.text).toBe(CAVEMAN_START)
+  // What v0.1 trimmed it goes on trimming.
+  const listing = await $.prompt.attachment({ type: 'skill_listing', text: SKILLS, origin: { kind: 'engine' } })
+  expect(listing.text).not.toContain('wrangler')
 })
