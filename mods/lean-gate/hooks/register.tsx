@@ -10,7 +10,11 @@ import {
   filterSkillListing,
   filterToolNames,
   groupLabel,
+  idLabel,
+  instructionsName,
   isAllowed,
+  isHostServer,
+  isIdName,
   kindOf,
   mcpGroup,
   modGroup,
@@ -36,6 +40,7 @@ type Engine = EngineInterface
 type Where = GroupRow['state']
 type Kind = 'skills' | 'tools' | 'agents' | 'mods'
 type Group = { key: string; label?: string; items: Record<Kind, Set<string>>; chars: Map<string, number> }
+type Mode = { late: boolean; told: boolean; at: number }
 
 // Module state starts over on a reload; the on-list lives in $.store.
 let loading: Promise<void> | null = null
@@ -51,6 +56,13 @@ let pending: { key: string; isOn: boolean }[] = []
 let isViewQueued = false
 // Set once this session's skill listing went by: from then on its own figures stand, not last session's.
 let hasListed = false
+// MCP servers by the name their tools carry, so a `## ` heading inside one server's instructions is not taken for another.
+let servers = new Set<string>()
+// The session lean-gate joined after its first prompt, if this is one: there it refuses what is off but
+// rewrites no listing the conversation already holds, since that would cost a full prompt-cache rebuild.
+let sessionId: string | null = null
+let lateSession: string | null = null
+let isLateUntold = false
 
 const slash = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
 const snapshotKey = (): string => `last:${repoRoot ?? '-'}`
@@ -116,8 +128,68 @@ const hold = (key: string, id: string, text: string): void => {
   held.set(key, texts)
 }
 
-const providerLabel = (p: Provider): string | undefined =>
-  p.plugin.startsWith('mcp:') ? `${p.plugin.slice(4)} (MCP)` : undefined
+const learnServer = (server: string): void => {
+  servers.add(normalize(server))
+}
+
+const isServerName = (name: string): boolean => servers.size === 0 || servers.has(normalize(name)) || isHostServer(name)
+
+const providerLabel = (p: Provider): string | undefined => {
+  const name = p.plugin.startsWith('mcp:') ? p.plugin.slice(4) : ''
+
+  return name === '' || isIdName(name) ? undefined : `${name} (MCP)`
+}
+
+/** A group's label: the one learned, else, for a connector the desktop names by an id, its first tools. */
+const labelOf = (g: Group): string => {
+  const server = g.key.slice(4)
+  if (g.label !== undefined) return g.label
+
+  return kindOf(g.key) === 'mcp' && isIdName(server) ? idLabel(server, [...g.items.tools]) : groupLabel(g.key)
+}
+
+const labelFor = (key: string): string => {
+  const g = groups.get(key)
+
+  return g === undefined ? groupLabel(key) : labelOf(g)
+}
+
+const isLate = (): boolean => lateSession !== null
+
+const parseModes = (stored: unknown): Record<string, Mode> => {
+  const modes: Record<string, Mode> = {}
+  if (typeof stored !== 'object' || stored === null) return modes
+  for (const [id, value] of Object.entries(stored)) {
+    const { late, told, at } = (value ?? {}) as { late?: unknown; told?: unknown; at?: unknown }
+    if (typeof late === 'boolean' && typeof at === 'number') modes[id] = { late, told: told === true, at }
+  }
+
+  return modes
+}
+
+/** Keeps a session's mode in the store, the newest 200 sessions, so a reload or a resume renders as it began. */
+const saveMode = async ($: Engine, id: string, mode: Mode): Promise<void> => {
+  const modes = { ...parseModes(await $.store.get('modes')), [id]: mode }
+  const newest = Object.entries(modes)
+    .sort((a, b) => b[1].at - a[1].at)
+    .slice(0, 200)
+  await $.store.set('modes', Object.fromEntries(newest))
+}
+
+/** Whether lean-gate joined this session after its first prompt: decided once per session, then kept. */
+const decideMode = async ($: Engine): Promise<void> => {
+  const id = await $.session.id()
+  let mode = parseModes(await $.store.get('modes'))[id]
+  if (mode === undefined) {
+    // A view in the session's state means lean-gate ran here before this load (a reload): it trimmed then, so it goes on.
+    const wasHere = (await read($, viewAtom)) !== null
+    mode = { late: !wasHere && (await $.session.turns()) > 0, told: false, at: await $.clock.now() }
+    await saveMode($, id, mode)
+  }
+  sessionId = id
+  lateSession = mode.late ? id : null
+  isLateUntold = mode.late && !mode.told
+}
 
 const stateOf = (key: string): Where =>
   onList.global.includes(key)
@@ -130,7 +202,7 @@ const buildView = (): GateView => {
   const rows: GroupRow[] = [...groups.values()]
     .map(g => ({
       key: g.key,
-      label: g.label ?? groupLabel(g.key),
+      label: labelOf(g),
       kind: kindOf(g.key),
       // Before the listing, the command list's count; after it, the listing's own (it names synced skills right).
       skills: hasListed ? [...g.chars.keys()].filter(id => id.startsWith('skills:')).length : g.items.skills.size,
@@ -149,14 +221,25 @@ const buildView = (): GateView => {
     offCount: off.length,
     offChars: off.reduce((sum, row) => sum + row.chars, 0),
     isEstimate: !hasListed && [...groups.values()].some(g => g.chars.has(SNAPSHOT)),
+    isLate: isLate(),
   }
 }
+
+// The engine puts the plugin's name in front of a status entry.
+const statusOf = (view: GateView): string | undefined =>
+  view.offCount === 0
+    ? undefined
+    : view.isLate
+      ? `${view.offCount} off · prompt trimmed from next session`
+      : view.offChars === 0
+        ? `${view.offCount} off`
+        : `${view.offCount} off · ~${tokens(view.offChars)} tok kept out`
 
 const refreshView = async ($: Engine): Promise<void> => {
   isViewQueued = false
   const view = buildView()
   await update($, viewAtom, () => view)
-  $.ui.status(view.offCount === 0 ? undefined : `lean: ${view.offCount} off · ~${tokens(view.offChars)} tok`)
+  $.ui.status(statusOf(view))
   if (hasListed && view.groups.some(row => row.chars > 0)) {
     await $.store.set(snapshotKey(), view.groups.map(row => ({ key: row.key, label: row.label, chars: row.chars })))
   }
@@ -168,17 +251,24 @@ const queueView = ($: Engine): void => {
   $.clock.after(250, () => guard($, 'view', () => refreshView($)))
 }
 
+/** The MCP tools connected now, by group, and their servers' names. */
+const learnTools = async ($: Engine): Promise<void> => {
+  for (const t of await $.tool.list()) {
+    const server = t.mcp ? serverOf(t.name) : null
+    if (server === null) continue
+    learnServer(server)
+    const group = mcpGroup(server, providers.get(server))
+    if (group !== null) groupOf(group).items.tools.add(t.name)
+  }
+}
+
 /** What the gate knows before the first request: the commands and MCP tools, and last session's figures. */
 const survey = async ($: Engine): Promise<void> => {
   for (const c of await readCommands($)) {
     const group = c.source === 'builtin' || c.plugin === SELF ? null : skillGroup(c.name, commands.get(c.name))
     if (group !== null) groupOf(group).items.skills.add(c.name)
   }
-  for (const t of await $.tool.list()) {
-    const server = t.mcp ? serverOf(t.name) : null
-    const group = server === null ? null : mcpGroup(server)
-    if (group !== null) groupOf(group).items.tools.add(t.name)
-  }
+  await learnTools($)
   const last = await $.store.get(snapshotKey())
   if (Array.isArray(last)) {
     for (const row of last as { key?: unknown; label?: unknown; chars?: unknown }[]) {
@@ -186,7 +276,7 @@ const survey = async ($: Engine): Promise<void> => {
       // Only groups this session has: an extension removed since is not brought back.
       const g = groups.get(row.key)
       if (g === undefined) continue
-      if (typeof row.label === 'string') g.label ??= row.label
+      if (typeof row.label === 'string' && row.label !== groupLabel(row.key)) g.label ??= row.label
       if (g.chars.size === 0) g.chars.set(SNAPSHOT, row.chars)
     }
   }
@@ -203,12 +293,20 @@ const start = async ($: Engine): Promise<void> => {
 }
 
 const offNote = (group: string): string =>
-  `lean-gate switched ${groups.get(group)?.label ?? groupLabel(group)} off for this session. If the task needs it, ask the user to turn it on with /lean on ${group}.`
+  `lean-gate switched ${labelFor(group)} off for this session. If the task needs it, ask the user to turn it on with /lean on ${group}.`
+
+const lateAnnouncement = (): string =>
+  [
+    'lean-gate joined this session after it began. These extensions are off: their skills, tools and agents are refused, even where a listing earlier in this conversation still names them. If the task needs one, ask the user to turn it on with /lean on <group>.',
+    ...buildView()
+      .groups.filter(row => row.state === 'off')
+      .map(row => `- ${row.label} (${row.key})`),
+  ].join('\n')
 
 const announcement = (): string => {
   const lines = ['lean-gate changed what this session may use:']
   for (const { key, isOn } of pending) {
-    const label = groups.get(key)?.label ?? groupLabel(key)
+    const label = labelFor(key)
     if (!isOn) {
       lines.push(`- Now off: ${label} (${key}). Do not use its skills, tools or agents.`)
       continue
@@ -232,7 +330,7 @@ const setState = async ($: Engine, key: string, where: Where): Promise<string> =
   const isOn = enabled.has(key)
   if (isOn !== wasOn && kindOf(key) !== 'mod') pending = [...pending.filter(p => p.key !== key), { key, isOn }]
   await refreshView($)
-  const label = groups.get(key)?.label ?? groupLabel(key)
+  const label = labelFor(key)
   const said = where === 'off' ? 'off' : where === 'global' ? 'on everywhere' : 'on in this repo'
   const when =
     kindOf(key) === 'mod' ? ' It changes after /reload-plugins.' : isOn !== wasOn ? ' The model hears on your next prompt.' : ''
@@ -246,7 +344,7 @@ const resolveKey = (raw: string): string | null => {
   if (groups.has(raw) || ITEM_KEY.test(raw)) return raw
   const needle = raw.toLowerCase()
   const hits = [...groups.values()].filter(
-    g => g.key.toLowerCase().includes(needle) || (g.label ?? groupLabel(g.key)).toLowerCase().includes(needle),
+    g => g.key.toLowerCase().includes(needle) || labelOf(g).toLowerCase().includes(needle),
   )
 
   return hits.length === 1 ? (hits[0]?.key ?? null) : null
@@ -267,9 +365,11 @@ const stateWord = (state: Where): string => (state === 'global' ? 'on' : state =
 const summary = (view: GateView): string =>
   view.groups.length === 0
     ? 'extensions stay off until you turn them on'
-    : view.offChars === 0
-      ? `${view.offCount} extensions off`
-      : `${view.offCount} extensions off, about ${tokens(view.offChars)} tokens a call kept out${view.isEstimate ? ' (last session)' : ''}`
+    : view.isLate
+      ? `${view.offCount} extensions off: refused now, out of the prompt from the next session`
+      : view.offChars === 0
+        ? `${view.offCount} extensions off`
+        : `${view.offCount} extensions off, about ${tokens(view.offChars)} tokens a call kept out${view.isEstimate ? ' (last session)' : ''}`
 
 const listText = (): string => {
   const view = buildView()
@@ -299,6 +399,7 @@ export const register: Register = on => {
     const started = await next(e)
     try {
       await ensureLoaded($)
+      await decideMode($).catch(err => log($, `mode: ${String(err)}`))
       await start($)
     } catch (err) {
       log($, `start: ${String(err)}`)
@@ -308,7 +409,21 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined && !(await read($, startedAtom))) await update($, startedAtom, () => true)
+    if (e.agentId !== undefined) return next(e)
+    if (!(await read($, startedAtom))) await update($, startedAtom, () => true)
+    try {
+      // A /clear starts a new conversation: none of its listings has been sent yet, so they are trimmed.
+      const id = await $.session.id()
+      if (sessionId !== null && id !== sessionId) {
+        sessionId = id
+        lateSession = null
+        isLateUntold = false
+        await saveMode($, id, { late: false, told: false, at: await $.clock.now() })
+        queueView($)
+      }
+    } catch (err) {
+      log($, `turn: ${String(err)}`)
+    }
 
     return next(e)
   })
@@ -331,6 +446,7 @@ export const register: Register = on => {
     if (server === null) return described
     const provider = { plugin: e.provider.plugin, tier: e.provider.tier }
     providers.set(server, provider)
+    learnServer(server)
     const group = mcpGroup(server, provider)
     if (group === null) return described
     await ensureLoaded($)
@@ -338,7 +454,7 @@ export const register: Register = on => {
     note(group, 'tools', e.tool, isDeferred ? e.tool.length + 1 : described.description.length, providerLabel(provider))
     queueView($)
 
-    return isAllowed(enabled, group) || isDeferred ? described : { ...described, isDeferred: true }
+    return isAllowed(enabled, group) || isDeferred || isLate() ? described : { ...described, isDeferred: true }
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: /^mcp__/ }, async ($, e, next) => {
@@ -389,7 +505,7 @@ export const register: Register = on => {
     hasListed = true
     queueView($)
 
-    return { text: filtered.text }
+    return isLate() ? shown : { text: filtered.text }
   }).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: 'deferred_tools_delta' }, async ($, e, next) => {
@@ -399,6 +515,7 @@ export const register: Register = on => {
     const filtered = filterToolNames(shown.text, (name, isServer) => {
       const server = isServer ? name : serverOf(name)
       if (server === null) return true
+      if (!isServer) learnServer(server)
       const group = mcpGroup(server, isServer ? undefined : providers.get(server))
       if (group !== null) note(group, 'tools', isServer ? `server:${name}` : name, name.length + 1)
 
@@ -406,38 +523,39 @@ export const register: Register = on => {
     })
     queueView($)
 
-    return { text: filtered.text }
+    return isLate() ? shown : { text: filtered.text }
   }).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: 'mcp_instructions_delta' }, async ($, e, next) => {
     const shown = await next(e)
     if (shown.text === null) return shown
     await ensureLoaded($)
+    await learnTools($)
     const groupFor = (server: string): string | null => mcpGroup(server, providers.get(normalize(server)))
-    const filtered = filterInstructions(shown.text, server => {
-      const group = groupFor(server)
-      if (group !== null && isAllowed(enabled, group)) note(group, 'tools', `instructions:${server}`, 0)
-
-      return isAllowed(enabled, group)
-    })
-    for (const [server, section] of filtered.dropped) {
+    const filtered = filterInstructions(shown.text, server => isAllowed(enabled, groupFor(server)), isServerName)
+    for (const [server, section] of filtered.sections) {
       const group = groupFor(server)
       if (group === null) continue
-      note(group, 'tools', `instructions:${server}`, section.length)
-      hold(group, `instructions:${server}`, `Its MCP server instructions:\n${section}`)
+      const name = isIdName(server) ? instructionsName(section) : null
+      note(group, 'tools', `instructions:${server}`, section.length, name === null ? undefined : `${name} (MCP)`)
+      if (filtered.dropped.has(server)) hold(group, `instructions:${server}`, `Its MCP server instructions:\n${section}`)
     }
     queueView($)
 
-    return { text: filtered.text }
+    return isLate() ? shown : { text: filtered.text }
   }).catch(($, e, next) => next(e))
 
-  // A group turned on or off mid-session is announced beside the next prompt: the cached prompt stays as it is.
+  // What changed mid-session is said beside the next prompt: the cached prompt stays as it is.
   on('prompt.submit', async ($, e, next) => {
-    if (pending.length === 0 || e.command !== undefined) return next(e)
-    const text = announcement()
+    if ((pending.length === 0 && !isLateUntold) || e.command !== undefined) return next(e)
+    const texts = [...(isLateUntold ? [lateAnnouncement()] : []), ...(pending.length > 0 ? [announcement()] : [])]
     pending = []
+    if (isLateUntold && sessionId !== null) {
+      isLateUntold = false
+      await saveMode($, sessionId, { late: true, told: true, at: await $.clock.now() })
+    }
 
-    return next({ ...e, context: [...(e.context ?? []), text] })
+    return next({ ...e, context: [...(e.context ?? []), ...texts] })
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'lean' }, async ($, e) => {
@@ -511,6 +629,9 @@ export const register: Register = on => {
         <Text dimColor wrap="wrap">
           Turning something on mid-session keeps the prompt cache: the model is told beside your next prompt and loads
           tools through ToolSearch. A mod changes after /reload-plugins.
+          {view.isLate
+            ? ' lean-gate joined this session after it began, so the listings already sent stay as they are (a rewrite would rebuild the whole prompt cache); what is off is refused.'
+            : ''}
         </Text>
         <Button key="close" label="Close" role="dismiss" onPress={() => $.ui.close({ id: PANE })} />
       </Box>

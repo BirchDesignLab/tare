@@ -6,6 +6,8 @@ import {
   filterInstructions,
   filterSkillListing,
   filterToolNames,
+  idLabel,
+  instructionsName,
   mcpGroup,
   modGroup,
   skillGroup,
@@ -49,6 +51,23 @@ const INSTRUCTIONS = [
   '',
   '## claude.ai Claude Docs',
   'Docs: make a doc only when asked.',
+  '',
+  '## computer-use',
+  'Screenshots first.',
+].join('\n')
+
+// As the desktop app sends it: connectors named by an id, and one server's own `## ` heading inside its text.
+const CLOUDFLARE = 'ba367d0a-6bfd-442d-9ae2-5d68a45b7ecb'
+const DESKTOP_INSTRUCTIONS = [
+  '# MCP Server Instructions',
+  '',
+  'The following MCP servers have provided instructions for how to use their tools and resources:',
+  '',
+  `## ${CLOUDFLARE}`,
+  'DEPRECATED: This Workers Bindings MCP server is deprecated.',
+  '',
+  '## Your Cloudflare accounts',
+  'Pass `account_id` to choose one.',
   '',
   '## computer-use',
   'Screenshots first.',
@@ -128,6 +147,34 @@ describe('policy', () => {
     expect(filterInstructions(INSTRUCTIONS, () => false).text).toBeNull()
   })
 
+  test("a heading inside a server's own instructions stays with that server", () => {
+    const known = new Set([CLOUDFLARE, 'computer-use'])
+    const out = filterInstructions(DESKTOP_INSTRUCTIONS, server => server === 'computer-use', name => known.has(name))
+    expect([...out.dropped.keys()]).toEqual([CLOUDFLARE])
+    expect(out.dropped.get(CLOUDFLARE)).toContain('## Your Cloudflare accounts')
+    expect(out.text).toBe(
+      [
+        '# MCP Server Instructions',
+        '',
+        'The following MCP servers have provided instructions for how to use their tools and resources:',
+        '',
+        '## computer-use',
+        'Screenshots first.',
+      ].join('\n'),
+    )
+  })
+
+  test('a connector named by an id is labelled from its instructions, else from its tools', () => {
+    expect(instructionsName('## 1a59c906-04da-521d-bda7-7f71b9f9e01c\nClaude Docs: living docs you create.')).toBe('Claude Docs')
+    expect(instructionsName(`## ${CLOUDFLARE}\nDEPRECATED: This Workers Bindings MCP server is deprecated.`)).toBe(
+      'Workers Bindings',
+    )
+    expect(instructionsName('## computer-use\nScreenshots first.')).toBeNull()
+    const tools = ['read', 'query', 'create', 'delete'].map(name => `mcp__${CLOUDFLARE}__${name}`)
+    expect(idLabel(CLOUDFLARE, tools)).toBe('MCP ba367d0a (read, query, create, …)')
+    expect(idLabel(CLOUDFLARE, [])).toBe('MCP ba367d0a')
+  })
+
   test('the on-list moves a key between everywhere, this repo and off', () => {
     const empty = { global: [], repos: {} }
     const here = withKey(empty, 'plugin:caveman', 'repo', 'C:/git/demo')
@@ -138,16 +185,25 @@ describe('policy', () => {
   })
 })
 
-const world = (on: On) => {
+// `turns`: the prompts the session had sent when lean-gate loaded; more than none is a mid-session load.
+const world = (on: On, { turns = 0 }: { turns?: number | (() => number) } = {}): string[] => {
+  const statuses: string[] = []
   mock.store(on)
   mock.clock(on, { now: 1_792_700_000_000 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.id', () => ({ value: 'sess-1' }))
+  on('session.turns', () => ({ value: typeof turns === 'function' ? turns() : turns }))
   on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
   on('command.list', () => ({ value: COMMANDS }))
   on('tool.list', () => ({ value: [{ name: 'mcp__claude_ai_Gmail__search_threads', description: 'Search mail', mcp: true }] }))
+  on('tool.describe', (_, e) => ({ description: e.description }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('ui.status', () => ({ value: undefined }))
+  on('ui.status', (_, e) => {
+    statuses.push(e.text ?? '')
+
+    return { value: undefined }
+  })
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: false, reason: 'test' } }))
@@ -155,6 +211,14 @@ const world = (on: On) => {
   on('agent.offer', () => ({ isOffered: true }))
   on('prompt.attachment', (_, e) => ({ text: e.text }))
   on('prompt.submit', (_, e) => ({ text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }))
+
+  return statuses
+}
+
+const GMAIL_TOOL = {
+  tool: 'mcp__claude_ai_Gmail__search_threads',
+  description: 'Search mail',
+  provider: { plugin: 'mcp:claude.ai Gmail', tier: 'user' as const },
 }
 
 const START = { cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true } as const
@@ -178,8 +242,11 @@ const lean = (args: string) =>
   ({ command: 'lean', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as const
 
 test('off until turned on: an MCP call and a plugin skill are refused, a plugin agent is not offered', async ($, on) => {
-  world(on)
+  const statuses = world(on)
   await $.session.start(START)
+  // The engine names the plugin in front of the entry.
+  expect(statuses.at(-1)).toBe('3 off')
+  expect((await $.tool.describe(GMAIL_TOOL)).isDeferred).toBe(true)
 
   const call = await $.tool.call({ tool: 'mcp__claude_ai_Gmail__search_threads', query: 'invoices' })
   expect(JSON.stringify(call)).toContain('/lean on mcp:claude_ai_Gmail')
@@ -214,6 +281,40 @@ test('turned on mid-session: the agent is offered and the model is told beside t
 
   const listed = await $.command.run(lean('list'))
   expect(listed.text).toContain('plugin:caveman')
+})
+
+test('joined mid-session: listings stay as sent, what is off is still refused, and the model is told once', async ($, on) => {
+  const statuses = world(on, { turns: 4 })
+  await $.session.start(START)
+  expect(statuses.at(-1)).toBe('3 off · prompt trimmed from next session')
+
+  const listing = await $.prompt.attachment({ type: 'skill_listing', text: SKILLS, origin: { kind: 'engine' } })
+  expect(listing.text).toBe(SKILLS)
+  expect((await $.tool.describe(GMAIL_TOOL)).isDeferred).toBeUndefined()
+  const skill = await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman-commit' })
+  expect(JSON.stringify(skill)).toContain('/lean on plugin:caveman')
+  expect((await $.agent.offer(CAVEMAN_AGENT)).isOffered).toBe(false)
+
+  const sent = await $.prompt.submit({ text: 'go on', ...TYPED })
+  const told = sent.context?.join('\n') ?? ''
+  expect(told).toContain('lean-gate joined this session after it began')
+  expect(told).toContain('- caveman (plugin) (plugin:caveman)')
+  expect(told).toContain('(mcp:claude_ai_Gmail)')
+  const again = await $.prompt.submit({ text: 'and more', ...TYPED })
+  expect(again.context).toBeUndefined()
+})
+
+test('a reload keeps the way the session began: one that trimmed from the start goes on trimming', async ($, on) => {
+  let turns = 0
+  world(on, { turns: () => turns })
+  await $.session.start(START)
+  turns = 6
+  await $.session.start(START)
+
+  const listing = await $.prompt.attachment({ type: 'skill_listing', text: SKILLS, origin: { kind: 'engine' } })
+  expect(listing.text).not.toContain('wrangler')
+  const sent = await $.prompt.submit({ text: 'next', ...TYPED })
+  expect(sent.context).toBeUndefined()
 })
 
 test('the band shows when the session opens, above what lies beneath, and goes at the first prompt', async ($, on) => {

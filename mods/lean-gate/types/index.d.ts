@@ -27,6 +27,11 @@ export type GateView = {
   offChars: number
   /** True while some figures are last session's, before this session's first request lists its own. */
   isEstimate: boolean
+  /**
+   * True where lean-gate joined after the session's first prompt: what is off is refused, but the listings
+   * already in the conversation stay as sent, since rewriting them would cost a full prompt-cache rebuild.
+   */
+  isLate: boolean
 }
 
 declare module 'claude-code' {

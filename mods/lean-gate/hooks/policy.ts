@@ -19,6 +19,12 @@ const HOST_SERVERS =
 /** One name a line in a tool-names notice: a tool, or a server waiting for sign-in. */
 const NAME_LINE = /^[A-Za-z0-9_.:@-]+$/
 
+/** The desktop app names a connector by an id: `mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__read`. */
+const ID_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Words an instructions text opens with that are not the server's name. */
+const NOT_A_NAME = /^(deprecated|important|note|notice|warning|caution|beta)$/i
+
 /** Only what a person installed or connected is gated: the managed, bundled and core tiers never are. */
 export const isCore = (p: Provider): boolean => p.plugin === 'engine' || p.tier !== 'user'
 
@@ -40,6 +46,33 @@ const prefixOf = (name: string): string | null => {
   const at = name.indexOf(':')
 
   return at > 0 ? name.slice(0, at) : null
+}
+
+/** Whether an MCP server is the app's own (the desktop's or the engine's): never gated. */
+export const isHostServer = (server: string): boolean => HOST_SERVERS.test(normalize(server))
+
+export const isIdName = (server: string): boolean => ID_NAME.test(server)
+
+/** A label for a server known only by an id: the id's head and its first tools. */
+export const idLabel = (server: string, tools: readonly string[]): string => {
+  const prefix = `mcp__${server}__`
+  const names = tools.flatMap(tool => (tool.startsWith(prefix) ? [tool.slice(prefix.length)] : []))
+  const shown = `${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''}`
+
+  return names.length === 0 ? `MCP ${server.slice(0, 8)}` : `MCP ${server.slice(0, 8)} (${shown})`
+}
+
+/**
+ * A server's name as its instructions give it (`Claude Docs: living docs ...`, `This Workers Bindings MCP
+ * server ...`), for a server known only by an id; null when they give none. `section` opens with its heading.
+ */
+export const instructionsName = (section: string): string | null => {
+  const words = '([A-Z][\\w.&-]*(?: [A-Z][\\w.&-]*){0,3})'
+  const first = section.split('\n').slice(1).find(line => line.trim() !== '')?.trim() ?? ''
+  const lead = new RegExp(`^${words}:\\s`).exec(first)?.[1]
+  if (lead !== undefined && !NOT_A_NAME.test(lead)) return lead
+
+  return new RegExp(`\\bThis ${words} MCP server\\b`).exec(section)?.[1] ?? null
 }
 
 /** The group of an MCP server, however a notice names it; null for one that is part of the app. */
@@ -208,21 +241,35 @@ export const filterToolNames = (
   return { text: out.length === 0 ? null : out.join('\n\n'), dropped }
 }
 
-/** The MCP instructions notice without the servers `keep` refuses, and their sections by server; null when none is left. */
+/**
+ * The MCP instructions notice without the servers `keep` refuses: the text (null when no server is left),
+ * the sections dropped and every section, by server, each opening with its heading. A `## ` heading starts
+ * a server's section only where `isServer` knows the name: a server's own instructions may hold `## `
+ * headings (Cloudflare's `## Your Cloudflare accounts`), which stay with that server.
+ */
 export const filterInstructions = (
   text: string,
   keep: (server: string) => boolean,
-): { text: string | null; dropped: Map<string, string> } => {
-  const [head = '', ...sections] = text.split('\n## ')
+  isServer: (name: string) => boolean = () => true,
+): { text: string | null; dropped: Map<string, string>; sections: Map<string, string> } => {
+  const [head = '', ...parts] = text.split('\n## ')
   const dropped = new Map<string, string>()
-  if (sections.length === 0) return { text, dropped }
+  const sections = new Map<string, string>()
+  if (parts.length === 0) return { text, dropped, sections }
+  const joined: { server: string; body: string }[] = []
+  for (const part of parts) {
+    const end = part.indexOf('\n')
+    const name = (end < 0 ? part : part.slice(0, end)).trim()
+    const last = joined.at(-1)
+    if (last !== undefined && !isServer(name)) last.body += `\n## ${part}`
+    else joined.push({ server: name, body: part })
+  }
   const kept: string[] = []
-  for (const section of sections) {
-    const end = section.indexOf('\n')
-    const server = (end < 0 ? section : section.slice(0, end)).trim()
-    if (keep(server)) kept.push(section)
-    else dropped.set(server, `## ${section.trim()}`)
+  for (const { server, body } of joined) {
+    sections.set(server, `## ${body.trim()}`)
+    if (keep(server)) kept.push(body)
+    else dropped.set(server, `## ${body.trim()}`)
   }
 
-  return { text: kept.length === 0 ? null : [head, ...kept].join('\n## '), dropped }
+  return { text: kept.length === 0 ? null : [head, ...kept].join('\n## '), dropped, sections }
 }

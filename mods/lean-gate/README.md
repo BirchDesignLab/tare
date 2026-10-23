@@ -13,15 +13,17 @@ What off means:
 
 Where it shows:
 
-- **Band above the prompt when a session opens**, before the first prompt: what is off and about how many tokens a call it keeps out (last session's figure until this session's first request), with Manage and Hide. It goes at the first prompt.
-- **Status entry**: `lean: 9 off · ~11.5k tok`.
+- **Band above the prompt when a session opens**, before the first prompt: what is off and about how many tokens a call it keeps out (last session's figure until this session's first request), with Manage and Hide. It goes at the first prompt. Checked in a terminal: `lean-gate: 11 extensions off. Manage Hide`.
+- **Status entry** (the engine puts the plugin's name in front): `⚠ lean-gate: 11 off · ~11.5k tok kept out`, beside usage-meter's and above the caveman line.
 - **`/lean`**: a pane with each group and On here, On everywhere, Off. Also `/lean on <group>` (this repo), `/lean on <group> all` (everywhere), `/lean off <group>`, `/lean list`. A group can be named by part of its key or label (`/lean on gmail`); `skill:<name>` and `agent:<name>` turn on one item.
 
-Turning something on mid-session keeps the prompt cache: the model is told beside your next prompt, and loads the tools through ToolSearch. A mod changes after `/reload-plugins`.
+Turning something on mid-session keeps the prompt cache: the model is told beside your next prompt, and loads the tools through ToolSearch. A mod changes after `/reload-plugins`. A ToolSearch load late in a long session is not free on its own, gate or no gate: loading 30 tool schemas at 450k context rewrote 394k cached tokens (about $2 on Opus 5.5), so turn on early what a session will need.
+
+**Joining a running session** (an install, or an enable mid-session): lean-gate refuses what is off from then on, but leaves the listings already sent as they are and moves no tool, since rewriting them costs a full prompt-cache rebuild (measured: one full miss of 311k tokens, about $1.58, when v0.1 deferred three Claude Docs tools in a running session). The model is told once, beside the next prompt, what is off; the prompt itself is trimmed from the next session. The status entry says `prompt trimmed from next session` meanwhile. Which way a session runs is kept per session, so a reload or a resume renders the listings as the session began.
 
 The on-list lives in the mod's store (`on`: everywhere, and per repo root). On by default: usage-meter.
 
-Not covered: a classic plugin's own hooks still run (its SessionStart context, say): turn the plugin off in `/plugin` for that. MCP servers still connect; only their tokens and calls are gated. The desktop app's servers are known by name.
+Not covered: a classic plugin's own hooks still run (its SessionStart context, say): turn the plugin off in `/plugin` for that. MCP servers still connect; only their tokens and calls are gated. The desktop app's servers are known by name. The desktop names claude.ai connectors by an id (`mcp:1a59c906-...`): lean-gate labels one from its instructions (`Claude Docs (MCP)`) or its first tools (`MCP ba367d0a (d1_database_create, ...)`).
 
 ## Install
 
