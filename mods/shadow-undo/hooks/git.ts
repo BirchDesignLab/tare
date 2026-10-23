@@ -115,13 +115,13 @@ export const workTree = async (
 ): Promise<{ tree: string; files: number }> => {
   const t = o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs }
   const env = { GIT_INDEX_FILE: indexPath(repo, o.session) }
-  const paths = await changedPaths(run, repo, o.timeoutMs)
+  // Status reads the user's index, read-tree writes the temporary one: side by side, one git start saved.
+  const [paths] = await Promise.all([changedPaths(run, repo, o.timeoutMs), seedIndex(run, repo, env, 'HEAD')])
   if (o.maxFiles !== undefined && paths.length > o.maxFiles) throw new TooManyFiles(paths.length)
   if (paths.length === 0) {
     const head = await git(run, repo.root, ['rev-parse', '-q', '--verify', 'HEAD^{tree}'], { ...t, okCodes: [1] })
     if (head.trim() !== '') return { tree: head.trim(), files: 0 }
   }
-  await seedIndex(run, repo, env, 'HEAD')
   const present = paths.filter(p => !p.isMissing).map(p => p.path)
   const missing = paths.filter(p => p.isMissing).map(p => p.path)
   if (present.length > 0) {

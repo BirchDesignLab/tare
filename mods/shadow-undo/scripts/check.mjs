@@ -26,7 +26,13 @@ const run = (argv, init = {}) =>
       argv[0],
       argv.slice(1),
       { cwd: init.cwd, env: { ...process.env, ...init.env }, maxBuffer: 64 * 1024 * 1024, timeout: init.timeoutMs ?? 60_000 },
-      (err, stdout, stderr) => resolve({ exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr }),
+      (err, stdout, stderr) =>
+        resolve({
+          exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+          stdout,
+          // A kill (timeout, buffer) has no stderr of its own: say what ended it.
+          stderr: stderr || (err ? `${err.code ?? ''} ${err.signal ?? ''} ${err.killed ? 'killed' : ''}`.trim() : ''),
+        }),
     )
     if (init.stdin !== undefined) child.stdin.end(init.stdin)
     else child.stdin.end()

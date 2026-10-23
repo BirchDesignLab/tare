@@ -22,6 +22,10 @@ const READERS = new Set(
   ].map(s => s.toLowerCase()),
 )
 
+// PowerShell: keywords (their bodies are judged as pieces of their own) and cmdlets whose verb only reads.
+const PS_KEYWORDS = new Set(['if', 'elseif', 'else', 'foreach', 'for', 'while', 'do', 'return', 'try', 'catch', 'finally', 'switch', 'break', 'continue'])
+const PS_READ_VERBS = /^(get|test|select|format|measure|convertto|convertfrom|compare|group|sort|find|resolve|split|join|search|show)-[a-z]+$/i
+
 // Git subcommands that never write the work tree (refs, config and objects live in .git).
 const GIT_SAFE = new Set([
   'status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'ls-tree', 'ls-remote', 'blame', 'grep', 'describe',
@@ -38,7 +42,28 @@ const GH_WRITERS = new Set(['pr checkout', 'repo clone', 'run download', 'releas
 const stripQuotes = (cmd: string): string =>
   cmd
     .replace(/'[^']*'/g, "'q'")
-    .replace(/"[^"]*"/g, quoted => (quoted.includes('$(') || quoted.includes('`') ? quoted : '"q"'))
+    .replace(/"(?:[^"\\]|\\.)*"/g, quoted => (quoted.includes('$(') || quoted.includes('`') ? quoted : '"q"'))
+
+// `$(...)` and backticks: each inner command is judged on its own, and the outer one reads a word in its place
+// (`git diff $(git merge-base a b) b` is one git diff). Innermost first.
+const liftSubstitutions = (cmd: string): { outer: string; inner: string[] } => {
+  const inner: string[] = []
+  let outer = cmd
+  for (let i = 0; i < 20; i++) {
+    const next = outer
+      .replace(/\$\(([^()]*)\)/g, (_, body: string) => {
+        inner.push(body)
+        return 'Q'
+      })
+      .replace(/`([^`]*)`/g, (_, body: string) => {
+        inner.push(body)
+        return 'Q'
+      })
+    if (next === outer) break
+    outer = next
+  }
+  return { outer, inner }
+}
 
 const NULL_TARGETS = new Set(['/dev/null', '$null', 'nul', 'NUL'])
 
@@ -93,17 +118,22 @@ const segmentIsReadOnly = (segment: string): boolean => {
   let ws = stripPrefixes(words(segment))
   if (ws.length === 0) return true
   let head = (ws[0] ?? '').replace(/^\.\//, '')
-  // PowerShell: `$x = <expr>` reads as its right side; `$_.Length -gt 1` inside a script block is an expression.
+  // PowerShell: `$x = <expr>` reads as its right side; `$_.Length -gt 1`, `$?` or `$p` alone is an expression.
   if (head.startsWith('$')) {
-    if (/^\$(_|PSItem)\b/.test(head)) return true
+    if (/^\$(_|PSItem)\b/.test(head) || (ws.length === 1 && /^\$[\w:?]+$/.test(head))) return true
     const eq = ws.indexOf('=')
     if (/^\$[A-Za-z_:][\w:]*=?$/.test(head) && (eq === 1 || head.endsWith('='))) {
       ws = ws.slice(head.endsWith('=') ? 1 : 2)
       if (ws.length === 0) return true
       head = ws[0] ?? ''
+      // A literal, a variable or a lifted substitution on the right: a value, not a command.
+      if (/^(["']q["']|Q|\$[\w:]+|-?\d[\d.]*|@)$/.test(head)) return true
     } else return false
   }
   const lower = head.toLowerCase()
+  if (PS_KEYWORDS.has(lower) || PS_READ_VERBS.test(head)) return true
+  // A lone literal is PowerShell output (`{ "found" }`).
+  if (ws.length === 1 && /^(["']q["']|Q)$/.test(head)) return true
   if (lower === 'git' || lower === 'git.exe') return gitIsSafe(ws)
   if (lower === 'gh' || lower === 'gh.exe') return !GH_WRITERS.has(`${ws[1] ?? ''} ${ws[2] ?? ''}`)
   if (lower === 'sed') return !ws.some(w => /^-[a-zA-Z]*i/.test(w) || w.startsWith('--in-place'))
@@ -116,11 +146,13 @@ const segmentIsReadOnly = (segment: string): boolean => {
 
 // A Bash or PowerShell command line: read-only when no piece of it writes.
 export const isReadOnlyCommand = (command: string): boolean => {
-  const text = dropHarmlessRedirects(stripQuotes(command))
-  if (hasFileRedirect(text)) return false
-  // Pieces: separators, pipes, subshells, command substitution, script blocks, backticks.
-  const segments = text.split(/&&|\|\||[;|&\n()`{}]|\$\(/)
-  return segments.every(segmentIsReadOnly)
+  const { outer, inner } = liftSubstitutions(stripQuotes(command))
+  return [outer, ...inner].every(part => {
+    const text = dropHarmlessRedirects(part)
+    if (hasFileRedirect(text)) return false
+    // Pieces: separators, pipes, subshells, script blocks; a substitution left unlifted is cut too.
+    return text.split(/&&|\|\||[;|&\n()`{}]|\$\(/).every(segmentIsReadOnly)
+  })
 }
 
 const READ_ONLY_AGENTS_DEFAULT = ['Explore', 'Plan', 'claude-code-guide']

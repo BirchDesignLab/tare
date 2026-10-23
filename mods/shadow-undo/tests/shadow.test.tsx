@@ -23,6 +23,11 @@ describe('classify', () => {
       'ls *>$null',
       'FOO=1 git status',
       'git push origin main',
+      'grep -n "a \\"b\\"" f | head',
+      'cd /r; git fetch -q; git diff --name-only $(git merge-base origin/main x) x',
+      'Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 5173,3000 } | Select-Object LocalAddress',
+      '$p = Get-Process -Id 1; if ($p) { "found" }',
+      '$env:PATH = "C:/x;" + $env:PATH; git status',
     ]) {
       expect({ cmd, ro: isReadOnlyCommand(cmd) }).toEqual({ cmd, ro: true })
     }
@@ -50,6 +55,12 @@ describe('classify', () => {
       'cat <<EOF > f\nhi\nEOF',
       'echo $(rm -rf x)',
       'prettier --write .',
+      'git fetch; if ($?) { git switch -c x origin/main }',
+      '$env:PATH = "C:/x;" + $env:PATH; pnpm exec vitest run',
+      'Stop-Process -Id 1',
+      'Set-Content a.txt "x"',
+      '(Get-Item x).Delete()',
+      'git diff $(rm -rf x)',
     ]) {
       expect({ cmd, ro: isReadOnlyCommand(cmd) }).toEqual({ cmd, ro: false })
     }
