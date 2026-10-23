@@ -5,13 +5,18 @@
 //   node <kit>/scripts/sdd-args.mjs brief <plan.md> <N> <out.md>
 //     Writes the "Task N" section of the plan to out (port of queryModule's task-brief.sh).
 //     Exit codes: 0 written, 2 usage or missing plan, 3 task not found.
-//   node <kit>/scripts/sdd-args.mjs build --kit <installed workflows dir> --plan <plan.md> --task <N[,M...]>
-//       --repo <repoDir> [--work-dir <dir>] [--label <prefix>] [--branch <b>] [--base <sha>]
+//   node <kit>/scripts/sdd-args.mjs build [--kit <installed workflows dir>] --plan <plan.md> --task <N[,M...]>
+//       --repo <repoDir> [--wave <name>] [--work-dir <dir>] [--label <prefix>] [--branch <b>] [--base <sha>]
 //       [--budget lean|standard|strict] [--tier <name>] [--ui] [--ticket <ref>] [--ids <ids>]
 //       [--spec-refs <text>] [--global-constraints <text|@file>] [--carries <text|@file>]
-//       [--trailer <text>] [--profile <json|file>] [--force]
+//       [--trailer <text>] [--profile <json|file>] [--force] [--sdd-home <dir>]
 //     For each task: extracts the brief to <workDir>/task-<N>-brief.md and writes
 //     <workDir>/<label>-t<N>-args.json, then prints the launch line with the absolute scriptPath.
+//     --wave <name>: one sdd-wave args file instead, <workDir>/<label>-<name>-wave-args.json, with a
+//     tasks entry per task in the order given (base is the first task's; the wave chains the rest).
+//     --kit omitted: the kit of the repo's own profile, ~/.claude/sdd/profiles/<repo folder>.json
+//     (installed by install.mjs to ~/.claude/sdd/<profile name>/workflows); a warning when that
+//     profile changed since the install. --profile stays the per-run override.
 //     base and branch come from git in repoDir (git rev-parse HEAD, git branch --show-current) unless
 //     given. workDir defaults to ~/.claude/sdd/runs/<repo folder>/<plan file name>, outside the repo.
 //     Optional fields are written only when given, so the profile supplies the rest at run time.
@@ -27,7 +32,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { PRESETS, fwd, loadProfile, readText } from './lib/profile.mjs'
+import { PRESETS, defaultSddHome, fwd, kitDirFor, loadProfile, readText, repoProfile } from './lib/profile.mjs'
 
 const usage = (msg) => Object.assign(new Error(msg), { exitCode: 2 })
 
@@ -75,16 +80,53 @@ export function briefTitle(brief, n) {
 const textArg = (v) => (v !== undefined && v.startsWith('@') ? readText(path.resolve(v.slice(1))).replace(/\r\n?/g, '\n').trim() : v)
 const gitDefault = (repo, gitArgs) => execFileSync('git', ['-C', repo, ...gitArgs], { encoding: 'utf8' }).trim()
 
+// The installed kit folder: --kit, else the kit of the repo's own profile
+// (<sddHome>/profiles/<repo folder>.json names it; its folder is <sddHome>/<name>/workflows).
+export function findKit(o) {
+  const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
+  if (o.kit) return { kitDir: path.resolve(o.kit), warnings: [] }
+  const rp = repoProfile(o.repo, sddHome)
+  const kitDir = kitDirFor(rp.profile.name, sddHome)
+  if (!fs.existsSync(path.join(kitDir, 'sdd-kit.json'))) throw usage(`build: the profile ${rp.file} names kit "${rp.profile.name}", but ${fwd(kitDir)} has no sdd-kit.json; run install.mjs first (it finds the same profile)`)
+  const warnings = []
+  const installed = path.join(kitDir, 'profile.json')
+  if (fs.existsSync(installed) && JSON.stringify(JSON.parse(readText(installed))) !== JSON.stringify(rp.profile)) {
+    warnings.push(`${rp.file} changed since the kit was installed; re-run install.mjs to stamp it (this run uses the installed profile)`)
+  }
+  return { kitDir, warnings, profileFile: rp.file }
+}
+
+// Writes text to file unless an existing file differs (refused without force). Returns the status.
+function writeArgs(file, text, o) {
+  let status = 'written'
+  if (fs.existsSync(file)) {
+    const old = readText(file)
+    if (old === text) status = 'unchanged'
+    else if (!o.force) throw usage(`build: ${fwd(file)} exists with different args; a resume needs the same args. Pass --force to replace it (a fresh run), or use another --label`)
+    else status = 'replaced'
+  }
+  if (!o.dryRun && status !== 'unchanged') {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+  }
+  return status
+}
+
 // o: parsed options. git: (repo, args) => stdout, injectable for the harness.
-// Returns { scriptPath, tasks: [{ task, title, briefPath, argsFile, args, status }], warnings }.
+// Returns { scriptPath, budget, preset, tasks: [{ task, title, briefPath, argsFile?, args, status? }],
+// wave?: { argsFile, args, status }, warnings }. With --wave, one sdd-wave args file holds every task.
 export function build(o, git = gitDefault) {
-  for (const k of ['kit', 'plan', 'task', 'repo']) if (!o[k]) throw usage(`build: --${k} is required`)
-  const kitDir = path.resolve(o.kit)
+  for (const k of ['plan', 'task', 'repo']) if (!o[k]) throw usage(`build: --${k} is required`)
+  const kit = findKit(o)
+  const kitDir = kit.kitDir
   const manifestFile = path.join(kitDir, 'sdd-kit.json')
   if (!fs.existsSync(manifestFile)) throw usage(`build: ${fwd(kitDir)} has no sdd-kit.json; pass the folder install.mjs printed`)
   const manifest = JSON.parse(readText(manifestFile))
-  const scriptPath = manifest.scriptPaths && manifest.scriptPaths['sdd-task']
-  if (!scriptPath) throw usage('build: sdd-kit.json names no sdd-task scriptPath; re-run install.mjs')
+  const wave = o.wave
+  if (wave !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(wave)) throw usage('build: --wave must be letters, digits, dot, dash and underscore, at most 40 characters')
+  const scriptName = wave ? 'sdd-wave' : 'sdd-task'
+  const scriptPath = manifest.scriptPaths && manifest.scriptPaths[scriptName]
+  if (!scriptPath) throw usage(`build: sdd-kit.json names no ${scriptName} scriptPath; re-run install.mjs`)
   const stamped = fs.existsSync(path.join(kitDir, 'profile.json')) ? JSON.parse(readText(path.join(kitDir, 'profile.json'))) : {}
   const override = o.profile ? loadProfile(o.profile) : null
   const view = Object.assign({}, stamped, override || {})
@@ -99,7 +141,7 @@ export function build(o, git = gitDefault) {
   if (!fs.existsSync(plan)) throw usage(`build: no such plan file: ${fwd(plan)}`)
   const planText = readText(plan)
   const repo = path.resolve(o.repo)
-  const warnings = []
+  const warnings = kit.warnings.slice()
   const branch = o.branch || git(repo, ['branch', '--show-current'])
   if (!branch) throw usage('build: detached HEAD in the repo and no --branch')
   const current = git(repo, ['branch', '--show-current'])
@@ -108,53 +150,58 @@ export function build(o, git = gitDefault) {
   if (!/^[0-9a-f]{40}$/.test(base)) throw usage(`build: base must be a full 40-hex sha, got ${base}`)
   if (git(repo, ['status', '--porcelain'])) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
   const slug = path.basename(plan).replace(/\.md$/i, '')
-  const workDir = path.resolve(o.workDir || path.join(os.homedir(), '.claude', 'sdd', 'runs', path.basename(repo), slug))
+  const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
+  const workDir = path.resolve(o.workDir || path.join(sddHome, 'runs', path.basename(repo), slug))
   const label = o.label || slug
   const nums = String(o.task).split(',').map((s) => s.trim()).filter(Boolean)
-  if (nums.length > 1) warnings.push(`base is HEAD now (${base.slice(0, 7)}); only task ${nums[0]} can launch with it. Re-run build for each later task after the one before it completes (sdd-wave chains them in part 2)`)
+  if (new Set(nums).size !== nums.length) throw usage(`build: --task repeats a task number (${nums.join(',')})`)
+  if (wave) {
+    for (const [flag, v] of [['--title', o.title], ['--ids', o.ids], ['--spec-refs', o.specRefs]]) {
+      if (v !== undefined && nums.length > 1) throw usage(`build: ${flag} names one task; with --wave and several tasks, edit the wave args file instead`)
+    }
+  } else if (nums.length > 1) warnings.push(`base is HEAD now (${base.slice(0, 7)}); only task ${nums[0]} can launch with it. Re-run build for each later task after the one before it completes, or use --wave to chain them`)
 
   const tasks = []
   for (const n of nums) {
     const brief = extractBrief(planText, n)
     if (brief === null) throw Object.assign(new Error(`task ${n} not found in ${fwd(plan)} (no heading matching 'Task ${n}')`), { exitCode: 3 })
     const briefPath = path.join(workDir, `task-${n}-brief.md`)
+    const title = o.title && nums.length === 1 ? o.title : briefTitle(brief, n)
+    const reportPath = fwd(path.join(workDir, `task-${n}-report.md`))
     const runLabel = `${label}-t${n}`
-    const args = {
-      task: Number(n),
-      title: o.title && nums.length === 1 ? o.title : briefTitle(brief, n),
-      repoDir: fwd(repo),
-      branch,
-      base,
-      briefPath: fwd(briefPath),
-      reportPath: fwd(path.join(workDir, `task-${n}-report.md`)),
-      workDir: fwd(workDir),
-      scratchRoot: fwd(path.join(workDir, 'scratch')),
-      runLabel,
-    }
-    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ticket: o.ticket, ids: o.ids, specRefs: o.specRefs, globalConstraints, carries: textArg(o.carries), trailer: o.trailer, profile: override || undefined }
-    for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
-    const argsFile = path.join(workDir, `${runLabel}-args.json`)
-    const text = `${JSON.stringify(args, null, 2)}\n`
-    let status = 'written'
-    if (fs.existsSync(argsFile)) {
-      const old = readText(argsFile)
-      if (old === text) status = 'unchanged'
-      else if (!o.force) throw usage(`build: ${fwd(argsFile)} exists with different args; a resume needs the same args. Pass --force to replace it (a fresh run), or use another --label`)
-      else status = 'replaced'
-    }
+    const perTask = { ticket: o.ticket, ids: o.ids, specRefs: o.specRefs, carries: textArg(o.carries) }
     if (!o.dryRun) {
       fs.mkdirSync(workDir, { recursive: true })
       fs.writeFileSync(briefPath, brief)
-      if (status !== 'unchanged') fs.writeFileSync(argsFile, text)
     }
-    tasks.push({ task: Number(n), title: args.title, briefPath: fwd(briefPath), argsFile: fwd(argsFile), args, status })
+    if (wave) {
+      const entry = { task: Number(n), title, briefPath: fwd(briefPath), reportPath, runLabel }
+      for (const [k, v] of Object.entries(perTask)) if (v !== undefined && v !== '') entry[k] = v
+      tasks.push({ task: entry.task, title, briefPath: entry.briefPath, args: entry })
+      continue
+    }
+    const args = { task: Number(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')), runLabel }
+    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, globalConstraints, trailer: o.trailer, profile: override || undefined }
+    for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
+    const argsFile = path.join(workDir, `${runLabel}-args.json`)
+    const status = writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o)
+    tasks.push({ task: args.task, title, briefPath: args.briefPath, argsFile: fwd(argsFile), args, status })
   }
-  return { scriptPath, budget, preset: PRESETS[budget], tasks, warnings }
+  const out = { scriptPath, budget, preset: PRESETS[budget], tasks, warnings }
+  if (wave) {
+    const args = { wave, repoDir: fwd(repo), branch, base, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')) }
+    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, globalConstraints, trailer: o.trailer, profile: override || undefined }
+    for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
+    args.tasks = tasks.map((t) => t.args)
+    const argsFile = path.join(workDir, `${label}-${wave}-wave-args.json`)
+    out.wave = { argsFile: fwd(argsFile), args, status: writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o) }
+  }
+  return out
 }
 
 function parse(argv) {
   const o = {}
-  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title' }
+  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--ui') o.ui = true
@@ -186,13 +233,19 @@ function main(argv) {
     const r = build(parse(rest))
     for (const w of r.warnings) console.log(`warning: ${w}`)
     console.log(`budget ${r.budget}: maxRounds ${r.preset.maxRounds}, maxAgents ${r.preset.maxAgents} (${r.preset.note})`)
+    if (r.wave) {
+      for (const t of r.tasks) console.log(`task ${t.task} "${t.title}": brief ${t.briefPath}`)
+      console.log(`wave ${r.wave.args.wave}: args ${r.wave.argsFile} (${r.wave.status})`)
+      console.log(`  Workflow({ scriptPath: "${r.scriptPath}", args: <contents of ${r.wave.argsFile}> })`)
+      return
+    }
     for (const t of r.tasks) {
       console.log(`task ${t.task} "${t.title}": brief ${t.briefPath}; args ${t.argsFile} (${t.status})`)
       console.log(`  Workflow({ scriptPath: "${r.scriptPath}", args: <contents of ${t.argsFile}> })`)
     }
     return
   }
-  throw usage('usage: node sdd-args.mjs brief <plan.md> <N> <out.md> | build --kit <dir> --plan <plan.md> --task <N> --repo <dir> [options]')
+  throw usage('usage: node sdd-args.mjs brief <plan.md> <N> <out.md> | build [--kit <dir>] --plan <plan.md> --task <N[,M...]> --repo <dir> [--wave <name>] [options]')
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

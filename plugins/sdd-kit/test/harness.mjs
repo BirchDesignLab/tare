@@ -1,12 +1,16 @@
-// harness.mjs: mock harness for the sdd-kit workflows, install.mjs and sdd-args.mjs. It runs no
-// agents; it writes only to a temp folder it removes.
+// harness.mjs: mock harness for the sdd-kit workflows (sdd-task, sdd-wave, branch-review),
+// install.mjs, sdd-args.mjs, append-ledger.mjs and fleet-lint.mjs. It runs no agents; it writes only
+// to a temp folder it removes.
 //
-// Usage (PowerShell or Git Bash): node plugins/sdd-kit/test/harness.mjs [--only <text>]
+// Usage (PowerShell or Git Bash): node plugins/sdd-kit/test/harness.mjs [--only <text>] [--workflows-dir <dir>]
+// --workflows-dir runs the workflow scenarios against copies (test/mutants.mjs uses it); the
+// installer scenarios always read the kit's own workflows.
 //
 // Each workflow body is wrapped in an async function, imported from a data: URL (which also proves
 // it parses), and run against stubbed agent(), parallel(), phase(), log() and workflow(). The agent
-// stub checks every call: a model from haiku, sonnet, opus; effort set unless Haiku and never xhigh
-// or max; no "undefined" or "[object Object]" in a prompt; the no-remote rule in every prompt; the
+// stub checks every call with fleet-lint's lintCall (a model from haiku, sonnet, opus; effort set
+// unless Haiku, never xhigh or max by default; the no-remote rule) and also: the kit's exact no-remote
+// sentence; no "undefined" or "[object Object]" in a prompt; the
 // read-only rule in every reviewer; every schema well formed and every mock return valid against
 // it. A fixture plays git (the head moves when an implementer or fixer "commits") and answers every
 // verify-head agent. A Map plays the runtime's cache so a resumed run can be shown to replay.
@@ -18,32 +22,37 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledger.mjs'
 import { install } from '../scripts/install.mjs'
 import { PRESETS, PROFILE_MARKER, checkProfile, loadProfile, stamp } from '../scripts/lib/profile.mjs'
 import { briefTitle, build, extractBrief } from '../scripts/sdd-args.mjs'
+import { lintCall, lintRun, lintText, wrapScript } from './fleet-lint.mjs'
 
 const NL = '\n'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const KIT = path.resolve(HERE, '..')
-const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null
+const argOf = (f) => (process.argv.includes(f) ? process.argv[process.argv.indexOf(f) + 1] : null)
+const ONLY = argOf('--only')
+const WF_DIR = path.resolve(argOf('--workflows-dir') || path.join(KIT, 'workflows'))
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sdd-kit-harness-'))
 const TS = loadProfile(path.join(KIT, 'profiles', 'ts-pnpm.json'))
 const DOTNET = loadProfile(path.join(KIT, 'profiles', 'dotnet.json'))
 
 // ---------- loading ----------
-function wrap(src) {
-  const at = src.indexOf('export const meta')
-  const close = src.indexOf(`${NL}}${NL}`, at)
-  assert.ok(at === 0 && close > at, 'the script must start with an export const meta literal closed by a brace on its own line')
-  const end = close + 3
-  return `${src.slice(0, end)}export default async function __wf__(agent, parallel, phase, log, args, workflow) {${NL}${src.slice(end)}${NL}}${NL}`
-}
 async function loadText(src) {
   assert.ok(!src.includes('\r'), 'workflow text holds a CR (Workflow({ scriptPath }) refuses CRLF)')
-  return import(`data:text/javascript;base64,${Buffer.from(wrap(src)).toString('base64')}`)
+  return import(`data:text/javascript;base64,${Buffer.from(wrapScript(src)).toString('base64')}`)
 }
-const SRC = fs.readFileSync(path.join(KIT, 'workflows', 'sdd-task.js'), 'utf8')
-const task = await loadText(SRC)
+const wfText = (f) => fs.readFileSync(path.join(WF_DIR, f), 'utf8')
+const task = await loadText(wfText('sdd-task.js'))
+// Loaded on first use, so a broken file fails its own scenarios, not the whole harness.
+const loaded = new Map()
+const mod = async (f) => {
+  if (!loaded.has(f)) loaded.set(f, await loadText(wfText(f)))
+  return loaded.get(f)
+}
+// A workflow from WF_DIR stamped as install.mjs would, with KIT.dir set to kitDir.
+const stampedMod = (f, profile, kitDir) => loadText(stamp(wfText(f), profile, { version: 'test', profile: profile.name || 'default', dir: kitDir }))
 
 // ---------- schema checks ----------
 function checkSchema(s, p = '$') {
@@ -87,6 +96,9 @@ function responder(git, over = {}) {
     const key = label in over ? label : Object.keys(over).find((k) => k.endsWith('*') && label.startsWith(k.slice(0, -1)))
     if (key) return over[key](prompt, git, opts)
     if (/^verify-head/.test(label)) return { revParse: `${git.head}\n`, catFile: `EXISTS ${git.head}\n` }
+    // branch-review roles
+    if (/^reviewer/.test(label)) return { verdict: 'approve', reviewedSha: git.head, preconditionFailed: '', findings: [], answers: [], declined: [], artifactWritten: false }
+    if (label === 're-reviewer') return { verdict: 'approve', reviewedSha: git.head, verdicts: itemIds(prompt).map((id) => ({ id, verdict: 'ADDRESSED', evidence: 'a.ts:1' })), acceptedStands: [], newFindings: [], artifactWritten: false }
     if (/^(implementer|fixer)/.test(label)) {
       const c = git.commit()
       return { status: 'DONE', commits: [c], head: git.head, testSummary: '3/3 passing', concerns: [], questions: [], declined: [] }
@@ -104,17 +116,18 @@ function responder(git, over = {}) {
   }
 }
 const finding = (id, extra = {}) => Object.assign({ id, severity: 'important', file: 'src/a.ts', line: '3', summary: `problem ${id}`, fix: 'fix it', planMandated: false, contestsRuling: '', kind: 'quality' }, extra)
+// A branch-review finding.
+const bfinding = (id, extra = {}) => Object.assign({ id, severity: 'important', file: 'src/a.ts', line: '3', summary: `problem ${id}`, fix: 'fix it', planMandated: false, contests: '' }, extra)
 
 // ---------- the runner ----------
 const NO_REMOTE = 'the controller and the developer own the remote'
 const READONLY = 'read-only on this checkout'
 async function run(mod, args, respond, o = {}) {
   const calls = [], logs = [], violations = []
+  const seenCalls = new Map()
   const agent = async (prompt, opts) => {
     try {
-      assert.ok(['haiku', 'sonnet', 'opus'].includes(opts.model), `agent ${opts.label} model ${opts.model}`)
-      if (opts.model === 'haiku') assert.equal(opts.effort, undefined, `Haiku with effort on ${opts.label}`)
-      else assert.ok(['low', 'medium', 'high'].includes(opts.effort) || o.allowHot, `bad effort ${opts.effort} on ${opts.label}`)
+      assert.deepEqual(lintCall(prompt, opts, { allowHot: o.allowHot }), [], `fleet lint on ${opts.label}`)
       assert.ok(!/undefined|\[object Object\]/.test(prompt), `prompt of ${opts.label} has undefined or [object Object]`)
       assert.ok(prompt.includes(NO_REMOTE), `prompt of ${opts.label} lacks the no-remote rule`)
       if (/^(review|re-review)/.test(opts.label)) assert.ok(prompt.includes(READONLY), `prompt of ${opts.label} lacks the read-only rule`)
@@ -127,7 +140,12 @@ async function run(mod, args, respond, o = {}) {
     }
     const call = { label: opts.label, model: opts.model, effort: opts.effort, prompt, opts, cached: false }
     calls.push(call)
-    const key = `${opts.label}\u0000${prompt}`
+    // The nth call with this label and prompt in this run: identical calls (the verifyHead read of
+    // each task in a wave) replay in order, as the runtime replays a resumed run's calls.
+    const same = `${opts.label}\u0000${prompt}`
+    const nth = seenCalls.get(same) || 0
+    seenCalls.set(same, nth + 1)
+    const key = `${same}\u0000${nth}`
     if (o.cache && o.cache.has(key)) {
       call.cached = true
       const hit = o.cache.get(key)
@@ -140,8 +158,10 @@ async function run(mod, args, respond, o = {}) {
     return r ?? null
   }
   const parallel = async (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
-  const workflow = async () => {
-    throw new Error('sdd-task must not nest')
+  // o.workflow(ref, args, { agent, parallel, log }) plays nested runs with this run's agent stub.
+  const workflow = async (ref, a) => {
+    if (!o.workflow) throw new Error('this workflow must not nest')
+    return o.workflow(ref, a, { agent, parallel, log: (m) => logs.push(m) })
   }
   const res = await mod.default(agent, parallel, () => {}, (m) => logs.push(m), args, workflow)
   assert.deepEqual(violations, [], 'agent stub violations')
@@ -182,6 +202,7 @@ scenario('standard fix round: fixer, progress checker, verify-head, re-reviewer,
   assert.ok(find('progress-r1').prompt.includes('run pnpm test once'))
   assert.ok(find('progress-r1').prompt.includes('vitest "Test Files"'))
   assert.ok(find('progress-r1').prompt.includes('biome-ignore'))
+  assert.ok(find('fixer-r1').prompt.includes('biome.json') && find('fixer-r1').prompt.includes('tsconfig*.json'))
   assert.ok(!find('gate-r1').prompt.includes('fix-round checks'))
 })
 
@@ -323,6 +344,9 @@ scenario('verifyHead: a fabricated head stops at precondition:verifyHead', async
   const { res } = await run(task, baseArgs(), responder(git, { 'verify-head-impl': () => ({ revParse: 'deadbeef', catFile: 'MISSING' }) }))
   assert.equal(res.status, 'stopped')
   assert.equal(res.stopPoint, 'precondition:verifyHead')
+  // a full sha that cat-file did not confirm is refused too
+  const b = await run(task, baseArgs(), responder(new Git(), { 'verify-head-impl': (p, g) => ({ revParse: g.head, catFile: 'MISSING' }) }))
+  assert.equal(b.res.stopPoint, 'precondition:verifyHead')
 })
 
 scenario('implementer that moves no head stops at implementer (git decides, not its list)', async () => {
@@ -405,7 +429,7 @@ scenario('install: stamps the profile and kit once, LF, loads and runs with no a
   delete a.profile
   const { res, logs } = await run(mod, a, responder(new Git()))
   assert.equal(res.status, 'complete')
-  assert.ok(logs.some((l) => l.includes('profile ts-pnpm, kit 0.1.0')))
+  assert.ok(logs.some((l) => l.includes(`profile ts-pnpm, kit ${JSON.parse(fs.readFileSync(path.join(KIT, '.claude-plugin', 'plugin.json'), 'utf8')).version}`)))
 })
 
 scenario('install: args.profile overrides the stamped profile field by field; null removes', async () => {
@@ -568,6 +592,538 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   assert.equal(r.budget, 'lean')
 })
 
+// ---------- sdd-wave ----------
+const fwdp = (p) => String(p).replace(/\\/g, '/')
+const STUB_SRC = fs.readFileSync(path.join(KIT, 'smoke', 'sdd-task-stub.js'), 'utf8')
+const stub = await loadText(STUB_SRC)
+const waveArgs = (extra = {}) =>
+  Object.assign(
+    {
+      wave: 'w1',
+      repoDir: 'C:\\repo',
+      branch: 'feat/w',
+      base: BASE,
+      workDir: 'C:/w',
+      scratchRoot: 'C:/w/scratch',
+      tasks: [
+        { task: 1, title: 'First', briefPath: 'C:/w/task-1-brief.md' },
+        { task: 2, title: 'Second', briefPath: 'C:/w/task-2-brief.md' },
+      ],
+    },
+    extra,
+  )
+// Plays the runtime's nested workflow(): scriptPath -> module; records each call.
+function nest(map, seen = []) {
+  return async (ref, a, h) => {
+    seen.push({ path: ref.scriptPath, args: structuredClone(a) })
+    const m = map[ref.scriptPath]
+    if (!m) throw new Error(`Workflow script file not found: ${ref.scriptPath}`)
+    return m.default(h.agent, h.parallel, () => {}, h.log, a, null)
+  }
+}
+const KITDIR = 'C:/kits/ts-pnpm/workflows'
+const none = () => responder(new Git())
+
+scenario('wave: tasks run in order through the stamped absolute sdd-task path; bases from git; the flow reaches task 2', async () => {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const git = new Git()
+  const seen = []
+  const resp = responder(git, {
+    review: (p) => (p.includes('Task 1: First') ? { verdict: 'fail', findings: [finding('Q1', { planMandated: true })], cannotVerify: [] } : { verdict: 'pass', findings: [], cannotVerify: [] }),
+    'ruler-review': (p, g) => ({ rulings: [{ item: 'quality:Q1', decision: 'stands', reason: 'the plan wins here', costIfWrong: 'low', carryForward: ['keep the cache key stable'] }], head: g.head, treeClean: true, dirtyFiles: [] }),
+  })
+  const { res, labels, calls } = await run(w, waveArgs(), resp, { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }, seen) })
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(seen.map((s) => s.path), [`${KITDIR}/sdd-task.js`, `${KITDIR}/sdd-task.js`])
+  assert.ok(labels.includes('verify-head-t1') && !labels.includes('verify-head-t2'))
+  const t1head = res.tasks[0].head
+  assert.equal(seen[1].args.base, t1head)
+  assert.equal(seen[0].args.runLabel, 'w1-t1')
+  assert.equal(seen[0].args.reportPath, 'C:/w/task-1-report.md')
+  const impl2 = calls.filter((c) => c.label === 'implementer')[1].prompt
+  assert.ok(impl2.includes('Earlier in this wave') && impl2.includes('keep the cache key stable') && impl2.includes('T1/quality:Q1'))
+  assert.equal(res.totals.agents, calls.length)
+  assert.equal(res.head, git.head)
+  assert.ok(res.ledgerLines.at(-1).startsWith('- Wave w1: complete'))
+  assert.ok(res.ledgerLines.some((l) => l.startsWith('- Task 1: Ruling')))
+})
+
+scenario('wave: a relative sddTaskPath throws before any agent; an unstamped wave needs an absolute one', async () => {
+  const w = await mod('sdd-wave.js')
+  await assert.rejects(run(w, waveArgs({ sddTaskPath: 'plugins/sdd-kit/workflows/sdd-task.js' }), none()), /sddTaskPath "plugins\/sdd-kit\/workflows\/sdd-task.js" is relative/)
+  await assert.rejects(run(w, waveArgs({ sddTaskPath: './sdd-task.js' }), none()), /is relative/)
+  await assert.rejects(run(w, waveArgs(), none()), /not stamped/)
+  for (const p of ['C:\\k\\sdd-task.js', 'C:/k/sdd-task.js']) {
+    const seen = []
+    const { res } = await run(w, waveArgs({ sddTaskPath: p, tasks: [{ task: 1, title: 'One', briefPath: 'C:/w/b.md' }] }), none(), { workflow: nest({ 'C:/k/sdd-task.js': stub }, seen) })
+    assert.equal(res.status, 'complete')
+    assert.equal(seen[0].path, 'C:/k/sdd-task.js')
+  }
+  const bad = async (extra, re) => assert.rejects(run(w, waveArgs(Object.assign({ sddTaskPath: 'C:/k/sdd-task.js' }, extra)), none()), re)
+  await bad({ base: 'abc123' }, /full 40-hex sha/)
+  await bad({ wave: 'has space' }, /wave must be/)
+  await bad({ tasks: [{ task: 1, title: 'a', briefPath: 'b' }, { task: 1, title: 'c', briefPath: 'd' }] }, /duplicate task 1/)
+  await bad({ tasks: [{ task: 1, title: 'a', briefPath: 'b', base: BASE }] }, /tasks\[0\].base is set by the wave/)
+  await bad({ answers: { 9: [{ at: 'implementer', text: 'x' }] } }, /answers for task 9/)
+  await bad({ roles: { verifyHead: { model: 'fable' } } }, /not one of haiku, sonnet, opus/)
+})
+
+scenario('wave: a parked task parks the wave; no verifyHead; carried and ledger returned', async () => {
+  const w = await mod('sdd-wave.js')
+  const tasks = [{ task: 1, title: 'park it', briefPath: 'C:/w/b1.md' }, { task: 2, title: 'Two', briefPath: 'C:/w/b2.md' }]
+  const { res, labels } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js', tasks }), none(), { workflow: nest({ 'C:/k/sdd-task.js': stub }) })
+  assert.equal(res.status, 'parked')
+  assert.equal(res.stoppedTask, 1)
+  assert.deepEqual(labels, [])
+  assert.equal(res.tasks.length, 1)
+  assert.ok(res.ledgerLines.at(-1).includes('stopped at Task 1 (parked'))
+})
+
+scenario('wave: verifyHead between tasks sets the next base from git, never the child head; fix rulings stay in their task', async () => {
+  const w = await mod('sdd-wave.js')
+  const git = new Git()
+  git.head = sha(42)
+  const seen = []
+  const { res, logs } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' }), responder(git), { workflow: nest({ 'C:/k/sdd-task.js': stub }, seen) })
+  assert.equal(res.status, 'complete')
+  assert.equal(seen[1].args.base, sha(42))
+  assert.equal(res.tasks[0].head, `${BASE}-t1`)
+  assert.ok(logs.some((l) => l.includes('differs from git; using git')))
+  const carries = seen[1].args.carries
+  assert.ok(carries.includes('stub precedent from 1') && carries.includes('obligation from task 1'))
+  assert.ok(!carries.includes('settled in its own task'))
+  assert.equal(res.carried.length, 4)
+})
+
+scenario('wave: a bad verifyHead read between tasks stops at precondition:verifyHead', async () => {
+  const w = await mod('sdd-wave.js')
+  const resp = responder(new Git(), { 'verify-head-t1': () => ({ revParse: `${sha(42)}\n`, catFile: 'MISSING\n' }) })
+  const seen = []
+  const { res } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' }), resp, { workflow: nest({ 'C:/k/sdd-task.js': stub }, seen) })
+  assert.equal(res.status, 'stopped')
+  assert.equal(res.stop.stopPoint, 'precondition:verifyHead')
+  assert.equal(seen.length, 1)
+  assert.ok(res.carried.some((l) => l.includes('obligation from task 1')))
+  assert.ok(res.ledgerLines.some((l) => l.includes('complete, but the wave stopped')))
+})
+
+scenario('wave: a child that throws is a stopped task; a user abort rethrows', async () => {
+  const w = await mod('sdd-wave.js')
+  const a = waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' })
+  const missing = await run(w, a, none(), { workflow: nest({}) })
+  assert.equal(missing.res.status, 'stopped')
+  assert.ok(missing.res.stop.problem.includes('sdd-task threw: Workflow script file not found'))
+  const argErr = await run(w, a, none(), { workflow: async () => { throw new Error('sdd-task: budget must be one of lean, standard, strict, got "cheap"') } })
+  assert.equal(argErr.res.status, 'stopped')
+  assert.ok(argErr.res.stop.problem.includes('budget must be one of'))
+  await assert.rejects(run(w, a, none(), { workflow: async () => { throw new Error('Workflow aborted by the user') } }), /aborted/)
+})
+
+scenario('wave: answers reach only their task; a resume replays the first task from cache', async () => {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const git = new Git()
+  const cache = new Map()
+  let first = true
+  const resp = responder(git, {
+    implementer: (p, g) => {
+      const c = g.commit()
+      const stuck = first && p.includes('Task 2: Second')
+      return { status: stuck ? 'NEEDS_CONTEXT' : 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: stuck ? ['which table?'] : [] }
+    },
+  })
+  const nested = { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }), cache, git }
+  const a = await run(w, waveArgs(), resp, nested)
+  assert.equal(a.res.status, 'stopped')
+  assert.equal(a.res.stoppedTask, 2)
+  assert.equal(a.res.stop.stopped, 'implementer')
+  first = false
+  const b = await run(w, waveArgs({ answers: { 2: [{ at: 'implementer', text: 'use table B' }] } }), resp, nested)
+  assert.equal(b.res.status, 'complete', JSON.stringify(b.res.stop) + b.labels.join(","))
+  const fresh = b.calls.filter((c) => !c.cached).map((c) => c.label)
+  assert.equal(fresh[0], 'implementer-continue')
+  assert.ok(b.find('implementer-continue').prompt.includes('use table B'))
+  assert.ok(b.calls.filter((c) => c.prompt.includes('Task 1: First')).every((c) => c.cached && !c.prompt.includes('use table B')))
+})
+
+scenario('wave: wave defaults fill task gaps, a task value wins, roles merge per role, profile passes down', async () => {
+  const w = await mod('sdd-wave.js')
+  const seen = []
+  const tasks = [{ task: 1, title: 'One', briefPath: 'C:/w/b1.md', budget: 'strict', roles: { reviewer: { effort: 'low' } } }]
+  const roles = { reviewer: { model: 'opus', effort: 'high' }, implementer: { model: 'sonnet', effort: 'low' } }
+  await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js', tasks, budget: 'lean', maxAgents: 9, roles, profile: { name: 'x', verify: { all: 'make' } }, globalConstraints: 'TDD.' }), none(), { workflow: nest({ 'C:/k/sdd-task.js': stub }, seen) })
+  const c = seen[0].args
+  assert.equal(c.budget, 'strict')
+  assert.equal(c.maxAgents, 9)
+  assert.deepEqual(c.roles, { reviewer: { model: 'opus', effort: 'low' }, implementer: { model: 'sonnet', effort: 'low' } })
+  assert.deepEqual(c.profile, { name: 'x', verify: { all: 'make' } })
+  assert.equal(c.globalConstraints, 'TDD.')
+  assert.ok(!('carries' in c) && !('answers' in c) && !('tier' in c))
+})
+
+scenario('wave: dotnet profile: the git read between tasks is PowerShell, no coupling', async () => {
+  const w = await stampedMod('sdd-wave.js', DOTNET, 'C:/kits/dotnet/workflows')
+  const { res, find } = await run(w, waveArgs(), none(), { workflow: nest({ 'C:/kits/dotnet/workflows/sdd-task.js': stub }), forbid: COUPLING.concat([/Git Bash/, /mkdir -p/]) })
+  assert.equal(res.status, 'complete')
+  assert.ok(find('verify-head-t1').prompt.includes('$LASTEXITCODE'))
+  assert.ok(find('verify-head-t1').prompt.includes('Shell') || find('verify-head-t1').prompt.includes('PowerShell'))
+})
+
+// ---------- branch-review ----------
+const HEAD = sha(9)
+const reviewArgs = (extra = {}) =>
+  Object.assign({ base: BASE, head: HEAD, repoDir: 'C:\\repo', branch: 'feat/x', workDir: 'C:/w', scratchRoot: 'C:/w/scratch', runLabel: 'feat-x', planPath: 'C:/repo/docs/plan.md', profile: TS }, extra)
+const atHead = () => {
+  const g = new Git()
+  g.head = HEAD
+  return g
+}
+const fixesWith = (...fs) => (p, g) => ({ verdict: 'fixes', reviewedSha: g.head, preconditionFailed: '', findings: fs, answers: [], declined: [], artifactWritten: false })
+
+scenario('review: approve with no artifact configured: reviewer and verify-head only; a claimed artifact is ignored', async () => {
+  const r = await mod('branch-review.js')
+  const resp = responder(atHead(), { reviewer: (p, g) => ({ verdict: 'approve', reviewedSha: g.head, preconditionFailed: '', findings: [bfinding('M1', { severity: 'minor' })], answers: [], declined: [], artifactWritten: true }) })
+  const { res, labels, find } = await run(r, reviewArgs(), resp)
+  assert.deepEqual(labels, ['reviewer', 'verify-head-review'])
+  assert.equal(res.verdict, 'approve')
+  assert.equal(res.reviewedSha, HEAD)
+  assert.equal(res.artifactWritten, false)
+  assert.equal(res.artifactPath, null)
+  assert.equal(res.residual.length, 1)
+  const p = find('reviewer').prompt
+  assert.ok(p.includes('write no artifact file') && p.includes('pnpm lint, pnpm typecheck and pnpm coverage') && p.includes('No spec given'))
+  assert.ok(p.includes('```bash') && p.includes('git diff -U10'))
+  assert.equal(find('reviewer').model + '/' + find('reviewer').effort, 'opus/medium')
+})
+
+scenario('review: artifact from profile.review.artifactDir: the path comes from the branch; bad paths throw', async () => {
+  const r = await mod('branch-review.js')
+  const profile = Object.assign({}, TS, { review: { artifactDir: 'docs/reviews' } })
+  const resp = responder(atHead(), { reviewer: (p, g) => ({ verdict: 'approve', reviewedSha: g.head, preconditionFailed: '', findings: [], answers: [], declined: [], artifactWritten: true }) })
+  const { res, find } = await run(r, reviewArgs({ profile, branch: 'feat/p0-x', pr: 32 }), resp)
+  assert.equal(res.artifactPath, 'docs/reviews/feat-p0-x.md')
+  assert.equal(res.artifactWritten, true)
+  const p = find('reviewer').prompt
+  assert.ok(p.includes('C:/repo/docs/reviews/feat-p0-x.md') && p.includes('reviewer: "opus"') && p.includes('branch feat/p0-x (PR 32)'))
+  await assert.rejects(run(r, reviewArgs({ profile, branch: 'feat/../x' }), none()), /not a plain branch name/)
+  await assert.rejects(run(r, reviewArgs({ artifactPath: '../x.md' }), none()), /plain repo-relative path/)
+  await assert.rejects(run(r, reviewArgs({ artifactPath: 'C:/x.md' }), none()), /plain repo-relative path/)
+})
+
+scenario('review: one fix pass: fixer, progress, verify-head-fix, re-reviewer; profile commands and guards in the prompts', async () => {
+  const r = await mod('branch-review.js')
+  const git = atHead()
+  const { res, labels, find } = await run(r, reviewArgs(), responder(git, { reviewer: fixesWith(bfinding('Q1')) }))
+  assert.deepEqual(labels, ['reviewer', 'verify-head-review', 'fixer', 'progress', 'verify-head-fix', 're-reviewer'])
+  assert.equal(res.verdict, 'approve')
+  assert.equal(res.reviewedSha, git.head)
+  assert.notEqual(res.reviewedSha, HEAD)
+  const fx = find('fixer').prompt
+  assert.ok(fx.includes('pnpm lint, pnpm typecheck and pnpm coverage once each') && fx.includes('biome.json') && fx.includes('pnpm exec biome check --write'))
+  const pc = find('progress').prompt
+  assert.ok(pc.includes('.skip(') && pc.includes('run pnpm test once') && pc.includes('vitest') && pc.includes('biome-ignore'))
+  assert.ok(find('re-reviewer').prompt.includes(`${HEAD}..${git.head}`))
+})
+
+scenario('review: a critical ruled stands escalates; answered decisions settle it and the review replays from cache', async () => {
+  const r = await mod('branch-review.js')
+  const git = atHead()
+  const cache = new Map()
+  const resp = responder(git, {
+    reviewer: fixesWith(bfinding('C1', { severity: 'critical', planMandated: true })),
+    ruler: () => ({ rulings: [{ item: 'C1', decision: 'stands', reason: 'plan says so', costIfWrong: 'high' }] }),
+  })
+  const a = await run(r, reviewArgs(), resp, { cache, git })
+  assert.equal(a.res.stopped, 'ruler')
+  assert.equal(a.res.escalated[0].decision, 'escalate')
+  assert.ok(a.find('ruler').prompt.includes('A Critical finding may be ruled fix or escalate, never stands'))
+  const b = await run(r, reviewArgs({ answers: [{ at: 'ruler', text: 'fix it narrowly', decisions: [{ item: 'C1', decision: 'fix', reason: 'r', fixInstruction: 'narrow the check' }] }] }), resp, { cache, git })
+  assert.equal(b.res.verdict, 'approve')
+  assert.deepEqual(b.calls.filter((c) => c.cached).map((c) => c.label), ['reviewer', 'verify-head-review'])
+  assert.ok(!b.labels.includes('ruler'))
+  assert.ok(b.find('fixer').prompt.includes('narrow the check') && b.find('fixer').prompt.includes('fix it narrowly'))
+})
+
+scenario('review: minor findings alone stop at minorsOnly with no fix pass', async () => {
+  const r = await mod('branch-review.js')
+  const { res, labels } = await run(r, reviewArgs(), responder(atHead(), { reviewer: fixesWith(bfinding('M1', { severity: 'minor' })) }))
+  assert.equal(res.stopped, 'minorsOnly')
+  assert.deepEqual(labels, ['reviewer', 'verify-head-review'])
+})
+
+scenario('review: the fast path runs one reviewer over every slice file at the strictest role', async () => {
+  const r = await mod('branch-review.js')
+  const slices = [{ tier: 'gate', files: ['src/a.ts'] }, { tier: 'critical', files: ['src/b.ts'] }]
+  const { res, labels, find } = await run(r, reviewArgs({ slices, reviewedLines: 10, artifactPath: 'docs/r.md' }), responder(atHead()))
+  assert.deepEqual(labels, ['reviewer', 'verify-head-review'])
+  const p = find('reviewer').prompt
+  assert.ok(p.includes('Small-diff fast path') && p.includes('mode: "fast"') && p.includes('* src/a.ts') && p.includes('* src/b.ts'))
+  assert.equal(find('reviewer').effort, 'high')
+  assert.equal(res.verdict, 'approve')
+})
+
+scenario('review: slices run in order with their own roles; ids prefixed; only the last may write the artifact', async () => {
+  const r = await mod('branch-review.js')
+  const slices = [{ tier: 'gate', files: ['src/a.ts'] }, { tier: 'critical', files: ['src/b.ts'] }]
+  const write = (p, g) => ({ verdict: 'approve', reviewedSha: g.head, preconditionFailed: '', findings: [], answers: [], declined: [], artifactWritten: true })
+  const a = await run(r, reviewArgs({ slices, artifactPath: 'docs/r.md' }), responder(atHead(), { 'reviewer-critical': write }))
+  assert.deepEqual(a.labels, ['reviewer-gate', 'reviewer-critical', 'verify-head-review'])
+  assert.equal(a.find('reviewer-gate').model + '/' + a.find('reviewer-gate').effort, 'opus/medium')
+  assert.equal(a.find('reviewer-critical').model + '/' + a.find('reviewer-critical').effort, 'opus/high')
+  assert.ok(a.find('reviewer-gate').prompt.includes('Do not write the artifact') && a.find('reviewer-gate').prompt.includes('gate-tier risk'))
+  assert.ok(a.find('reviewer-gate').prompt.includes('-- "src/a.ts"') && !a.find('reviewer-gate').prompt.includes('src/b.ts'))
+  assert.equal(a.res.artifactWritten, true)
+  const b = await run(r, reviewArgs({ slices, artifactPath: 'docs/r.md' }), responder(atHead(), { 'reviewer-gate': fixesWith(bfinding('Q1')) }))
+  assert.equal(b.res.findings[0].id, 'gate:Q1')
+  assert.ok(b.find('reviewer-critical').prompt.includes('gate fixes with 1 open'))
+  assert.ok(b.labels.includes('fixer'))
+})
+
+scenario('review: a precondition stop, answered, re-runs the reviewer once as reviewer-retry', async () => {
+  const r = await mod('branch-review.js')
+  const git = atHead()
+  const cache = new Map()
+  let dirty = true
+  const resp = responder(git, { 'reviewer*': (p, g) => ({ verdict: 'approve', reviewedSha: g.head, preconditionFailed: dirty ? 'tree dirty: a.ts' : '', findings: [], answers: [], declined: [], artifactWritten: false }) })
+  const a = await run(r, reviewArgs(), resp, { cache, git })
+  assert.equal(a.res.stopPoint, 'precondition:reviewer')
+  dirty = false
+  const b = await run(r, reviewArgs({ answers: [{ at: 'precondition:reviewer', text: 'cleaned the tree' }] }), resp, { cache, git })
+  assert.deepEqual(b.labels, ['reviewer', 'reviewer-retry', 'verify-head-review'])
+  assert.ok(b.calls[0].cached)
+  assert.equal(b.res.verdict, 'approve')
+})
+
+scenario('review: shas come from git: a fabricated read stops; a reviewer sha that differs voids its artifact', async () => {
+  const r = await mod('branch-review.js')
+  const a = await run(r, reviewArgs(), responder(atHead(), { 'verify-head-review': () => ({ revParse: HEAD, catFile: 'MISSING' }) }))
+  assert.equal(a.res.stopPoint, 'precondition:verifyHead')
+  const resp = responder(atHead(), { reviewer: () => ({ verdict: 'approve', reviewedSha: sha(55), preconditionFailed: '', findings: [], answers: [], declined: [], artifactWritten: true }) })
+  const b = await run(r, reviewArgs({ artifactPath: 'docs/r.md' }), resp)
+  assert.equal(b.res.reviewedSha, HEAD)
+  assert.equal(b.res.artifactWritten, false)
+  assert.equal(b.res.strayArtifact, 'docs/r.md')
+})
+
+scenario('review: dotnet profile on PowerShell: no coupling and no gh in any prompt, every stage', async () => {
+  const r = await mod('branch-review.js')
+  const profile = Object.assign({}, DOTNET, { noRemote: ['git push', 'az repos pr'] })
+  const resp = responder(atHead(), { reviewer: fixesWith(bfinding('Q1', { planMandated: true }), bfinding('M1', { severity: 'minor' })) })
+  const { res, find } = await run(r, reviewArgs({ profile }), resp, { forbid: COUPLING.concat([/Git Bash/, /mkdir -p/, /\bgh\b/, /date \+%m/]) })
+  assert.equal(res.verdict, 'approve')
+  assert.ok(find('reviewer').prompt.includes('Out-File -Encoding utf8') && find('reviewer').prompt.includes('Get-Date -Format MM-dd-yy') === false)
+  assert.ok(find('verify-head-review').prompt.includes('$LASTEXITCODE'))
+  assert.ok(find('fixer').prompt.includes('dotnet format --verify-no-changes') && find('fixer').prompt.includes('Directory.Build.props'))
+  assert.ok(find('progress').prompt.includes('[Fact(Skip') && find('progress').prompt.includes('run dotnet test --no-build once'))
+  assert.ok(find('ruler').prompt.includes('Shell: PowerShell'))
+})
+
+scenario('review: argument and profile validation throws before any agent', async () => {
+  const r = await mod('branch-review.js')
+  const bad = (extra, re) => assert.rejects(run(r, reviewArgs(extra), none()), re)
+  await bad({ branch: '' }, /required arg "branch"/)
+  await bad({ planPath: undefined }, /"planPath" is missing/)
+  const ctx = await run(r, reviewArgs({ planPath: undefined, contextPath: 'C:/w/ctx.md' }), responder(atHead()))
+  assert.ok(ctx.find('reviewer').prompt.includes('Context excerpt'))
+  await bad({ slices: [{ tier: 'gate', files: 'src/a.ts' }] }, /slices\[0\].files must be a list/)
+  await bad({ slices: [{ tier: 'gate', files: [] }] }, /every slice has an empty files list/)
+  await bad({ roles: { critic: { model: 'opus', effort: 'low' } } }, /unknown role "critic"/)
+  await bad({ roles: { reviewer: { model: 'fable', effort: 'low' } } }, /not one of haiku, sonnet, opus/)
+  await bad({ budget: 'cheap' }, /budget must be one of lean, standard, strict/)
+  await bad({ tier: 'nope' }, /tier "nope" is not in profile.tiers/)
+  await bad({ answers: [{ at: 'nowhere', text: 'x' }] }, /is not a stop point/)
+  await bad({ profile: { trailer: 'T' } }, /profile.verify needs at least one command/)
+  await bad({ profile: Object.assign({}, TS, { trailer: undefined }) }, /trailer is missing/)
+})
+
+scenario('review: a fixer that commits nothing is caught from git, not from its report', async () => {
+  const r = await mod('branch-review.js')
+  const resp = responder(atHead(), {
+    reviewer: fixesWith(bfinding('Q1')),
+    fixer: (p, g) => ({ status: 'DONE', commits: [{ sha: sha(77), subject: 'claimed' }], head: sha(77), testSummary: 'x', concerns: [], questions: [] }),
+  })
+  const { find } = await run(r, reviewArgs(), resp)
+  assert.ok(/\[progress-1\] IMPORTANT : progress check: no new commit/.test(find('re-reviewer').prompt))
+})
+
+scenario('review: roles: lean preset, profile.review.roles, then args.roles; xhigh is logged', async () => {
+  const r = await mod('branch-review.js')
+  const profile = Object.assign({}, TS, { review: { roles: { ruler: { model: 'opus', effort: 'medium' } } } })
+  const resp = responder(atHead(), { reviewer: fixesWith(bfinding('Q1', { planMandated: true })) })
+  const { find, logs } = await run(r, reviewArgs({ profile, budget: 'lean', roles: { reviewer: { effort: 'xhigh' } } }), resp, { allowHot: true })
+  assert.equal(find('fixer').model + '/' + find('fixer').effort, 'sonnet/medium')
+  assert.equal(find('ruler').effort, 'medium')
+  assert.equal(find('reviewer').effort, 'xhigh')
+  assert.ok(logs.some((l) => l.includes('"reviewer" overridden to effort "xhigh"')))
+})
+
+// ---------- append-ledger ----------
+scenario('append-ledger: the outermost lines of a wave result win, in text and escaped; stop lines are not deduped', () => {
+  const waveRes = { wave: 'w1', tasks: [{ task: 1, note: JSON.stringify({ ledgerLines: ['- inner'] }) }], ledgerLines: ['- Task 1: complete', '- Wave w1: complete'] }
+  assert.deepEqual(findLedgerLines(JSON.stringify(waveRes)), waveRes.ledgerLines)
+  assert.deepEqual(findLedgerLines(`result:\n\`\`\`json\n${JSON.stringify(waveRes, null, 2)}\n\`\`\`\ntail`), waveRes.ledgerLines)
+  assert.deepEqual(findLedgerLines(JSON.stringify(JSON.stringify({ ledgerLines: ['- x'] }))), ['- x'])
+  assert.equal(findLedgerLines('nothing here'), null)
+  const stop = '- Task 2: stopped at implementer (head abc1234); controller action needed'
+  assert.deepEqual(freshLines(`- a\r\n${stop}\r\n`, ['- a', '- b', stop, '- b']), ['- b', stop])
+  assert.equal(appendText('- a\r\n', ['- a']), null)
+  assert.equal(appendText('- a', ['- b']), '\n- b\n')
+  assert.equal(appendText('- a\r\n', ['- b']), '- b\r\n')
+})
+
+scenario('append-ledger CLI: exit codes 0, 2 and 3; --create; UTF-16 input read, UTF-16 ledger refused', () => {
+  const cli = path.join(KIT, 'scripts', 'append-ledger.mjs')
+  const runCli = (...a) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [cli, ...a], { encoding: 'utf8', stdio: 'pipe' }) }
+    } catch (e) {
+      return { code: e.status, out: String(e.stderr) }
+    }
+  }
+  const dir = path.join(TMP, 'ledger')
+  fs.mkdirSync(dir, { recursive: true })
+  const out = path.join(dir, 'out.txt')
+  const led = path.join(dir, 'ledger.md')
+  fs.writeFileSync(out, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(JSON.stringify({ ledgerLines: ['- one', '- two'] }), 'utf16le')]))
+  assert.equal(runCli(out, led).code, 2)
+  assert.equal(runCli(out, led, '--create').code, 0)
+  assert.equal(fs.readFileSync(led, 'utf8'), '- one\n- two\n')
+  const again = runCli(out, led)
+  assert.ok(again.code === 0 && again.out.includes('already appended'))
+  fs.writeFileSync(path.join(dir, 'none.txt'), 'no lines')
+  assert.equal(runCli(path.join(dir, 'none.txt'), led).code, 3)
+  const u16 = path.join(dir, 'u16.md')
+  fs.writeFileSync(u16, Buffer.from([0xff, 0xfe, 0x2d, 0x00]))
+  assert.equal(runCli(out, u16).code, 2)
+  assert.equal(runCli(out).code, 2)
+})
+
+// ---------- fleet lint ----------
+scenario('fleet lint: lintCall and lintText flag each broken rule', () => {
+  const ok = 'Do it.\n- Never run git push; the controller owns the remote.'
+  assert.deepEqual(lintCall(ok, { label: 'a', model: 'sonnet', effort: 'low' }), [])
+  assert.deepEqual(lintCall(ok, { label: 'a', model: 'haiku' }), [])
+  assert.ok(lintCall(ok, { label: 'a', model: 'sonnet' })[0].includes('without a valid effort'))
+  assert.ok(lintCall(ok, { label: 'a', model: 'haiku', effort: 'low' })[0].includes('on Haiku'))
+  assert.ok(lintCall(ok, { label: 'a', model: 'fable', effort: 'low' })[0].includes('is not one of'))
+  assert.ok(lintCall(ok, { label: 'a', model: 'opus', effort: 'xhigh' })[0].includes('no default may be xhigh'))
+  assert.deepEqual(lintCall(ok, { label: 'a', model: 'opus', effort: 'max' }, { allowHot: true }), [])
+  assert.ok(lintCall('Do it. Push when done.', { label: 'a', model: 'opus', effort: 'low' })[0].includes('no-remote'))
+  const meta = "export const meta = {\n  name: 'x',\n}\n"
+  assert.deepEqual(lintText(`${meta}// effort: 'xhigh' in a comment\nconst r = { effort: 'medium' }\n`), [])
+  assert.ok(lintText(`${meta}const r = { model: 'opus', effort: 'xhigh' }\n`).some((p) => p.includes('default effort xhigh')))
+  assert.ok(lintText(`${meta}x\r\n`).some((p) => p.includes('CR')))
+  assert.ok(lintText('const a = 1\n').some((p) => p.includes('export const meta')))
+  assert.deepEqual(lintText(`/* header */\n// note\n${meta}`), [])
+})
+
+scenario('fleet lint CLI: every kit workflow passes with sample args; a broken script fails', () => {
+  const cli = path.join(HERE, 'fleet-lint.mjs')
+  const runCli = (...a) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [cli, ...a], { encoding: 'utf8', stdio: 'pipe' }) }
+    } catch (e) {
+      return { code: e.status, out: String(e.stdout) + String(e.stderr) }
+    }
+  }
+  const dir = path.join(TMP, 'lint')
+  fs.mkdirSync(dir, { recursive: true })
+  const samples = { 'sdd-task.js': baseArgs(), 'sdd-wave.js': waveArgs({ sddTaskPath: 'C:/k/sdd-task.js', profile: TS }), 'branch-review.js': reviewArgs() }
+  for (const [f, a] of Object.entries(samples)) {
+    const argsFile = path.join(dir, `${f}.json`)
+    fs.writeFileSync(argsFile, JSON.stringify(a))
+    const r = runCli(path.join(WF_DIR, f), '--args', `@${argsFile}`)
+    assert.equal(r.code, 0, `${f}: ${r.out}`)
+    if (f !== 'sdd-wave.js') assert.ok(/: [1-9]\d* agent call\(s\) checked/.test(r.out), `${f} reached no agent: ${r.out}`)
+  }
+  const broken = path.join(dir, 'broken.js')
+  fs.writeFileSync(broken, "export const meta = {\n  name: 'b',\n}\nawait agent('do it', { label: 'x', model: 'sonnet' })\nconst d = { effort: 'max' }\n")
+  const r = runCli(broken)
+  assert.equal(r.code, 1)
+  assert.ok(r.out.includes('without a valid effort') && r.out.includes('no-remote') && r.out.includes('default effort max'))
+  assert.equal(runCli().code, 2)
+})
+
+// ---------- per-repo profiles ----------
+scenario('profiles: install finds <sdd-home>/profiles/<repo folder>.json, names the kit by the folder, stamps every workflow', async () => {
+  const home = path.join(TMP, 'home1')
+  fs.mkdirSync(path.join(home, 'profiles'), { recursive: true })
+  const p = Object.assign({}, DOTNET)
+  delete p.name
+  fs.writeFileSync(path.join(home, 'profiles', 'acme-api.json'), JSON.stringify(p))
+  const repo = path.join(TMP, 'repos', 'acme-api')
+  const r = install({ forRepo: repo, sddHome: home })
+  const kitDir = fwdp(path.join(home, 'acme-api', 'workflows'))
+  assert.equal(r.dir, kitDir)
+  assert.equal(r.profileFile, fwdp(path.join(home, 'profiles', 'acme-api.json')))
+  assert.deepEqual(Object.keys(r.scriptPaths), ['sdd-task', 'sdd-wave', 'branch-review'])
+  for (const f of ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']) {
+    const text = fs.readFileSync(path.join(kitDir, f), 'utf8')
+    assert.ok(text.includes('const STAMPED_PROFILE = {"shell":"powershell"') && text.includes(`"dir":"${kitDir}"`) && !text.includes('\r'), f)
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(kitDir, 'profile.json'), 'utf8')).name, 'acme-api')
+  // the stamped wave nests the stamped task by its absolute path
+  const w = await loadText(fs.readFileSync(path.join(kitDir, 'sdd-wave.js'), 'utf8'))
+  const seen = []
+  await run(w, waveArgs({ tasks: [{ task: 1, title: 'One', briefPath: 'C:/w/b.md' }] }), none(), { workflow: nest({ [r.scriptPaths['sdd-task']]: stub }, seen) })
+  assert.equal(seen[0].path, r.scriptPaths['sdd-task'])
+  assert.throws(() => install({ forRepo: path.join(TMP, 'repos', 'other'), sddHome: home }), /no profile for repo "other".*acme-api.json/)
+  // --repo alone looks up the same folder and installs into the repo
+  const inRepo = install({ repo, sddHome: home })
+  assert.equal(inRepo.dir, fwdp(path.join(repo, '.claude', 'workflows')))
+})
+
+scenario('profiles: sdd-args build finds the kit through the repo profile; a changed profile warns', () => {
+  const home = path.join(TMP, 'home2')
+  fs.mkdirSync(path.join(home, 'profiles'), { recursive: true })
+  const pf = path.join(home, 'profiles', 'shop.json')
+  fs.writeFileSync(pf, JSON.stringify(TS))
+  const repo = path.join(TMP, 'repos', 'shop')
+  install({ forRepo: repo, sddHome: home })
+  const plan = path.join(TMP, 'shop-plan.md')
+  fs.writeFileSync(plan, PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/s', 'rev-parse HEAD': sha(3), 'status --porcelain': '' })[a.join(' ')]
+  const o = { plan, task: '1', repo, sddHome: home }
+  const r = build(o, fakeGit)
+  assert.equal(r.scriptPath, fwdp(path.join(home, 'ts-pnpm', 'workflows', 'sdd-task.js')))
+  assert.equal(r.tasks[0].args.workDir, fwdp(path.join(home, 'runs', 'shop', 'shop-plan')))
+  assert.deepEqual(r.warnings, [])
+  fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { budget: 'lean' })))
+  assert.ok(build(o, fakeGit).warnings.some((w) => w.includes('changed since the kit was installed')))
+  fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { name: 'fresh' })))
+  assert.throws(() => build(o, fakeGit), /names kit "fresh".*run install.mjs first/)
+  assert.throws(() => build(Object.assign({}, o, { repo: path.join(TMP, 'repos', 'nope') }), fakeGit), /no profile for repo "nope"/)
+})
+
+scenario('build --wave: one sdd-wave args file, tasks in order, runs through the stamped wave', async () => {
+  const kitDir = path.join(TMP, 'kit-wave')
+  const inst = install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const plan = path.join(TMP, 'my-plan.md')
+  fs.writeFileSync(plan, PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/w', 'rev-parse HEAD': sha(6), 'status --porcelain': '' })[a.join(' ')]
+  const o = { kit: kitDir, plan, task: '12,1', repo: path.join(TMP, 'repo-w'), workDir: path.join(TMP, 'work-w'), wave: 'w2', budget: 'lean', ticket: 'ABC-1' }
+  const r = build(o, fakeGit)
+  assert.equal(r.scriptPath, inst.scriptPaths['sdd-wave'])
+  assert.ok(!r.warnings.some((w) => w.includes('only task')))
+  const a = JSON.parse(fs.readFileSync(r.wave.argsFile, 'utf8'))
+  assert.ok(r.wave.argsFile.endsWith('/my-plan-w2-wave-args.json'))
+  assert.deepEqual(a.tasks.map((t) => [t.task, t.title, t.runLabel, t.ticket]), [[12, 'Twelve', 'my-plan-t12', 'ABC-1'], [1, 'First thing', 'my-plan-t1', 'ABC-1']])
+  assert.equal(a.base, sha(6))
+  assert.equal(a.budget, 'lean')
+  assert.ok(fs.readFileSync(a.tasks[0].briefPath, 'utf8').startsWith('### Task 12'))
+  assert.equal(build(o, fakeGit).wave.status, 'unchanged')
+  assert.throws(() => build(Object.assign({}, o, { ids: 'X-1' }), fakeGit), /--ids names one task/)
+  assert.throws(() => build(Object.assign({}, o, { wave: 'bad name' }), fakeGit), /--wave must be/)
+  assert.throws(() => build(Object.assign({}, o, { task: '1,1' }), fakeGit), /repeats a task number/)
+  const w = await loadText(fs.readFileSync(path.join(kitDir, 'sdd-wave.js'), 'utf8'))
+  const git = new Git()
+  git.head = sha(6)
+  const seen = []
+  const { res } = await run(w, a, responder(git), { workflow: nest({ [inst.scriptPaths['sdd-task']]: stub }, seen) })
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(seen.map((s) => s.args.task), [12, 1])
+})
 // ---------- run ----------
 let failed = 0
 for (const s of scenarios) {

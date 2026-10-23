@@ -1,11 +1,16 @@
 // profile.mjs: read, check and stamp sdd-kit repo profiles. Node only, no dependencies.
 // The workflow re-checks the merged profile at run time; this catches mistakes at install.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const KIT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-export const WORKFLOW_FILES = ['sdd-task.js']
+// The user-scope home of installed kits (<home>/<name>/workflows), per-repo profiles
+// (<home>/profiles/<repo folder>.json) and run work folders (<home>/runs). --sdd-home moves it.
+export const defaultSddHome = () => path.join(os.homedir(), '.claude', 'sdd')
+export const kitDirFor = (name, sddHome = defaultSddHome()) => path.join(sddHome, name, 'workflows')
+export const WORKFLOW_FILES = ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']
 export const PROFILE_MARKER = 'const STAMPED_PROFILE = null // sdd-kit:profile'
 export const KIT_MARKER = 'const KIT = null // sdd-kit:kit'
 // Mirrors PRESETS in workflows/sdd-task.js (the harness checks they agree).
@@ -76,7 +81,32 @@ export function checkProfile(p) {
   for (const k of ['trailer', 'globalConstraints', 'formatFix', 'testSummaryHint', 'dataPolicy']) {
     if (p[k] !== undefined && !nonEmpty(p[k])) errs.push(`${k}: a non-empty string when given`)
   }
+  if (p.review !== undefined) {
+    const r = p.review
+    if (!isObj(r)) errs.push('review: an object (roles, artifactDir, fastPathMaxLines, budget)')
+    else {
+      if (r.roles !== undefined && !isObj(r.roles)) errs.push('review.roles: an object of branch-review role overrides')
+      if (r.artifactDir !== undefined && !nonEmpty(r.artifactDir)) errs.push('review.artifactDir: a non-empty repo-relative folder when given')
+      if (r.fastPathMaxLines !== undefined && !(Number.isInteger(r.fastPathMaxLines) && r.fastPathMaxLines >= 0)) errs.push('review.fastPathMaxLines: a non-negative integer')
+      if (r.budget !== undefined && !PRESETS[r.budget]) errs.push(`review.budget: one of ${Object.keys(PRESETS).join(', ')}`)
+    }
+  }
   return errs
+}
+
+// A repo's own profile: <sddHome>/profiles/<repo folder name>.json. A profile with no name takes the
+// folder name, so each repo installs to its own kit folder. Throws (exitCode 2) when there is none.
+export function repoProfile(repoDir, sddHome = defaultSddHome()) {
+  const folder = path.basename(path.resolve(repoDir))
+  const dir = path.join(sddHome, 'profiles')
+  const file = path.join(dir, `${folder}.json`)
+  if (!fs.existsSync(file)) {
+    const have = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : []
+    throw Object.assign(new Error(`no profile for repo "${folder}": ${fwd(file)} does not exist (${have.length ? `profiles there: ${have.join(', ')}` : 'no profiles yet'}); copy a starter from ${fwd(path.join(KIT_DIR, 'profiles'))} there, or pass --profile`), { exitCode: 2 })
+  }
+  const profile = loadProfile(file)
+  if (profile.name === undefined) profile.name = folder
+  return { file: fwd(file), folder, profile }
 }
 
 // JSON as a one-line JS literal. U+2028 and U+2029 are escaped so the line cannot break.
