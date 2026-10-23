@@ -1,0 +1,8 @@
+{
+  "name": "lean-gate",
+  "version": "0.1.0",
+  "description": "Hard off switch for extensions: MCP servers, plugin and claude.ai skills, plugin agents and other mods stay out of the prompt and are refused until you turn them on, per repo or everywhere.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
