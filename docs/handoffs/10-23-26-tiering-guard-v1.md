@@ -3,7 +3,7 @@
 ## State
 
 - Branch `master`, no remote. Commit `dbb61da`: `mods/tiering-guard` and its entry in `.claude-plugin/marketplace.json`. Then this handoff.
-- **Not installed yet**: install at user scope waits for the user's go-ahead (`claude plugin install tiering-guard@generic-build-tools --scope user`), then a live check in a fresh terminal and desktop session (status entry, the xhigh question dialog).
+- **Installed at user scope** 10-23-26 with the user's go-ahead (read from `mods/tiering-guard`; userConfig left at defaults). lean-gate refused the whole mod until `/lean on tiering-guard all` (the `mod:` group) and `/lean on plugin:tiering-guard all` (its agents); both now on everywhere. Fresh headless session after that: Explore with no model ran on haiku, all 8 `tiering-guard:*` types listed.
 - Checks: `claude plugin test mods\tiering-guard` 10 pass; `claude plugin validate` passes (directory-profile notes only: no icon); `scripts\typecheck-mod.ps1 mods\tiering-guard` clean.
 
 ## What it is
@@ -35,12 +35,12 @@ Not seen yet: the status entry and the ask dialog in the terminal and the deskto
 
 ## Next steps
 
-1. With the user's go-ahead: install at user scope, `/lean on tiering-guard all`, then check in a fresh desktop and terminal session: status entry `agents haiku 1 · 1 defaulted` after an Explore dispatch, the effort dialog on `tiering-guard:opus-xhigh`.
+1. Done except the eyes check: check in a fresh desktop and terminal session: status entry `agents haiku 1 · 1 defaulted` after an Explore dispatch, the effort dialog on `tiering-guard:opus-xhigh`.
 2. Work setup (P1-E's `docs/work-setup.md`): `blockFable: true`, consider `noModel: refuse`.
 3. Phase 3 (P3-4): the classifier router and the prefix stagger.
 
 ## Resume prompt
 
 ```
-Continue genericBuildTools: tiering-guard v1 follow-up. Read docs/handoffs/10-23-26-tiering-guard-v1.md. If not installed yet, install tiering-guard at user scope with my go-ahead, turn it on in lean-gate, and check the status entry and the xhigh dialog live in the desktop and a terminal. Don't push.
+Continue genericBuildTools: tiering-guard v1 follow-up. Read docs/handoffs/10-23-26-tiering-guard-v1.md. It is installed and on in lean-gate; check the status entry and the xhigh dialog live in the desktop and a terminal. Don't push.
 ```
