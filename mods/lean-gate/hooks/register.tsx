@@ -132,7 +132,8 @@ const buildView = (): GateView => {
       key: g.key,
       label: g.label ?? groupLabel(g.key),
       kind: kindOf(g.key),
-      skills: g.items.skills.size,
+      // Before the listing, the command list's count; after it, the listing's own (it names synced skills right).
+      skills: hasListed ? [...g.chars.keys()].filter(id => id.startsWith('skills:')).length : g.items.skills.size,
       tools: [...g.items.tools].filter(item => item.startsWith('mcp__')).length,
       agents: g.items.agents.size,
       mods: g.items.mods.size,
@@ -171,7 +172,7 @@ const queueView = ($: Engine): void => {
 const survey = async ($: Engine): Promise<void> => {
   for (const c of await readCommands($)) {
     const group = c.source === 'builtin' || c.plugin === SELF ? null : skillGroup(c.name, commands.get(c.name))
-    if (group !== null && !groups.has(group)) groupOf(group)
+    if (group !== null) groupOf(group).items.skills.add(c.name)
   }
   for (const t of await $.tool.list()) {
     const server = t.mcp ? serverOf(t.name) : null
@@ -223,7 +224,7 @@ const announcement = (): string => {
 
 const setState = async ($: Engine, key: string, where: Where): Promise<string> => {
   await ensureLoaded($)
-  if (where === 'repo' && repoRoot === null) return 'lean-gate: no repository here; use /lean on <group> all.'
+  if (where === 'repo' && repoRoot === null) return 'No repository here; use /lean on <group> all.'
   const wasOn = enabled.has(key)
   onList = withKey(onList, key, where, repoRoot)
   await $.store.set('on', onList)
@@ -236,7 +237,8 @@ const setState = async ($: Engine, key: string, where: Where): Promise<string> =
   const when =
     kindOf(key) === 'mod' ? ' It changes after /reload-plugins.' : isOn !== wasOn ? ' The model hears on your next prompt.' : ''
 
-  return `lean-gate: ${label} ${said}.${when}`
+  // The engine names the plugin in front of a command's output: no prefix of our own.
+  return `${label} ${said}.${when}`
 }
 
 const resolveKey = (raw: string): string | null => {
@@ -273,7 +275,7 @@ const listText = (): string => {
   const view = buildView()
 
   return [
-    `lean-gate: ${summary(view)}.`,
+    `${summary(view)}.`,
     ...view.groups.map(row => `${stateWord(row.state).padEnd(8)} ${row.key}  ${counts(row)}  ~${tokens(row.chars)}`),
     'Turn on: /lean on <group> (this repo) or /lean on <group> all (everywhere). Off: /lean off <group>.',
   ].join('\n')
@@ -287,7 +289,7 @@ const openPane = async ($: Engine): Promise<string> => {
 
 const pressSet = ($: Engine, key: string, where: Where): void => {
   setState($, key, where).then(
-    text => $.ui.toast(text, { timeoutMs: 6000 }),
+    text => $.ui.toast(`lean-gate: ${text}`, { timeoutMs: 6000 }),
     err => log($, `set ${key}: ${String(err)}`),
   )
 }
@@ -443,7 +445,7 @@ export const register: Register = on => {
     const [sub = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
     if (sub === 'on' || sub === 'off') {
       const key = resolveKey(raw)
-      if (key === null) return { text: `lean-gate: no group matches "${raw}". /lean list names them.` }
+      if (key === null) return { text: `No group matches "${raw}". /lean list names them.` }
       const where: Where = sub === 'off' ? 'off' : /^(all|everywhere|global)$/.test(scope) || repoRoot === null ? 'global' : 'repo'
 
       return { text: await setState($, key, where) }
@@ -471,7 +473,7 @@ export const register: Register = on => {
             key="lean-manage"
             label="Manage"
             plain
-            onPress={() => openPane($).then(text => (text === 'Lean gate opened.' ? undefined : $.ui.toast(text)))}
+            onPress={() => openPane($).then(text => (text === 'Lean gate opened.' ? undefined : $.ui.toast(`lean-gate: ${text}`)))}
           />
           <Button key="lean-hide" label="Hide" plain dimColor onPress={() => update($, bandHiddenAtom, () => true)} />
         </Box>
