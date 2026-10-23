@@ -4,6 +4,7 @@
   "description": "Claude Code mods built in genericBuildTools.",
   "plugins": [
     { "name": "usage-meter", "source": "./mods/usage-meter" },
-    { "name": "lean-gate", "source": "./mods/lean-gate" }
+    { "name": "lean-gate", "source": "./mods/lean-gate" },
+    { "name": "lean-sessions", "source": "./plugins/lean-sessions" }
   ]
 }
