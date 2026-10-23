@@ -6,6 +6,7 @@
     { "name": "usage-meter", "source": "./mods/usage-meter" },
     { "name": "lean-gate", "source": "./mods/lean-gate" },
     { "name": "lean-sessions", "source": "./plugins/lean-sessions" },
-    { "name": "tiering-guard", "source": "./mods/tiering-guard" }
+    { "name": "tiering-guard", "source": "./mods/tiering-guard" },
+    { "name": "sdd-kit", "source": "./plugins/sdd-kit" }
   ]
 }
