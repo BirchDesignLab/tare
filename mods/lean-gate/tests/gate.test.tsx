@@ -16,6 +16,7 @@ import {
   mcpGroup,
   modGroup,
   parseOnList,
+  withDeferredNames,
   skillGroup,
   withKey,
 } from '../hooks/policy'
@@ -249,6 +250,10 @@ describe('policy', () => {
     expect(hookOwner('Be terse.', 'UserPromptSubmit', owners, false)).toBe('caveman')
     // The person's own settings hook may have written it.
     expect(hookOwner('Be terse.', 'UserPromptSubmit', owners, true)).toBeNull()
+    expect(withDeferredNames('Intro:\nRead', ['Artifact'])).toBe(
+      'Intro:\nRead\n\nThe following deferred tools are now available via ToolSearch. Use ToolSearch to load them:\nArtifact',
+    )
+    expect(withDeferredNames(DEFERRED, ['Monitor'])).toBe(DEFERRED)
     expect(fingerprint('abc')).toBe(fingerprint('abc'))
     expect(fingerprint('abc')).not.toBe(fingerprint('abd'))
   })
@@ -324,6 +329,15 @@ const BAND = {
     scroll: { offset: 0, bodyRows: 9 },
     view: {},
   },
+} as const
+
+const PANE_PROPS = {
+  title: 'Lean gate',
+  isFocused: true,
+  bodyColumns: 100,
+  placement: 'dock',
+  scroll: BAND.props.scroll,
+  view: {},
 } as const
 
 const lean = (args: string) =>
@@ -490,6 +504,10 @@ test('a heavy built-in tool stays in front until deferred, and the deferral star
   expect((await $.tool.describe(ARTIFACT)).isDeferred).toBe(true)
   const read = { tool: 'Read', description: 'Reads a file.', provider: { plugin: 'engine', tier: 'core' as const } }
   expect((await $.tool.describe(read)).isDeferred).toBeUndefined()
+  // The engine names only what it deferred itself: the first notice also names Artifact, so the model can load it.
+  const delta = () => $.prompt.attachment({ type: 'deferred_tools_delta', text: DEFERRED, origin: { kind: 'engine' } })
+  expect((await delta()).text).toContain('mcp__ccd_turn__wrap_up\nArtifact')
+  expect((await delta()).text).not.toContain('Artifact')
 })
 
 test('a reload changes no prompt: listings are answered as before, and held texts are still told', async ($, on) => {
@@ -531,4 +549,17 @@ test('loaded into a conversation lean-gate v0.1 began: hook contexts and built-i
   // What v0.1 trimmed it goes on trimming.
   const listing = await $.prompt.attachment({ type: 'skill_listing', text: SKILLS, origin: { kind: 'engine' } })
   expect(listing.text).not.toContain('wrangler')
+})
+
+test('the pane offers off here for a group on everywhere, and defer for a heavy built-in tool', async ($, on) => {
+  world(on)
+  await $.session.start(START)
+  await $.command.run(lean('on caveman all'))
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ plugin: 'lean-gate', surface, component: 'Pane', requestId: 'lean-gate', props: PANE_PROPS })
+    expect((await ui.find({ type: 'Button', key: 'offhere-plugin:caveman' }))?.props.label).toBe('Off here')
+    expect((await ui.find({ type: 'Button', key: 'offhere-tool:Artifact' }))?.props.label).toBe('Defer here')
+    expect(await ui.find({ type: 'Button', key: 'all-plugin:caveman' })).toBeUndefined()
+    await ui.unmount()
+  }
 })

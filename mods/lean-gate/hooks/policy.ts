@@ -350,6 +350,24 @@ export const filterToolNames = (
   return { text: out.length === 0 ? null : out.join('\n\n'), dropped }
 }
 
+const DEFERRED_INTRO = 'The following deferred tools are now available via ToolSearch'
+
+/**
+ * A tool-names notice that also names `names` among the deferred tools (the engine lists only what it deferred
+ * itself), in its deferred-tools paragraph, or a paragraph of their own when it has none.
+ */
+export const withDeferredNames = (text: string | null, names: readonly string[]): string | null => {
+  const listed = new Set((text ?? '').split('\n').map(line => line.trim()))
+  const missing = names.filter(name => !listed.has(name))
+  if (missing.length === 0) return text
+  const paragraphs = text === null ? [] : text.split('\n\n')
+  const at = paragraphs.findIndex(paragraph => paragraph.startsWith(DEFERRED_INTRO))
+  if (at < 0) return [...paragraphs, [`${DEFERRED_INTRO}. Use ToolSearch to load them:`, ...missing].join('\n')].join('\n\n')
+  paragraphs[at] = [paragraphs[at], ...missing].join('\n')
+
+  return paragraphs.join('\n\n')
+}
+
 /**
  * The MCP instructions notice without the servers `keep` refuses: the text (null when no server is left),
  * the sections dropped and every section, by server, each opening with its heading. A `## ` heading starts

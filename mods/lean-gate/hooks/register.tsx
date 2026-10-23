@@ -29,6 +29,7 @@ import {
   serverOf,
   skillGroup,
   tokens,
+  withDeferredNames,
   withKey,
 } from './policy'
 import type { CommandRow, HookOwner, Provider, Where } from './policy'
@@ -390,8 +391,14 @@ const queueView = ($: Engine): void => {
   $.clock.after(250, () => guard($, 'view', () => refreshView($)))
 }
 
+/** The built-in tools this session has, by name, and those of them lean-gate defers here. */
+const builtins = new Set<string>()
+
+const deferredBuiltins = (): string[] => [...builtins].filter(name => name !== 'ToolSearch' && !isOnState(stateOf(`tool:${name}`)))
+
 /** A built-in tool with a heavy description, or one deferred somewhere, becomes a row of its own: `tool:<name>`. */
 const noteBuiltin = (name: string, chars: number): void => {
+  builtins.add(name)
   const key = `tool:${name}`
   if (name === 'ToolSearch' || (chars < HEAVY_TOOL_CHARS && stateOf(key) === 'global')) return
   note(key, 'tools', name, chars, `${name} (built-in tool)`)
@@ -715,8 +722,16 @@ export const register: Register = on => {
       return isAllowed(enabled, group)
     })
     queueView($)
+    // The engine names only the tools it deferred itself: a loop's first notice names the built-ins lean-gate moved.
+    const told = `told-deferred:${e.agentId ?? 'main'}`
+    const isFirst = answers !== null && answers.byAsk[told] === undefined
+    if (answers !== null && isFirst) {
+      answers.byAsk[told] = ['as-given']
+      isDirty = true
+    }
+    const text = isLate() ? shown.text : filtered.text
 
-    return reply($, e.type, shown, isLate() ? shown.text : filtered.text)
+    return reply($, e.type, shown, isFirst && isFresh() ? withDeferredNames(text, deferredBuiltins()) : text)
   }).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: 'mcp_instructions_delta' }, async ($, e, next) => {

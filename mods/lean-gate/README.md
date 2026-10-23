@@ -2,7 +2,7 @@
 
 A Claude Code mod with a hard off switch for extensions. MCP servers and connectors, plugin and claude.ai skills, a plugin's own hook context, plugin agents and your own, and other mods stay out of the prompt and are refused until you turn them on, in one repo or everywhere; something on everywhere can be turned off in one repo. Built-in skills and agents, and the desktop app's own servers (`ccd_*`, browser, terminal, computer use), are never touched; a heavy built-in tool (Artifact's description is 21.6k characters) stays in front unless you defer it.
 
-Measured 10-23-26 with `scripts/probes/run-prompt-probe.ps1` (headless, genericBuildTools, Haiku 5.5): the first request went from 52.9k to 41.4k input tokens. The skill listing went from 29.9k characters to 7.8k, the deferred-tool names from 5.4k to 1.8k, the MCP instructions from 2.8k to none.
+Measured 10-23-26 with `scripts/probes/run-prompt-probe.ps1` (headless, genericBuildTools, Haiku 5.5): the first request went from 52.9k to 41.4k input tokens. The skill listing went from 29.9k characters to 7.8k, the deferred-tool names from 5.4k to 1.8k, the MCP instructions from 2.8k to none. v1, measured the same way (`mods/lean-gate/scripts/check-live.ps1`): 53.0k with no gate, 38.9k with the gate (caveman's and superpowers' hook contexts, 6.9k characters, now left out too), 27.1k with Artifact deferred as well.
 
 What off means:
 
@@ -11,7 +11,7 @@ What off means:
 - **Agent type**: neither listed nor dispatched.
 - **Mod**: never loads (only mods that load after lean-gate are judged).
 - **A classic plugin's hook context** (its SessionStart text, a per-prompt reminder): left out of the prompt from a session's start. lean-gate knows whose hook wrote a text from the installed plugins' own hook configs (`~/.claude/plugins/installed_plugins.json`, then each plugin's `hooks/hooks.json` or the `hooks` in its `plugin.json`): the one plugin hooked on that event that the text names, else the only one hooked on it where no settings hook is. A text it cannot place is left alone, since it may be your own settings hook. The hook itself still runs. Turned on mid-session, the model is told the held text beside your next prompt.
-- **Deferred built-in tool**: waits behind ToolSearch (its name stays in the deferred-tools list, the model loads it by name). Opt in with `/lean defer <tool>` (this repo) or `/lean defer <tool> all`; `/lean front <tool> [all]` undoes it. It takes effect from the next session: changing the tool list mid-session rewrites the whole prompt cache. `/lean list` names the built-ins at 5,000 characters or more.
+- **Deferred built-in tool**: waits behind ToolSearch (its name stays in the deferred-tools list, the model loads it by name). Opt in with `/lean defer <tool>` (this repo) or `/lean defer <tool> all`; `/lean front <tool> [all]` undoes it. It takes effect from the next session: changing the tool list mid-session rewrites the whole prompt cache. The engine names only the tools it deferred itself, so lean-gate adds the deferred built-ins to each loop's first deferred-tools notice (checked live: the model loaded Artifact through ToolSearch). `/lean list` names the built-ins at 5,000 characters or more.
 
 Where it shows:
 
