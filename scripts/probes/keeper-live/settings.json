@@ -1,0 +1,1 @@
+{ "pluginConfigs": { "usage-meter@generic-build-tools": { "options": { "cacheAlertTokens": 20000 } } } }

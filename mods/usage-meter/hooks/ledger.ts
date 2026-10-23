@@ -110,6 +110,8 @@ export const applyStep = (l: Ledger, s: Step): Ledger => {
   const ctx = contextOf(s.usage)
   const bucket = bucketOf(ctx)
   const agent = s.agentId === undefined ? undefined : l.agents[s.agentId]
+  // A keeper's ping is no call of the main thread's: it leaves the main thread's last call as it was.
+  const isMain = s.agentId === undefined && s.kind !== 'keeper'
 
   return {
     ...l,
@@ -131,7 +133,7 @@ export const applyStep = (l: Ledger, s: Step): Ledger => {
             },
           },
     last:
-      s.agentId === undefined
+      isMain
         ? {
             mainAt: s.at,
             mainCtx: ctx,
@@ -141,7 +143,7 @@ export const applyStep = (l: Ledger, s: Step): Ledger => {
           }
         : l.last,
     heavy:
-      s.agentId === undefined
+      isMain
         ? {
             fable: l.heavy.fable + (/fable|mythos/.test(s.model) ? 1 : 0),
             xhigh: l.heavy.xhigh + (s.effort === 'xhigh' ? 1 : 0),
@@ -229,6 +231,17 @@ export const liveRow = (l: Ledger): LiveRow => ({
   estCost: l.totals.cost,
   lastMainAt: l.last.mainAt ?? l.updatedAt,
   updatedAt: l.updatedAt,
+  ...(l.last.mainModel === undefined ? {} : { model: l.last.mainModel }),
+  ...(l.keeper === undefined
+    ? {}
+    : {
+        work: l.keeper.work,
+        ...(l.keeper.cacheAt === undefined ? {} : { cacheAt: l.keeper.cacheAt }),
+        ...(l.keeper.ttl === undefined ? {} : { ttl: l.keeper.ttl }),
+        ...(l.keeper.aliveAt === undefined ? {} : { aliveAt: l.keeper.aliveAt }),
+        ...(l.keeper.reason === undefined ? {} : { keeperReason: l.keeper.reason }),
+        ...(l.keeper.nextAt === undefined ? {} : { keeperNextAt: l.keeper.nextAt }),
+      }),
 })
 
 const addTo = (map: Record<string, number>, key: string, n: number): void => {

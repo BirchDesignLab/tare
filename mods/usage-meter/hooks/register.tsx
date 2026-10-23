@@ -1,9 +1,45 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PluginOptions, Register, TurnStepInput, TurnUsage } from 'claude-code'
+import type { EngineInterface, ModelUsage, PluginOptions, Register, TurnStepInput, TurnStepToolUse, TurnUsage } from 'claude-code'
 
-import type { AgentKind, Alert, Ledger } from '../types'
+import type { AgentKind, Alert, Hold, Keeper, Ledger, MissCause, Waste } from '../types'
+import {
+  addTally,
+  chargeCarry,
+  dropCarry,
+  hashOf,
+  holdCarry,
+  isAvoidable,
+  isPoll,
+  isUsualHour,
+  keeperOf,
+  missCost,
+  missOf,
+  planPing,
+  STOPPED,
+  sumKeepers,
+  sumWaste,
+  tokensOfText,
+  toolKey,
+  wasteOf,
+} from './cache'
+import type { KeeperPolicy, Plan, Shape } from './cache'
 import type { Section } from './format'
-import { clockTime, count, dur, mainContext, monthName, paneRows, paneSections, rateLabel, statusText, tok, ttlMs, usd } from './format'
+import {
+  clockTime,
+  count,
+  dur,
+  mainContext,
+  monthName,
+  nextCallCost,
+  paneRows,
+  paneSections,
+  rateLabel,
+  statusText,
+  tok,
+  ttlMs,
+  usd,
+  wasteSections,
+} from './format'
 import {
   applyStep,
   buildMonthView,
@@ -24,8 +60,14 @@ import type { CacheTtl, PriceRow } from './pricing'
 import { buildReport, countPrs, parseShortstat } from './report'
 import type { RepoOutput } from './report'
 
-const VERSION = '1.1.0'
+const VERSION = '1.2.0'
 const PANE = 'usage-meter'
+const WASTE_PANE = 'usage-meter-waste'
+// The keeper's one question over the session's own transcript: four output tokens in the fork-refresh check.
+const PING_PROMPT = 'Reply with the single word: ok'
+const HEARTBEAT_MS = 5 * 60_000
+// Commands that rewrite the cache, or may: the sentinel prices them before they run.
+const BREAKERS = ['model', 'fast', 'effort', 'reload-plugins', 'mcp']
 const MINUTE = 60_000
 const FLUSH_MS = 15_000
 const CALLS_FLUSH_MS = 60_000
@@ -38,6 +80,9 @@ const ledgerAtom = atom({ plugin: 'usage-meter', key: 'ledger' } as const, null)
 const alertsAtom = atom({ plugin: 'usage-meter', key: 'alerts' } as const, [])
 const dismissedAtom = atom({ plugin: 'usage-meter', key: 'dismissed' } as const, [])
 const monthAtom = atom({ plugin: 'usage-meter', key: 'month' } as const, null)
+const wasteViewAtom = atom({ plugin: 'usage-meter', key: 'wasteView' } as const, null)
+const holdAtom = atom({ plugin: 'usage-meter', key: 'hold' } as const, null)
+const holdsAtom = atom({ plugin: 'usage-meter', key: 'holds' } as const, {})
 
 type Engine = EngineInterface
 
@@ -50,6 +95,10 @@ type Config = {
   priceOverrides: string
   ledgerDir: string
   reportDir: string
+  keeper: KeeperPolicy
+  keeperGapPings: number
+  coldSendTokens: number
+  priceTags: boolean
 }
 
 const configOf = (options: PluginOptions): Config => {
@@ -57,6 +106,7 @@ const configOf = (options: PluginOptions): Config => {
     typeof value === 'number' && Number.isFinite(value) ? value : fallback
   const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
   const ttl = str(options.cacheTtl)
+  const keeper = str(options.keeper)
 
   return {
     budget: num(options.monthlyBudgetUsd, 0),
@@ -67,6 +117,10 @@ const configOf = (options: PluginOptions): Config => {
     priceOverrides: str(options.priceOverrides),
     ledgerDir: str(options.ledgerDir),
     reportDir: str(options.reportDir),
+    keeper: keeper === 'off' || keeper === 'by hand' ? keeper : 'auto',
+    keeperGapPings: num(options.keeperGapPings, 2),
+    coldSendTokens: num(options.coldSendTokens, 200_000),
+    priceTags: options.priceTags !== false,
   }
 }
 
@@ -86,12 +140,44 @@ let lastCallsFlush = 0
 let rows: number[][] = []
 let models: string[] = []
 let agentIds: string[] = []
+// The cache pack's own: what the last main request looked like, and what the hooks saw since.
+let prevShape: Shape | undefined
+let composed: { tools?: string; system?: string } = {}
+let compactions = 0
+let isResumed = false
+let isPinging = false
+let typedAt: number | undefined
+let pendingErrors = 0
+let pendingBreaker: { command: string; args: string } | undefined
+const runningAgents = new Map<string, number>()
+let shells: number[] = []
+let mainSteps = 0
 
 const slash = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
 const callsPath = (path: string): string => path.replace(/\.json$/, '.calls.json')
 const ttl = (): CacheTtl | undefined => (cfg.cacheTtl === 'auto' ? (settingsTtl ?? learnedTtl) : cfg.cacheTtl)
 // Subagents, workflow agents, forks and teammates write the 5m cache unless the settings say otherwise.
 const agentTtl = (): CacheTtl => settingsAgentTtl ?? '5m'
+
+const PEOPLE = new Set(['composer', 'bridge', 'sdk'])
+// The person typed it: the terminal's prompt box, the desktop app (an SDK host) or a remote client.
+const isPerson = (origin: { kind: string }): boolean => PEOPLE.has(origin.kind)
+
+const holdPath = (sessionId: string): string => `${root}/keeper/${sessionId}.json`
+
+const parseHold = (text: string): Hold | null => {
+  try {
+    const value = JSON.parse(text) as Partial<Hold>
+    const hold = value.hold === 'warm' || value.hold === 'let-go' ? value.hold : null
+
+    return typeof value.at === 'number' ? { hold, at: value.at } : null
+  } catch {
+    return null
+  }
+}
+
+const readHold = async ($: Engine, sessionId: string): Promise<Hold | null> =>
+  (await $.fs.exists(holdPath(sessionId))) ? parseHold(await $.fs.read(holdPath(sessionId))) : null
 
 const asTtl = (value: unknown): CacheTtl | undefined => (value === '5m' || value === '1h' ? value : undefined)
 
@@ -224,6 +310,9 @@ const ensureLedger = async ($: Engine): Promise<Ledger | null> => {
   rows = []
   models = []
   agentIds = []
+  prevShape = undefined
+  pendingErrors = 0
+  isResumed = found !== null
   if (found !== null) await loadRows($, found)
   const { endedAt: _endedAt, endReason: _endReason, ...kept } = found ?? fresh
   // A resumed session runs in a new process, whose engine counts its cost from 0 again.
@@ -231,6 +320,7 @@ const ensureLedger = async ($: Engine): Promise<Ledger | null> => {
     found?.engine.costUsd === undefined ? kept : { ...kept, engine: { ...kept.engine, costBase: found.engine.costUsd } }
   const l = await update($, ledgerAtom, () => resumed)
   await update($, dismissedAtom, () => [])
+  await update($, holdAtom, () => null)
   isDirty = true
   // A timer, not the hook's own dispatch: work that outlives a hook belongs to the clock.
   $.clock.after(0, () => guard($, 'repo', () => describeRepo($, sessionId)))
@@ -283,8 +373,47 @@ const refreshMonth = async ($: Engine): Promise<void> => {
   const month = monthKey(now, tzOffset)
   const own = await read($, ledgerAtom)
   const others = (await loadLedgers($, [month, prevMonth(month)])).filter(l => l.sessionId !== own?.sessionId)
-  await update($, monthAtom, () => buildMonthView(month, others, now))
+  const view = await update($, monthAtom, () => buildMonthView(month, others, now))
+  const inMonth = others.filter(l => monthCost(l, month) > 0)
+  const recorded = inMonth.filter(l => l.waste !== undefined)
+  await update($, wasteViewAtom, () => ({
+    month,
+    refreshedAt: now,
+    sessions: recorded.length,
+    of: inMonth.length,
+    cost: inMonth.reduce((sum, l) => sum + monthCost(l, month), 0),
+    waste: sumWaste(recorded.map(wasteOf)),
+    keeper: sumKeepers(recorded.map(keeperOf)),
+  }))
+  const holds: Record<string, Hold> = {}
+  for (const row of view?.live ?? []) {
+    const held = await readHold($, row.sessionId).catch(() => null)
+    if (held !== null && held.hold !== null) holds[row.sessionId] = held
+  }
+  await update($, holdsAtom, () => holds)
 }
+
+/** Keep warm, Let go, or neither, for any live session: its own keeper reads the file on its next tick. */
+const setHold = async ($: Engine, sessionId: string, hold: Hold['hold']): Promise<void> => {
+  const now = await $.clock.now()
+  const value: Hold = { hold, at: now }
+  await $.fs.write(holdPath(sessionId), JSON.stringify(value))
+  const own = await read($, ledgerAtom)
+  if (own?.sessionId === sessionId) {
+    await update($, holdAtom, () => value)
+    await keeperTick($, now)
+    await evaluateAlerts($, now)
+  } else {
+    await update($, holdsAtom, holds => {
+      const { [sessionId]: _old, ...rest } = holds
+
+      return hold === null ? rest : { ...rest, [sessionId]: value }
+    })
+  }
+}
+
+/** When the main thread's cache was last written or read: its last call, or a ping since. */
+const cacheAtOf = (l: Ledger): number | undefined => keeperOf(l).cacheAt ?? l.last.mainAt
 
 const showStatus = async ($: Engine, now: number): Promise<void> => {
   const l = await read($, ledgerAtom)
@@ -298,7 +427,8 @@ const showStatus = async ($: Engine, now: number): Promise<void> => {
       monthKey: monthKey(now, tzOffset),
       budget: cfg.budget,
       isWorking,
-      ...(t === undefined || l.last.mainAt === undefined ? {} : { cacheLeftMs: l.last.mainAt + ttlMs(t) - now }),
+      isKept: keeperOf(l).nextAt !== undefined || (await read($, holdAtom))?.hold === 'warm',
+      ...(t === undefined || cacheAtOf(l) === undefined ? {} : { cacheLeftMs: (cacheAtOf(l) ?? 0) + ttlMs(t) - now }),
     }),
   )
 }
@@ -314,16 +444,37 @@ const alertsFor = async ($: Engine, l: Ledger, now: number): Promise<Alert[]> =>
     })
   }
   const t = ttl()
-  if (t !== undefined && !isWorking && l.last.mainAt !== undefined && ctx >= cfg.cacheAlertTokens) {
-    const left = l.last.mainAt + ttlMs(t) - now
+  const cacheAt = cacheAtOf(l)
+  const hold = (await read($, holdAtom))?.hold ?? null
+  if (t !== undefined && !isWorking && cacheAt !== undefined && ctx >= cfg.cacheAlertTokens && hold !== 'let-go') {
+    const left = cacheAt + ttlMs(t) - now
     const warnWithin = t === '1h' ? 10 * MINUTE : 90_000
-    if (left > 0 && left <= warnWithin) {
-      const extra = rebuildCost(prices, l.last.mainModel ?? '', ctx, t)
+    const k = keeperOf(l)
+    const ping = nextCallCost(prices, l.last.mainModel ?? '', ctx, t).warm
+    if (left > 0 && hold === 'warm') {
       alerts.push({
         id: 'cache',
         level: 'info',
-        text: `Cache expires in ${dur(left)} on ${tok(ctx)}: a call after that writes it again, about ${usd(extra)} extra.`,
+        text: `Cache kept warm on ${tok(ctx)}: a ping before each lapse, about ${usd(ping)} an ${t === '1h' ? 'hour' : '4 minutes'}.`,
+        actions: ['release'],
       })
+    } else if (left > 0 && left <= warnWithin) {
+      const extra = rebuildCost(prices, l.last.mainModel ?? '', ctx, t)
+      alerts.push(
+        k.nextAt !== undefined
+          ? {
+              id: 'cache',
+              level: 'info',
+              text: `Cache expires in ${dur(left)} on ${tok(ctx)}: the keeper pings in ${dur(k.nextAt - now)} (${k.reason ?? 'planned'}), about ${usd(ping)}.`,
+              actions: ['let-go'],
+            }
+          : {
+              id: 'cache',
+              level: 'info',
+              text: `Cache expires in ${dur(left)} on ${tok(ctx)}: a call after that writes it again, about ${usd(extra)} extra.`,
+              actions: ['keep-warm', 'let-go'],
+            },
+      )
     }
   }
   for (const r of l.engine.rateLimits) {
@@ -376,9 +527,139 @@ const evaluateAlerts = async ($: Engine, now: number): Promise<void> => {
 
 const tick = async ($: Engine): Promise<void> => {
   const now = await $.clock.now()
+  const own = await read($, ledgerAtom)
+  if (own !== null) {
+    // Another session's switchboard may have written this one's hold.
+    const held = await readHold($, own.sessionId).catch(() => null)
+    const current = await read($, holdAtom)
+    if (held?.at !== current?.at || held?.hold !== current?.hold) await update($, holdAtom, () => held)
+    await keeperTick($, now)
+  }
   await showStatus($, now)
   await evaluateAlerts($, now)
-  if ((await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown)) $.ui.invalidate('ui.render')
+  if ((await $.ui.panes()).some(pane => (pane.id === PANE || pane.id === WASTE_PANE) && pane.isShown)) $.ui.invalidate('ui.render')
+}
+
+const localHour = (now: number): number => new Date(now - tzOffset * MINUTE).getUTCHours()
+
+const workNow = (now: number): { agents: number; shells: number } => {
+  // Nothing that ran this long is still waited on: a lost end is forgotten after 3 hours.
+  for (const [id, at] of runningAgents) if (now - at > 3 * 60 * MINUTE) runningAgents.delete(id)
+  shells = shells.filter(at => now - at < 3 * 60 * MINUTE)
+
+  return { agents: runningAgents.size, shells: shells.length }
+}
+
+const updateKeeper = async ($: Engine, sessionId: string, fn: (k: Keeper) => Keeper): Promise<void> => {
+  await update($, ledgerAtom, l => (l === null || l.sessionId !== sessionId ? l : { ...l, keeper: fn(keeperOf(l)) }))
+  isDirty = true
+}
+
+/** The keeper's plan for this moment: written to the ledger for the band and the switchboard, and the ping when it is due. */
+const keeperTick = async ($: Engine, now: number): Promise<void> => {
+  const l = await read($, ledgerAtom)
+  if (l === null || l.last.mainAt === undefined) return
+  const k = keeperOf(l)
+  const day = dayKey(now, tzOffset)
+  const hours = ((await $.store.get('hours')) as number[] | undefined) ?? []
+  const plan: Plan = planPing({
+    now,
+    policy: cfg.keeper,
+    ttl: ttl(),
+    cacheAt: cacheAtOf(l),
+    ctx: mainContext(l) ?? 0,
+    floor: cfg.cacheAlertTokens,
+    isWorking: isWorking || isPinging,
+    work: workNow(now),
+    hold: (await read($, holdAtom))?.hold ?? null,
+    gapPings: k.gapPings,
+    dayPings: k.day === day ? k.dayPings : 0,
+    maxGapPings: cfg.keeperGapPings,
+    isUsualHour: isUsualHour(hours, localHour(now)),
+    ...(typedAt === undefined ? {} : { typedAgoMs: now - typedAt }),
+    ...(k.lastPingAt === undefined ? {} : { lastPingAt: k.lastPingAt }),
+  })
+  const work = workNow(now)
+  const t = ttl()
+  const isChanged =
+    k.reason !== plan.reason ||
+    k.nextAt !== plan.at ||
+    k.ttl !== t ||
+    k.work.agents !== work.agents ||
+    k.work.shells !== work.shells ||
+    now - (k.aliveAt ?? 0) >= HEARTBEAT_MS
+  if (isChanged) {
+    await updateKeeper($, l.sessionId, held => {
+      const { nextAt: _nextAt, ttl: _ttl, ...rest } = held
+
+      return {
+        ...rest,
+        reason: plan.reason,
+        work,
+        aliveAt: now - (held.aliveAt ?? 0) >= HEARTBEAT_MS ? now : (held.aliveAt ?? now),
+        ...(plan.willPing && plan.at !== undefined ? { nextAt: plan.at } : {}),
+        ...(t === undefined ? {} : { ttl: t }),
+      }
+    })
+  }
+  if (plan.ping && !isPinging) $.clock.after(0, () => guard($, 'ping', () => ping($, l.sessionId, plan.reason)))
+}
+
+/** One fork over the session's own transcript: the cache serves it, and the read restarts the cache's TTL clock. */
+const ping = async ($: Engine, sessionId: string, reason: string): Promise<void> => {
+  if (isPinging || isWorking) return
+  isPinging = true
+  try {
+    const held = await read($, ledgerAtom)
+    if (held === null || held.sessionId !== sessionId) return
+    const model = held.last.mainModel ?? ''
+    const r = await $.model.fork({ prompt: PING_PROMPT })
+    const now = await $.clock.now()
+    const day = dayKey(now, tzOffset)
+    if (!r.isAnswered && r.reason === 'nothing-to-fork') {
+      // A host that keeps no snapshot (a desktop session after an app restart, a resume) has nothing to ping with.
+      await updateKeeper($, sessionId, k => ({ ...k, gapPings: STOPPED, reason: 'nothing to fork' }))
+      log($, 'ping: nothing to fork')
+
+      return
+    }
+    const usage: ModelUsage = r.usage
+    const ctx = usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens
+    // A fork writes its own tail at the 5m rate.
+    const cost = callCost(prices, model, usage, '5m')
+    const isRefreshed = r.isAnswered && usage.cache_read_input_tokens >= 0.5 * ctx
+    await update($, ledgerAtom, l =>
+      l === null || l.sessionId !== sessionId
+        ? l
+        : applyStep(l, { at: now, day, kind: 'keeper', model, usage, cost }),
+    )
+    if (rows.length < MAX_ROWS) {
+      rows.push([
+        Math.round((now - held.startedAt) / 1000),
+        indexIn(agentIds, 'keeper'),
+        indexIn(models, model),
+        usage.input_tokens,
+        usage.cache_creation_input_tokens,
+        usage.cache_read_input_tokens,
+        usage.output_tokens,
+        Math.round(cost * 1e6),
+      ])
+    }
+    await updateKeeper($, sessionId, k => ({
+      ...k,
+      pings: k.pings + 1,
+      pingCost: k.pingCost + cost,
+      // A ping that found no cache wrote it again: no more this gap.
+      gapPings: isRefreshed ? k.gapPings + 1 : STOPPED,
+      dayPings: (k.day === day ? k.dayPings : 0) + 1,
+      day,
+      lastPingAt: now,
+      ...(isRefreshed ? { cacheAt: now } : { reason: 'the ping missed the cache' }),
+    }))
+    log($, `ping (${reason}): ${isRefreshed ? 'cache held' : 'missed the cache'}, read ${tok(usage.cache_read_input_tokens)}, ${usd(cost)}`)
+  } finally {
+    isPinging = false
+  }
 }
 
 // Learns the main thread's cache TTL from a pause: a cache read after more than 5 minutes means 1h.
@@ -395,7 +676,83 @@ const learnTtl = async ($: Engine, held: Ledger, model: string, usage: TurnUsage
   log($, `learned cache TTL ${seen} from a ${dur(gap)} gap`)
 }
 
-const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage): Promise<void> => {
+type Sense = {
+  cause: MissCause | undefined
+  missCost: number
+  saved: number
+  pollCost: number
+  errorCost: number
+  model: string
+  ctx: number
+  now: number
+}
+
+/** What a main call says about the cache and the waste: a miss and its cause, a rebuild the keeper avoided, polls, errors. */
+const senseMain = (
+  l: Ledger,
+  model: string,
+  effort: string | undefined,
+  usage: TurnUsage,
+  toolUses: readonly TurnStepToolUse[],
+  cost: number,
+  now: number,
+): Sense => {
+  const t = ttl()
+  const shape: Shape = { model, compactions, ...(effort === undefined ? {} : { effort }), ...composed }
+  const k = keeperOf(l)
+  const cacheAt = prevShape === undefined && !isResumed ? undefined : cacheAtOf(l)
+  const cause = missOf({ usage, now, ttl: t, cacheAt, prev: prevShape, shape, isResumed })
+  const ctx = contextOf(usage)
+  // The call came after the cache would have lapsed, the keeper's pings held it, and the call read it.
+  const isSave =
+    cause === undefined && k.gapPings > 0 && t !== undefined && l.last.mainAt !== undefined && now - l.last.mainAt >= ttlMs(t)
+  prevShape = shape
+  isResumed = false
+  const isPollCall = toolUses.some(use => isPoll(toolKey(use.name, commandOf(use.input))))
+  const errorCost = pendingErrors > 0 ? cost : 0
+  pendingErrors = 0
+
+  return {
+    cause,
+    missCost: cause === undefined ? 0 : missCost(prices, model, usage, t),
+    saved: isSave ? rebuildCost(prices, model, ctx, t) : 0,
+    pollCost: isPollCall ? cost : 0,
+    errorCost,
+    model,
+    ctx,
+    now,
+  }
+}
+
+const withSense = (l: Ledger, s: Sense | undefined): Ledger => {
+  if (s === undefined) return l
+  const k = keeperOf(l)
+  let w: Waste = chargeCarry(wasteOf(l), prices, s.model, s.ctx)
+  if (s.cause !== undefined) {
+    w = {
+      ...w,
+      misses: { ...w.misses, [s.cause]: addTally(w.misses[s.cause], 1, l.last.mainCtx ?? s.ctx, s.missCost) },
+      lastMiss: { at: s.now, cause: s.cause, tokens: s.ctx, cost: s.missCost },
+    }
+  }
+  if (s.pollCost > 0) w = { ...w, polls: addTally(w.polls, 0, 0, s.pollCost) }
+  if (s.errorCost > 0) w = { ...w, errors: addTally(w.errors, 0, 0, s.errorCost) }
+  const { nextAt: _nextAt, ...rest } = k
+
+  return {
+    ...l,
+    waste: w,
+    // A real call opens the next idle gap: the cache is fresh and no ping has gone out in it yet.
+    keeper: { ...rest, cacheAt: s.now, gapPings: 0, saves: k.saves + (s.saved > 0 ? 1 : 0), saved: k.saved + s.saved },
+  }
+}
+
+const commandOf = (input: unknown): string | undefined =>
+  typeof input === 'object' && input !== null && typeof (input as { command?: unknown }).command === 'string'
+    ? (input as { command: string }).command
+    : undefined
+
+const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage, toolUses: readonly TurnStepToolUse[]): Promise<void> => {
   const held = await read($, ledgerAtom)
   if (held === null) return
   const now = await $.clock.now()
@@ -404,10 +761,11 @@ const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage): Promis
   const effort = e.effort === undefined ? undefined : String(e.effort)
   if (kind === 'main') await learnTtl($, held, model, usage, now)
   const cost = callCost(prices, model, usage, kind === 'main' ? ttl() : agentTtl())
+  const sense = kind === 'main' ? senseMain(held, model, effort, usage, toolUses, cost, now) : undefined
   await update($, ledgerAtom, l =>
     l === null || l.sessionId !== held.sessionId
       ? l
-      : applyStep(l, {
+      : withSense(applyStep(l, {
           at: now,
           day: dayKey(now, tzOffset),
           kind,
@@ -417,7 +775,15 @@ const recordStep = async ($: Engine, e: TurnStepInput, usage: TurnUsage): Promis
           ...(e.agentId === undefined ? {} : { agentId: e.agentId }),
           ...(effort === undefined ? {} : { effort }),
         }),
+        sense,
+      ),
   )
+  if (sense?.cause !== undefined && isAvoidable(sense.cause) && sense.missCost >= 0.5) {
+    $.ui.toast(
+      `cache rebuilt (${sense.cause}): ${tok(usage.cache_creation_input_tokens)} written again, about ${usd(sense.missCost)}.`,
+      { timeoutMs: 10_000 },
+    )
+  }
   if (rows.length < MAX_ROWS) {
     rows.push([
       Math.round((now - held.startedAt) / 1000),
@@ -566,6 +932,9 @@ const currentSections = async ($: Engine): Promise<Section[]> => {
       cfg.cacheTtl !== 'auto' ? 'config' : settingsTtl !== undefined ? 'settings' : t === undefined ? 'not learned yet' : 'learned',
     subagentTtl: agentTtl(),
     subagentTtlSource: settingsAgentTtl === undefined ? 'default' : 'settings',
+    prices,
+    hold: await read($, holdAtom),
+    holds: await read($, holdsAtom),
   })
 }
 
@@ -577,6 +946,68 @@ const openPane = async ($: Engine): Promise<string> => {
   return opened.isPlaced ? 'pane opened.' : `pane waiting: ${opened.reason}.`
 }
 
+const openWaste = async ($: Engine): Promise<string> => {
+  await refreshMonth($)
+  const now = await $.clock.now()
+  const sections = wasteSections({ ledger: await read($, ledgerAtom), view: await read($, wasteViewAtom), monthKey: monthKey(now, tzOffset), now })
+  const opened = await $.ui.open({ id: WASTE_PANE, title: 'Usage meter: waste', rows: paneRows(sections) })
+
+  return opened.isPlaced ? 'waste pane opened.' : `waste pane waiting: ${opened.reason}.`
+}
+
+/** The sentinel's price tag before a command that rewrites a warm cache, or may. */
+const priceTag = async ($: Engine, command: string): Promise<'run' | 'later' | 'not now'> => {
+  const l = await read($, ledgerAtom)
+  const t = ttl()
+  const cacheAt = l === null ? undefined : cacheAtOf(l)
+  const now = await $.clock.now()
+  const ctx = l === null ? 0 : (mainContext(l) ?? 0)
+  if (l === null || t === undefined || cacheAt === undefined || now >= cacheAt + ttlMs(t) || ctx < cfg.cacheAlertTokens) return 'run'
+  const model = l.last.mainModel ?? ''
+  // The terminal asks before /model itself; an effort change on a 5.5 model keeps the cache.
+  if (command === 'model' && (await $.session.surfaces()).includes('terminal')) return 'run'
+  if (command === 'effort' && /-5-5/.test(model)) return 'run'
+  const verb = command === 'reload-plugins' || command === 'mcp' ? 'may rewrite' : 'rewrites'
+  const answer = await $.ui
+    .ask(`/${command} ${verb} ${tok(ctx)} cached tokens, about ${usd(rebuildCost(prices, model, ctx, t))}. Run it now?`, [
+      'Run it now',
+      'After the next /clear',
+      'Not now',
+    ])
+    .catch(() => 'Run it now')
+
+  return answer === 'Run it now' ? 'run' : answer === 'After the next /clear' ? 'later' : 'not now'
+}
+
+/** The cold-send guard: a prompt about to rewrite a big cold cache asks first. */
+const coldSend = async ($: Engine): Promise<'send' | 'compact' | 'cancel'> => {
+  const l = await read($, ledgerAtom)
+  const t = ttl()
+  const cacheAt = l === null ? undefined : cacheAtOf(l)
+  const ctx = l === null ? 0 : (mainContext(l) ?? 0)
+  const now = await $.clock.now()
+  if (cfg.coldSendTokens <= 0 || l === null || t === undefined || cacheAt === undefined) return 'send'
+  if (now < cacheAt + ttlMs(t) || ctx < cfg.coldSendTokens) return 'send'
+  const price = nextCallCost(prices, l.last.mainModel ?? '', ctx, t)
+  const answer = await $.ui
+    .ask(
+      `The cache is cold on ${tok(ctx)}: this prompt writes it again, about ${usd(price.cold)} (a warm call reads it for ${usd(price.warm)}). Send it?`,
+      ['Send', 'Compact first', 'Cancel'],
+    )
+    .catch(() => 'Send')
+
+  return answer === 'Compact first' ? 'compact' : answer === 'Cancel' ? 'cancel' : 'send'
+}
+
+const countPrompt = async ($: Engine, now: number): Promise<void> => {
+  const hours = ((await $.store.get('hours')) as number[] | undefined) ?? Array.from({ length: 24 }, () => 0)
+  const hour = localHour(now)
+  await $.store.set(
+    'hours',
+    hours.map((n, i) => (i === hour ? n + 1 : n)),
+  )
+}
+
 const start = async ($: Engine): Promise<void> => {
   const now = await $.clock.now()
   root = slash(cfg.ledgerDir === '' ? `${await configDir($)}/usage-meter` : cfg.ledgerDir)
@@ -586,7 +1017,7 @@ const start = async ($: Engine): Promise<void> => {
   await $.command.register({
     name: 'meter',
     description: 'Usage meter pane: this session, live sessions, the month',
-    argumentHint: '[refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait]]',
+    argumentHint: '[waste | refresh | report [YYYY-MM] | backfill [YYYY-MM] [--force] [--dry-run] [--wait]]',
   })
   await $.command.register({
     name: 'meter-report',
@@ -656,6 +1087,7 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const answered = await next(e)
+    if (e.agentId !== undefined) runningAgents.delete(e.agentId)
     if (e.agentId === undefined) {
       isWorking = false
       try {
@@ -670,9 +1102,15 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.step', async function* ($, e, next) {
-    const response = yield* next(e)
+    if (e.agentId === undefined) mainSteps += 1
+    let response
     try {
-      if (response.usage !== null) await recordStep($, e, response.usage)
+      response = yield* next(e)
+    } finally {
+      if (e.agentId === undefined) mainSteps -= 1
+    }
+    try {
+      if (response.usage !== null) await recordStep($, e, response.usage, response.toolUses)
     } catch (err) {
       log($, `step: ${String(err)}`)
     }
@@ -685,6 +1123,7 @@ export const register: Register = (on, options) => {
     const started = await next(e)
     const agentId = started.agentId
     if (agentId !== undefined) {
+      runningAgents.set(agentId, await $.clock.now())
       try {
         await update($, ledgerAtom, l =>
           l === null
@@ -719,8 +1158,121 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  on('prompt.submit', async ($, e, next) => {
+    if (e.origin.kind === 'task-notification' && shells.length > 0) shells = shells.slice(1)
+    if (!isPerson(e.origin) || e.command !== undefined || e.isMeta === true) return next(e)
+    const now = await $.clock.now()
+    typedAt = undefined
+    $.clock.after(0, () => guard($, 'hours', () => countPrompt($, now)))
+    const own = await read($, ledgerAtom)
+    // The person is back: a Keep warm or Let go held for the gap that just ended.
+    if (own !== null && (await read($, holdAtom))?.hold != null) {
+      $.clock.after(0, () => guard($, 'hold', () => setHold($, own.sessionId, null)))
+    }
+    const choice = await coldSend($)
+    if (choice === 'cancel') {
+      await $.prompt.fill({ text: e.text }).catch(() => undefined)
+
+      return { drop: 'held back: the cache is cold. The prompt is back in the box.' }
+    }
+    if (choice === 'compact') {
+      const compacted = await $.session.compact().catch(err => ({ skip: String(err) }))
+      if ('skip' in compacted && compacted.skip !== undefined) log($, `compact first: ${compacted.skip}`)
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e)) // the guard fails open: the prompt goes
+
+  // Typing into a session whose cache lapses within minutes: the keeper warms it before the prompt goes.
+  on('prompt.change', async ($, e, next) => {
+    const answered = await next(e)
+    if (e.text.trim() !== '' && !isWorking) {
+      const now = await $.clock.now()
+      typedAt = now
+      $.clock.after(0, () => guard($, 'typing', () => keeperTick($, now)))
+    }
+
+    return answered
+  }).catch(($, e, next) => next(e))
+
+  // The request's tools and system prompt, hashed: a miss compares them with the last request's. A subagent renders
+  // its own, so only a render while a main-thread step is out counts.
+  on('prompt.compose', async ($, e, next) => {
+    const composedNow = await next(e)
+    if (mainSteps === 0) return composedNow
+    composed = {
+      tools: hashOf([...e.tools].sort().join(',')),
+      system: hashOf(composedNow.sections.map(section => `${section.id}\n${section.text}`).join('\n')),
+    }
+
+    return composedNow
+  }).catch(($, e, next) => next(e))
+
+  on('session.compact', async ($, e, next) => {
+    const compacted = await next(e)
+    if (e.agentId === undefined && !('skip' in compacted && compacted.skip !== undefined)) {
+      compactions += 1
+      await update($, ledgerAtom, l => (l === null ? l : { ...l, waste: dropCarry(wasteOf(l)) }))
+      isDirty = true
+    }
+
+    return compacted
+  }).catch(($, e, next) => next(e))
+
+  // Tool results the main thread keeps (carry), its errors, and background work it will wait on.
+  on('tool.call', async ($, e, next) => {
+    const ran = await next(e)
+    if (e.agentId !== undefined || ran.deny !== undefined) return ran
+    try {
+      const input = e as unknown as { command?: unknown; run_in_background?: unknown }
+      const key = toolKey(String(e.tool), typeof input.command === 'string' ? input.command : undefined)
+      if (ran.isError === true) pendingErrors += 1
+      if ((key.startsWith('Bash:') || key.startsWith('PowerShell:')) && input.run_in_background === true) shells.push(await $.clock.now())
+      if (String(e.tool) === 'Monitor') shells.push(await $.clock.now())
+      const tokens = tokensOfText(ran.text ?? '')
+      await update($, ledgerAtom, l => {
+        if (l === null) return l
+        let w = holdCarry(wasteOf(l), key, tokens)
+        if (isPoll(key)) w = { ...w, polls: addTally(w.polls, 1, tokens, 0) }
+        if (ran.isError === true) w = { ...w, errors: addTally(w.errors, 1, tokens, 0) }
+
+        return { ...l, waste: w }
+      })
+      isDirty = true
+    } catch (err) {
+      log($, `tool: ${String(err)}`)
+    }
+
+    return ran
+  }).catch(($, e, next) => next(e)) // an observer: the call goes on
+
+  for (const command of BREAKERS) {
+    on('command.run', { command }, async ($, e, next) => {
+      if (!cfg.priceTags || !isPerson(e.origin)) return next(e)
+      const choice = await priceTag($, command)
+      if (choice === 'not now') return { text: `/${command} not run: the cache stays warm.` }
+      if (choice === 'later') {
+        pendingBreaker = { command, args: e.args }
+
+        return { text: `/${command} runs after the next /clear.` }
+      }
+
+      return next(e)
+    }).catch(($, e, next) => next(e))
+  }
+
+  on('command.run', { command: 'clear' }, async ($, e, next) => {
+    const cleared = await next(e)
+    const held = pendingBreaker
+    pendingBreaker = undefined
+    if (held !== undefined) $.clock.after(0, () => guard($, 'after clear', () => $.command.run({ command: held.command, args: held.args })))
+
+    return cleared
+  }).catch(($, e, next) => next(e))
+
   on('command.run', { command: 'meter' }, async ($, e) => {
     const [sub, ...rest] = e.args.trim().split(/\s+/)
+    if (sub === 'waste') return { text: await openWaste($) }
     if (sub === 'report') return { text: await writeReport($, rest[0]) }
     // --wait answers when the backfill is done, for `claude -p`, which exits before a toast.
     if (sub === 'backfill') return { text: rest.includes('--wait') ? await backfill($, rest) : startBackfill($, rest) }
@@ -751,13 +1303,25 @@ export const register: Register = (on, options) => {
             <Text color={alert.level === 'warn' ? 'warning' : 'suggestion'} wrap="wrap">
               usage-meter: {alert.text}
             </Text>
-            <Button
-              key={`hide-${alert.id}`}
-              label="Hide"
-              plain
-              dimColor
-              onPress={() => update($, dismissedAtom, ids => [...ids, alert.id])}
-            />
+            {alert.actions === undefined ? (
+              <Button
+                key={`hide-${alert.id}`}
+                label="Hide"
+                plain
+                dimColor
+                onPress={() => update($, dismissedAtom, ids => [...ids, alert.id])}
+              />
+            ) : (
+              alert.actions.map(action => (
+                <Button
+                  key={`${action}-${alert.id}`}
+                  label={action === 'keep-warm' ? 'Keep warm' : action === 'let-go' ? 'Let it go' : 'Stop keeping'}
+                  plain
+                  dimColor
+                  onPress={() => holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)}
+                />
+              ))
+            )}
           </Box>
         ))}
       </Box>
@@ -773,9 +1337,23 @@ export const register: Register = (on, options) => {
         {sections.map(section => (
           <Box key={`section-${section.heading}`} flexDirection="column">
             <Text weight="bold">{section.heading}</Text>
-            {section.rows.map(row => (
-              <Text wrap="wrap">{row}</Text>
-            ))}
+            {section.rows.map(row =>
+              typeof row === 'string' ? (
+                <Text wrap="wrap">{row}</Text>
+              ) : (
+                <Box key={`row-${row.sessionId}`} flexDirection="row" gap={1}>
+                  <Text wrap="wrap">{row.text}</Text>
+                  {row.hold !== null ? (
+                    <Button key={`release-${row.sessionId}`} label="Release" plain dimColor onPress={() => holdAny($, row.sessionId, null)} />
+                  ) : row.canPing ? (
+                    [
+                      <Button key={`warm-${row.sessionId}`} label="Keep warm" plain dimColor onPress={() => holdAny($, row.sessionId, 'warm')} />,
+                      <Button key={`go-${row.sessionId}`} label="Let go" plain dimColor onPress={() => holdAny($, row.sessionId, 'let-go')} />,
+                    ]
+                  ) : null}
+                </Box>
+              ),
+            )}
           </Box>
         ))}
         <Box flexDirection="row" gap={2}>
@@ -795,4 +1373,35 @@ export const register: Register = (on, options) => {
       </Box>
     )
   })
+
+  on('ui.render', { component: 'Pane', requestId: WASTE_PANE }, async ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const now = await $.clock.now()
+    const sections = wasteSections({ ledger: await read($, ledgerAtom), view: await read($, wasteViewAtom), monthKey: monthKey(now, tzOffset), now })
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        {sections.map(section => (
+          <Box key={`waste-${section.heading}`} flexDirection="column">
+            <Text weight="bold">{section.heading}</Text>
+            {section.rows.map(row => (
+              <Text wrap="wrap">{typeof row === 'string' ? row : row.text}</Text>
+            ))}
+          </Box>
+        ))}
+        <Box flexDirection="row" gap={2}>
+          <Button key="refresh" label="Refresh" onPress={() => refreshMonth($).catch(err => log($, `month: ${String(err)}`))} />
+          <Button key="close" label="Close" role="dismiss" onPress={() => $.ui.close({ id: WASTE_PANE })} />
+        </Box>
+      </Box>
+    )
+  })
+}
+
+const holdAny = ($: Engine, sessionId: string, hold: Hold['hold']): Promise<void> =>
+  setHold($, sessionId, hold).catch(err => log($, `hold: ${String(err)}`))
+
+const holdOwn = async ($: Engine, hold: Hold['hold']): Promise<void> => {
+  const own = await read($, ledgerAtom)
+  if (own !== null) await holdAny($, own.sessionId, hold)
 }

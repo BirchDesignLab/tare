@@ -2,7 +2,7 @@ import type { ModelUsage, On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import type { Ledger } from '../types'
-import { dur, paneRows, paneSections, statusText, usd, versus } from '../hooks/format'
+import { dur, paneRows, paneSections, rowText, statusText, usd, versus } from '../hooks/format'
 import { applyStep, buildMonthView, dayKey, newLedger, pace, withAgent, withEngine } from '../hooks/ledger'
 import { LIST_PRICES, callCost, parseOverrides, rebuildCost } from '../hooks/pricing'
 import { buildReport, countPrs, parseShortstat } from '../hooks/report'
@@ -153,10 +153,11 @@ describe('format and report', () => {
       ttlSource: 'learned',
       subagentTtl: '5m',
       subagentTtlSource: 'default',
+      prices: LIST_PRICES,
     })
-    const rows = sections.flatMap(section => section.rows)
+    const rows = sections.flatMap(section => section.rows.map(rowText))
     expect(rows).toContain('cache TTL main 1h (learned) · agents 5m (default) · no call yet')
-    expect(rows.some(row => row.endsWith('(this) · est. $0.00 (no engine figure yet) · no call yet'))).toBe(true)
+    expect(rows).toContain('demo (this) · spent $0.00 · no call yet')
     expect(paneRows(sections)).toBe(sections.length * 2 + 1 + rows.length)
     expect(dur(3_600_000)).toBe('1h')
     expect(dur(3_900_000)).toBe('1h 5m')

@@ -1,0 +1,317 @@
+import type { ModelUsage, On } from 'claude-code'
+import { describe, expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import type { Hold, Ledger } from '../types'
+import { chargeCarry, dropCarry, emptyWaste, holdCarry, isUsualHour, missOf, planPing, toolKey } from '../hooks/cache'
+import type { PlanInput, Shape } from '../hooks/cache'
+import { paneSections, rowText, wasteRows } from '../hooks/format'
+import { buildMonthView, newLedger } from '../hooks/ledger'
+import { LIST_PRICES } from '../hooks/pricing'
+
+const MINUTE = 60_000
+const OCT_22 = Date.UTC(2026, 9, 22, 18, 0)
+const LEDGER_PATH = 'C:\\Users\\dev\\.claude\\usage-meter\\2026-10\\sess-1.json'
+const HOLD_PATH = 'C:\\Users\\dev\\.claude\\usage-meter\\keeper\\sess-1.json'
+
+const near = (actual: number | undefined, expected: number, digits: number) =>
+  expect(Math.round((actual ?? NaN) * 10 ** digits)).toBe(Math.round(expected * 10 ** digits))
+
+// A 300k main-thread context: a warm call reads it, a cold one writes it.
+const WARM: ModelUsage = { input_tokens: 10, output_tokens: 500, cache_read_input_tokens: 295_000, cache_creation_input_tokens: 5000 }
+const COLD: ModelUsage = { input_tokens: 10, output_tokens: 500, cache_read_input_tokens: 20_000, cache_creation_input_tokens: 280_000 }
+
+const plan = (over: Partial<PlanInput>): ReturnType<typeof planPing> =>
+  planPing({
+    now: OCT_22 + 50 * MINUTE,
+    policy: 'auto',
+    ttl: '1h',
+    cacheAt: OCT_22,
+    ctx: 300_000,
+    floor: 100_000,
+    isWorking: false,
+    work: { agents: 0, shells: 0 },
+    hold: null,
+    gapPings: 0,
+    dayPings: 0,
+    maxGapPings: 2,
+    isUsualHour: true,
+    ...over,
+  })
+
+describe('keeper plan', () => {
+  test('a big idle cache in the usual hours is pinged five minutes before it lapses, twice a gap at most', () => {
+    expect(plan({})).toEqual({ ping: false, willPing: true, reason: 'likely back', at: OCT_22 + 55 * MINUTE })
+    expect(plan({ now: OCT_22 + 55.5 * MINUTE }).ping).toBe(true)
+    expect(plan({ now: OCT_22 + 55.5 * MINUTE, gapPings: 2 })).toEqual({ ping: false, willPing: false, reason: 'likely back: 2 pings this gap' })
+  })
+
+  test('work running holds it longer; a hold wins over the policy and the floor; Let go and off stop it', () => {
+    expect(plan({ gapPings: 5, work: { agents: 1, shells: 0 } }).reason).toBe('work running')
+    expect(plan({ isUsualHour: false }).reason).toBe('outside usual hours')
+    expect(plan({ ctx: 50_000, hold: 'warm' }).reason).toBe('kept warm')
+    expect(plan({ ctx: 50_000 }).reason).toBe('context under the floor')
+    expect(plan({ hold: 'let-go' }).willPing).toBe(false)
+    expect(plan({ policy: 'off' }).reason).toBe('keeper off')
+    expect(plan({ policy: 'by hand' }).reason).toBe('by hand')
+    expect(plan({ now: OCT_22 + 61 * MINUTE }).reason).toBe('cache cold')
+    expect(plan({ isWorking: true }).reason).toBe('a turn is running')
+  })
+
+  test('a 5m cache is pinged only while work runs; typing near the lapse pings at once', () => {
+    expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE }).reason).toBe('no work running')
+    expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE, work: { agents: 0, shells: 1 } }).ping).toBe(true)
+    expect(plan({ now: OCT_22 + 57 * MINUTE, typedAgoMs: 5000, isUsualHour: false })).toMatchObject({ ping: true, reason: 'typing' })
+  })
+
+  test('usual hours come from the prompt counts once there are enough', () => {
+    expect(isUsualHour([], 3)).toBe(false)
+    expect(isUsualHour([], 9)).toBe(true)
+    const hours = Array.from({ length: 24 }, (_, h) => (h === 3 ? 10 : h >= 9 && h <= 17 ? 20 : 0))
+    expect(isUsualHour(hours, 3)).toBe(true)
+    expect(isUsualHour(hours, 20)).toBe(false)
+  })
+})
+
+describe('miss causes', () => {
+  const shape: Shape = { model: 'claude-opus-5-5', effort: 'high', tools: 'a', system: 's', compactions: 0 }
+  const miss = (over: Partial<Parameters<typeof missOf>[0]>) =>
+    missOf({ usage: COLD, now: OCT_22 + 10 * MINUTE, ttl: '1h', cacheAt: OCT_22, prev: shape, shape, isResumed: false, ...over })
+
+  test('a call that reads its cache is no miss; the first call of a new session is none either', () => {
+    expect(miss({ usage: WARM })).toBeUndefined()
+    expect(miss({ cacheAt: undefined, prev: undefined })).toBeUndefined()
+  })
+
+  test('each cause by what changed, in order', () => {
+    expect(miss({ shape: { ...shape, compactions: 1 } })).toBe('compaction')
+    expect(miss({ now: OCT_22 + 61 * MINUTE })).toBe('idle past TTL')
+    expect(miss({ shape: { ...shape, model: 'claude-sonnet-5-5' } })).toBe('model switch')
+    expect(miss({ prev: { ...shape, model: 'claude-opus-4-6' }, shape: { ...shape, model: 'claude-opus-4-6', effort: 'max' } })).toBe('effort change')
+    expect(miss({ shape: { ...shape, effort: 'max' } })).toBe('unknown')
+    expect(miss({ shape: { ...shape, tools: 'b' } })).toBe('tools changed')
+    expect(miss({ shape: { ...shape, system: 't' } })).toBe('system prompt changed')
+    expect(miss({})).toBe('unknown')
+    expect(miss({ prev: undefined, isResumed: true })).toBe('resume')
+  })
+})
+
+describe('waste', () => {
+  test('carry charges every held result at each later call, and a compaction drops what is held', () => {
+    const held = holdCarry(holdCarry(emptyWaste(), 'Read', 10_000), 'Bash:status poll', 2000)
+    const charged = chargeCarry(chargeCarry(held, LIST_PRICES, 'claude-opus-5-5', 50_000), LIST_PRICES, 'claude-opus-5-5', 50_000)
+    near(charged.carry.Read?.cost, (2 * 10_000 * 0.2) / 1e6, 9)
+    expect(dropCarry(charged).carry.Read).toEqual({ n: 1, tokens: 0, cost: charged.carry.Read?.cost ?? 0 })
+    expect(toolKey('PowerShell', 'Start-Sleep 30')).toBe('PowerShell:sleep/wait')
+    expect(toolKey('mcp__ccd_session__list_sessions')).toBe('mcp:ccd_session')
+  })
+
+  test('the waste rows price each line and their sum', () => {
+    const w = { ...emptyWaste(), misses: { 'idle past TTL': { n: 2, tokens: 600_000, cost: 4.5 }, 'model switch': { n: 1, tokens: 300_000, cost: 2.25 } } }
+    const rows = wasteRows(w, { pings: 3, pingCost: 0.25, saves: 1, saved: 2.3, gapPings: 0, dayPings: 3, work: { agents: 0, shells: 0 } }, 20)
+    expect(rows[0]).toBe('idle rebuilds 2 · $4.50 (the cache lapsed past its TTL)')
+    expect(rows[1]).toBe('in-TTL rebuilds 1 · $2.25: model switch 1 $2.25')
+    expect(rows[2]).toBe('keeper: 3 pings $0.25 · 1 rebuild avoided $2.30 · net $2.05')
+    expect(rows.at(-1)).toBe("sum $6.75 of $20.0 spent (34%); the lines overlap (a poll's result is carry too)")
+  })
+})
+
+describe('switchboard', () => {
+  test("a live session's row: warm minutes, the next call both ways, the keeper's plan, what it waits on", () => {
+    const other: Ledger = {
+      ...newLedger({ sessionId: 's2', path: '/m/2026-10/s2.json', startedAt: OCT_22 - 60 * MINUTE, cwd: 'C:/git/lane' }),
+      updatedAt: OCT_22 - 2 * MINUTE,
+      engine: { costUsd: 12.5, ctxTokens: 300_000, rateLimits: [], rateLimitKinds: [] },
+      last: { mainAt: OCT_22 - 18 * MINUTE, mainCtx: 300_000, mainModel: 'claude-opus-5-5', mainCosts: [] },
+      keeper: {
+        cacheAt: OCT_22 - 18 * MINUTE,
+        pings: 0,
+        pingCost: 0,
+        saves: 0,
+        saved: 0,
+        gapPings: 0,
+        dayPings: 0,
+        reason: 'work running',
+        nextAt: OCT_22 + 37 * MINUTE,
+        work: { agents: 2, shells: 0 },
+        aliveAt: OCT_22 - MINUTE,
+        ttl: '1h',
+      },
+    }
+    const sections = paneSections({
+      ledger: null,
+      month: buildMonthView('2026-10', [other], OCT_22),
+      monthKey: '2026-10',
+      now: OCT_22,
+      tzOffset: 0,
+      budget: 0,
+      ttl: '1h',
+      ttlSource: 'learned',
+      subagentTtl: '5m',
+      subagentTtlSource: 'default',
+      prices: LIST_PRICES,
+    })
+    const row = sections.find(section => section.heading === 'Live sessions')?.rows[0]
+    expect(row === undefined ? '' : rowText(row)).toBe(
+      'lane · 300k ctx · warm 42m · next call $0.06 now, $2.40 cold · idle 18m · ping in 37m (work running) · waits on 2 agents · spent $12.5',
+    )
+    expect(typeof row === 'object' && row.canPing).toBe(true)
+  })
+})
+
+const world = (on: On, files: Map<string, string>, toasts: string[]) => {
+  mock.store(on)
+  mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.id', () => ({ value: 'sess-1' }))
+  on('session.cwd', () => ({ value: 'C:\\git\\demo' }))
+  on('session.repo', () => ({ value: null }))
+  on('session.version', () => ({ value: { version: '2.1.308' } }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('settings.read', () => ({ value: { promptCacheTtl: '1h' } }))
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
+  on('fs.read', (_, e) => {
+    const text = files.get(e.path)
+
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
+  })
+  on('fs.write', (_, e) => {
+    files.set(e.path, e.text)
+
+    return { value: undefined }
+  })
+  on('fs.list', () => ({ value: [] }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  on('ui.log', () => ({ value: undefined }))
+  on('ui.panes', () => ({ value: [] }))
+}
+
+const answering = (on: On, usages: ModelUsage[]) =>
+  on('turn.step', async function* (_, e) {
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: 'ok',
+      toolUses: [],
+      stopReason: 'end_turn' as const,
+      usage: { ...(usages.shift() ?? WARM), model: 'claude-opus-5-5' },
+    }
+  })
+
+const step = async ($: Engine, turnId: string) => {
+  await $.turn.start({ text: 'go', turnId })
+  const stream = $.turn.step({ turnId, index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 })
+  let read = await stream.next()
+  while (read.done !== true) read = await stream.next()
+  await $.turn.complete({ answer: 'ok', durationMs: 1000, isAborted: false, turnId, reason: 'answer' })
+}
+
+const ledgerOf = (files: Map<string, string>): Ledger => JSON.parse(files.get(LEDGER_PATH) ?? '{}') as Ledger
+
+test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD, WARM])
+  const forks: string[] = []
+  on('model.fork', (_, e) => {
+    forks.push(e.prompt)
+
+    return { value: { isAnswered: true, text: 'ok', usage: { input_tokens: 16, output_tokens: 4, cache_read_input_tokens: 295_000, cache_creation_input_tokens: 5000 } } }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(54 * MINUTE)
+  expect(forks).toHaveLength(0)
+  await clock.advance(2 * MINUTE)
+  expect(forks).toEqual(['Reply with the single word: ok'])
+  await clock.advance(14 * MINUTE)
+  await step($, 't2')
+  await clock.advance(20_000)
+  const l = ledgerOf(files)
+  expect(l.keeper?.pings).toBe(1)
+  expect(l.keeper?.saves).toBe(1)
+  near(l.keeper?.saved, (300_010 * (4 * 2 - 0.2)) / 1e6, 6)
+  // The ping is in the ledger as its own kind, and the main thread's last call is the real one.
+  expect(l.byKind.keeper?.calls).toBe(1)
+  expect(l.last.mainCosts).toHaveLength(2)
+  expect(l.waste?.misses).toEqual({})
+})
+
+test('Let it go writes the hold file, and the keeper sends no ping in that gap', async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD])
+  let forks = 0
+  on('model.fork', () => {
+    forks += 1
+
+    return { value: { isAnswered: true, text: 'ok', usage: WARM } }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  // Another session's switchboard lets this one go.
+  files.set(HOLD_PATH, JSON.stringify({ hold: 'let-go', at: OCT_22 + MINUTE } satisfies Hold))
+  await clock.advance(58 * MINUTE)
+  expect(forks).toBe(0)
+  expect(ledgerOf(files).keeper?.reason).toBe('let go')
+})
+
+test('a miss inside the TTL is named, priced and toasted', async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD, COLD])
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(5 * MINUTE)
+  await step($, 't2')
+  await clock.advance(20_000)
+  const l = ledgerOf(files)
+  expect(l.waste?.misses.unknown?.n).toBe(1)
+  near(l.waste?.misses.unknown?.cost, (280_000 * (4 * 2 - 0.2)) / 1e6, 6)
+  expect(toasts.some(text => text.startsWith('cache rebuilt (unknown): 280k written again'))).toBe(true)
+})
+
+test('a prompt into a big cold cache asks first; Cancel holds it back and puts it in the box', async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD])
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+
+    return { isFilled: true }
+  })
+  const asked: string[] = []
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const question = e.questions[0]?.question ?? ''
+    asked.push(question)
+
+    return { result: { questions: e.questions, answers: { [question]: 'Cancel' } } }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(61 * MINUTE)
+  const sent = await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' }, wait: false })
+  expect(asked[0]).toBe('The cache is cold on 300k: this prompt writes it again, about $2.40 (a warm call reads it for $0.06). Send it?')
+  expect(sent.drop).toBe('held back: the cache is cold. The prompt is back in the box.')
+  expect(filled).toEqual(['carry on'])
+})

@@ -1,11 +1,15 @@
-import type { Acc, AgentKind, Ledger, MonthView } from '../types'
+import type { Acc, AgentKind, Hold, Keeper, Ledger, LiveRow, MissCause, MonthView, Tally, Waste, WasteView } from '../types'
+import { keeperOf, sumKeepers, sumWaste, wasteOf } from './cache'
 import { BUCKETS, buildMonthView, dayKey, monthCost, pace, sessionLabel } from './ledger'
-import type { CacheTtl } from './pricing'
+import { priceOf, writeMultiplier } from './pricing'
+import type { CacheTtl, PriceRow } from './pricing'
 
 const MINUTE = 60_000
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const BARS = '▁▂▃▄▅▆▇█'
-const SHOWN_KINDS: readonly AgentKind[] = ['main', 'subagent', 'workflow', 'teammate', 'fork', 'other']
+const SHOWN_KINDS: readonly AgentKind[] = ['main', 'subagent', 'workflow', 'teammate', 'fork', 'keeper', 'other']
+// A keeper heartbeat older than this: the session has no process, so nothing can ping it.
+const ALIVE_MS = 10 * MINUTE
 
 export const ttlMs = (ttl: CacheTtl): number => (ttl === '1h' ? 60 : 5) * MINUTE
 
@@ -81,6 +85,8 @@ export type Glance = {
   budget: number
   isWorking: boolean
   cacheLeftMs?: number
+  /** The keeper plans a ping before the cache lapses. */
+  isKept?: boolean
 }
 
 /** The status entry: `182k ctx · $0.07/call · session $4.10 · Oct $312 of $500 · 5h 41% · cache 3m`. */
@@ -100,7 +106,7 @@ export const statusText = (g: Glance): string => {
   const limits = l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
   for (const r of limits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}`)
   if (!g.isWorking && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
-    parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}` : 'cache cold')
+    parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}${g.isKept === true ? ' kept' : ''}` : 'cache cold')
   }
 
   return parts.join(' · ')
@@ -145,13 +151,119 @@ export type PaneInput = {
   ttlSource: 'config' | 'settings' | 'learned' | 'not learned yet'
   subagentTtl: CacheTtl
   subagentTtlSource: 'settings' | 'default'
+  prices: readonly PriceRow[]
+  /** This session's hold, and the other live sessions' by id. */
+  hold?: Hold | null
+  holds?: Record<string, Hold>
 }
 
-export type Section = { heading: string; rows: string[] }
+/** A switchboard row: one session, with Keep warm and Let go when its keeper can ping. */
+export type SwitchRow = { text: string; sessionId: string; hold: Hold['hold']; canPing: boolean }
+
+export type Row = string | SwitchRow
+
+export type Section = { heading: string; rows: Row[] }
+
+export const rowText = (row: Row): string => (typeof row === 'string' ? row : row.text)
+
+/** The next main call's price on `ctx`: read from a warm cache, or written to a cold one. */
+export const nextCallCost = (
+  prices: readonly PriceRow[],
+  model: string,
+  ctx: number,
+  ttl: CacheTtl | undefined,
+): { warm: number; cold: number } => {
+  const p = priceOf(prices, model, ctx)
+
+  return { warm: (ctx * p.read) / 1e6, cold: (ctx * p.in * writeMultiplier(ttl)) / 1e6 }
+}
 
 const BUCKET_LABELS = BUCKETS.map((topTokens, i) =>
   i === 0 ? `<${tok(topTokens)}` : topTokens === Infinity ? `${tok(BUCKETS[i - 1] ?? 0)}+` : `${tok(BUCKETS[i - 1] ?? 0)}-${tok(topTokens)}`,
 )
+
+const sumOf = (tallies: readonly (Tally | undefined)[]): Tally =>
+  tallies.reduce<Tally>(
+    (acc, t) => ({ n: acc.n + (t?.n ?? 0), tokens: acc.tokens + (t?.tokens ?? 0), cost: acc.cost + (t?.cost ?? 0) }),
+    { n: 0, tokens: 0, cost: 0 },
+  )
+
+const IN_TTL: readonly MissCause[] = ['model switch', 'effort change', 'tools changed', 'system prompt changed', 'resume', 'unknown']
+
+const plural = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? '' : 's'}`
+
+const keeperRow = (k: Keeper): string =>
+  `keeper: ${plural(k.pings, 'ping')} ${usd(k.pingCost)} · ${plural(k.saves, 'rebuild')} avoided ${usd(k.saved)} · net ${usd(k.saved - k.pingCost)}`
+
+const rebuildRows = (w: Waste): string[] => {
+  const idle = w.misses['idle past TTL']
+  const compaction = w.misses.compaction
+  const inTtl = IN_TTL.flatMap(cause => {
+    const t = w.misses[cause]
+
+    return t === undefined || t.n === 0 ? [] : [`${cause} ${count(t.n)} ${usd(t.cost)}`]
+  })
+  const inTtlSum = sumOf(IN_TTL.map(cause => w.misses[cause]))
+
+  return [
+    `idle rebuilds ${count(idle?.n ?? 0)} · ${usd(idle?.cost ?? 0)} (the cache lapsed past its TTL)`,
+    inTtl.length === 0 ? 'in-TTL rebuilds: none' : `in-TTL rebuilds ${count(inTtlSum.n)} · ${usd(inTtlSum.cost)}: ${inTtl.join(' · ')}`,
+    ...(compaction === undefined || compaction.n === 0 ? [] : [`after compaction ${count(compaction.n)} · ${usd(compaction.cost)} (expected)`]),
+  ]
+}
+
+/** The waste rows of one session or a month: rebuilds, the keeper, polls, errors, carry. */
+export const wasteRows = (w: Waste, k: Keeper, spent: number): string[] => {
+  const carry = Object.entries(w.carry)
+    .filter(([, t]) => t.cost > 0)
+    .sort((a, b) => b[1].cost - a[1].cost)
+  const carrySum = sumOf(carry.map(([, t]) => t))
+  const missSum = sumOf(Object.values(w.misses))
+  const total = missSum.cost + w.polls.cost + w.errors.cost + carrySum.cost
+
+  return [
+    ...rebuildRows(w),
+    keeperRow(k),
+    `polls ${count(w.polls.n)} · ${usd(w.polls.cost)} (status reads and sleeps: the calls that asked for them)`,
+    `tool errors ${count(w.errors.n)} · ${usd(w.errors.cost)} (the calls that reacted to them)`,
+    carry.length === 0
+      ? 'carry: none yet'
+      : `carry ${usd(carrySum.cost)}: ${carry
+          .slice(0, 5)
+          .map(([key, t]) => `${key} ${usd(t.cost)}`)
+          .join(' · ')}`,
+    `sum ${usd(total)} of ${usd(spent)} spent${spent > 0 ? ` (${pct((total / spent) * 100)})` : ''}; the lines overlap (a poll's result is carry too)`,
+  ]
+}
+
+export type WasteInput = { ledger: Ledger | null; view: WasteView | null; monthKey: string; now: number }
+
+export const wasteSections = (p: WasteInput): Section[] => {
+  const sections: Section[] = []
+  if (p.ledger !== null) {
+    const w = wasteOf(p.ledger)
+    const rows = wasteRows(w, keeperOf(p.ledger), p.ledger.totals.cost)
+    if (w.lastMiss !== undefined) {
+      rows.push(`last rebuild ${dur(p.now - w.lastMiss.at)} ago: ${w.lastMiss.cause}, ${tok(w.lastMiss.tokens)} written again, ${usd(w.lastMiss.cost)}`)
+    }
+    sections.push({ heading: 'This session', rows })
+  }
+  const heading = `Month ${monthName(p.monthKey)} ${p.monthKey.slice(0, 4)}`
+  if (p.view === null || p.view.month !== p.monthKey) return [...sections, { heading, rows: ['reading ledgers...'] }]
+  const own = p.ledger === null ? [] : [p.ledger]
+  const waste = sumWaste([p.view.waste, ...own.map(wasteOf)])
+  const keeper = sumKeepers([p.view.keeper, ...own.map(keeperOf)])
+  const spent = p.view.cost + own.reduce((sum, l) => sum + monthCost(l, p.monthKey), 0)
+  sections.push({
+    heading,
+    rows: [
+      ...wasteRows(waste, keeper, spent),
+      `from ${count(p.view.sessions + own.length)} of ${count(p.view.of + own.length)} sessions (ledgers before 1.2.0 and backfilled ones keep no waste record) · read ${dur(p.now - p.view.refreshedAt)} ago`,
+    ],
+  })
+
+  return sections
+}
 
 const cacheState = (lastAt: number | undefined, ttl: CacheTtl | undefined, now: number): string => {
   if (lastAt === undefined) return 'no call yet'
@@ -185,9 +297,14 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
   if (l.last.mainCosts.length > 1) {
     rows.push(`main $/call ${sparkline(l.last.mainCosts)} last ${usd(l.last.mainCosts.at(-1) ?? 0)}`)
   }
+  const k = keeperOf(l)
   rows.push(
-    `cache TTL main ${p.ttl ?? 'unknown'} (${p.ttlSource}) · agents ${p.subagentTtl} (${p.subagentTtlSource}) · ${cacheState(l.last.mainAt, p.ttl, p.now)}`,
+    `cache TTL main ${p.ttl ?? 'unknown'} (${p.ttlSource}) · agents ${p.subagentTtl} (${p.subagentTtlSource}) · ${cacheState(k.cacheAt ?? l.last.mainAt, p.ttl, p.now)}`,
   )
+  if (k.pings > 0) rows.push(`${keeperRow(k)}${k.reason === undefined ? '' : ` · ${keeperPlan(k, p.now)}`}`)
+  else if (k.reason !== undefined) rows.push(`keeper: ${keeperPlan(k, p.now)}`)
+  const w = wasteOf(l)
+  if (Object.keys(w.misses).length > 0) rows.push(rebuildRows(w).join(' · '))
   rows.push(
     l.engine.rateLimits.length === 0
       ? `rate limits: none reported${l.engine.rateLimitKinds.length > 0 ? ` now (seen: ${l.engine.rateLimitKinds.join(', ')})` : ''}`
@@ -205,19 +322,111 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
   return { heading: 'This session', rows }
 }
 
+const keeperPlan = (k: Pick<Keeper, 'reason' | 'nextAt'>, now: number): string =>
+  k.reason === 'kept warm'
+    ? 'kept warm'
+    : k.nextAt !== undefined
+      ? `ping in ${dur(k.nextAt - now)} (${k.reason ?? 'planned'})`
+      : `no ping: ${k.reason ?? 'not planned'}`
+
+type SwitchInput = {
+  label: string
+  sessionId: string
+  ctx: number
+  model: string
+  spent: number
+  lastMainAt: number | undefined
+  cacheAt: number | undefined
+  ttl: CacheTtl | undefined
+  aliveAt: number | undefined
+  keeper: Pick<Keeper, 'reason' | 'nextAt'> | undefined
+  work: { agents: number; shells: number } | undefined
+  hold: Hold['hold']
+}
+
+const waitsText = (work: { agents: number; shells: number }): string => {
+  const parts = [work.agents > 0 ? plural(work.agents, 'agent') : '', work.shells > 0 ? plural(work.shells, 'shell') : ''].filter(Boolean)
+
+  return parts.length === 0 ? '' : `waits on ${parts.join(', ')}`
+}
+
+/** One session on the switchboard: context, cache warm or cold, the next call's price both ways, idle, keeper, waits. */
+const switchRow = (s: SwitchInput, p: PaneInput): SwitchRow => {
+  if (s.lastMainAt === undefined) {
+    return { text: `${s.label} · spent ${usd(s.spent)} · no call yet`, sessionId: s.sessionId, hold: s.hold, canPing: false }
+  }
+  const left = s.ttl === undefined || s.cacheAt === undefined ? undefined : s.cacheAt + ttlMs(s.ttl) - p.now
+  const isWarm = left !== undefined && left > 0
+  const price = nextCallCost(p.prices, s.model, s.ctx, s.ttl)
+  const isAlive = s.aliveAt !== undefined && p.now - s.aliveAt < ALIVE_MS
+  const keeper =
+    s.aliveAt === undefined
+      ? 'keeper: none (before 1.2.0)'
+      : !isAlive
+        ? 'keeper off (no process)'
+        : s.hold === 'let-go'
+          ? 'let go'
+          : isWarm && s.keeper !== undefined
+            ? keeperPlan(s.hold === 'warm' ? { reason: 'kept warm' } : s.keeper, p.now)
+            : ''
+  const parts = [
+    s.label,
+    `${tok(s.ctx)} ctx`,
+    left === undefined ? 'cache TTL unknown' : isWarm ? `warm ${dur(left)}` : 'cold',
+    isWarm ? `next call ${usd(price.warm)} now, ${usd(price.cold)} cold` : `next call ${usd(price.cold)}`,
+    `idle ${dur(p.now - s.lastMainAt)}`,
+    keeper,
+    s.work === undefined ? '' : waitsText(s.work),
+    `spent ${usd(s.spent)}`,
+  ].filter(Boolean)
+
+  return { text: parts.join(' · '), sessionId: s.sessionId, hold: s.hold, canPing: isAlive && isWarm }
+}
+
+const liveInput = (row: LiveRow, hold: Hold['hold']): SwitchInput => ({
+  label: row.label,
+  sessionId: row.sessionId,
+  ctx: row.ctx,
+  model: row.model ?? '',
+  spent: row.cost,
+  lastMainAt: row.lastMainAt,
+  cacheAt: row.cacheAt ?? row.lastMainAt,
+  ttl: row.ttl,
+  aliveAt: row.aliveAt,
+  keeper:
+    row.keeperReason === undefined
+      ? undefined
+      : { reason: row.keeperReason, ...(row.keeperNextAt === undefined ? {} : { nextAt: row.keeperNextAt }) },
+  work: row.work,
+  hold,
+})
+
 const liveSection = (l: Ledger | null, m: MonthView | null, p: PaneInput): Section => {
-  const rows: string[] = []
-  const line = (label: string, ctx: number, cost: string, lastAt: number | undefined) =>
-    lastAt === undefined
-      ? `${label} · ${cost} · no call yet`
-      : `${label} · ${tok(ctx)} ctx · ${cost} · idle ${dur(p.now - lastAt)} · ${cacheState(lastAt, p.ttl, p.now)}`
+  const rows: Row[] = []
   if (l !== null) {
-    rows.push(line(`${sessionLabel(l)} (this)`, mainContext(l) ?? 0, versus(l.engine.costUsd, l.totals.cost), l.last.mainAt))
+    const k = keeperOf(l)
+    rows.push(
+      switchRow(
+        {
+          label: `${sessionLabel(l)} (this)`,
+          sessionId: l.sessionId,
+          ctx: mainContext(l) ?? 0,
+          model: l.last.mainModel ?? '',
+          spent: l.engine.costUsd ?? l.totals.cost,
+          lastMainAt: l.last.mainAt,
+          cacheAt: k.cacheAt ?? l.last.mainAt,
+          ttl: p.ttl,
+          aliveAt: p.now,
+          keeper: k,
+          work: k.work,
+          hold: p.hold?.hold ?? null,
+        },
+        p,
+      ),
+    )
   }
-  // A row from a ledger read before v0.2 has only `cost`.
-  for (const row of m?.live ?? []) {
-    rows.push(line(row.label, row.ctx, row.estCost === undefined ? usd(row.cost) : versus(row.engineCost, row.estCost), row.lastMainAt))
-  }
+  // Another session's TTL is its own; a row from before 1.2.0 has none, so this session's stands in.
+  for (const row of m?.live ?? []) rows.push(switchRow({ ...liveInput(row, p.holds?.[row.sessionId]?.hold ?? null), ttl: row.ttl ?? p.ttl }, p))
   if (rows.length <= 1) rows.push('no other live sessions in the ledgers')
 
   return { heading: 'Live sessions', rows }
@@ -251,6 +460,11 @@ export const paneSections = (p: PaneInput): Section[] => [
 
 /** The rows the pane's tree takes: headings, rows (a long one wraps), the gaps between and the buttons. */
 export const paneRows = (sections: readonly Section[], columns = 100): number =>
-  sections.reduce((sum, section) => sum + 1 + section.rows.reduce((n, row) => n + Math.max(1, Math.ceil(row.length / columns)), 0), 0) +
+  sections.reduce(
+    // A switchboard row's buttons sit after its text: about 24 columns.
+    (sum, section) =>
+      sum + 1 + section.rows.reduce((n, row) => n + Math.max(1, Math.ceil((rowText(row).length + (typeof row === 'string' ? 0 : 24)) / columns)), 0),
+    0,
+  ) +
   sections.length +
   1

@@ -1,7 +1,7 @@
 {
   "name": "usage-meter",
-  "version": "1.1.0",
-  "description": "Local ledger of every model call, an at-a-glance status entry, an alerts band and a /meter pane. Zero model tokens; nothing leaves the machine.",
+  "version": "1.2.0",
+  "description": "Local ledger of every model call, a status entry, an alerts band and a /meter pane; a cache keeper, price tags before cache breakers, a switchboard of live sessions and /meter waste. Nothing leaves the machine.",
   "author": { "name": "THobbs23" },
   "license": "MIT",
   "types": "./types/index.d.ts",
@@ -36,6 +36,31 @@
       "title": "Cache alert floor (tokens)",
       "description": "Warn about an expiring cache only above this main-thread context.",
       "default": 100000
+    },
+    "keeper": {
+      "type": "string",
+      "title": "Cache keeper",
+      "description": "auto pings a big idle cache before it lapses while work runs, while you type, or in your usual hours (at most keeperGapPings a gap); by hand only on Keep warm; off never.",
+      "default": "auto",
+      "options": ["auto", "by hand", "off"]
+    },
+    "keeperGapPings": {
+      "type": "number",
+      "title": "Keeper pings per idle gap",
+      "description": "In your usual hours with nothing running: pings per idle gap at most (one per TTL).",
+      "default": 2
+    },
+    "coldSendTokens": {
+      "type": "number",
+      "title": "Cold-send guard (tokens)",
+      "description": "A prompt into a cold cache over this context asks first: send, compact first or cancel. 0 turns it off.",
+      "default": 200000
+    },
+    "priceTags": {
+      "type": "boolean",
+      "title": "Price tags before cache breakers",
+      "description": "/model, /fast, /effort, /mcp and /reload-plugins on a warm cache over the cache alert floor ask first, with the price.",
+      "default": true
     },
     "priceOverrides": {
       "type": "string",
