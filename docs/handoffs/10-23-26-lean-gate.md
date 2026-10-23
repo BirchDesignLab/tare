@@ -3,7 +3,9 @@
 ## State
 
 - Branch `master` at `0d2dfed`, no remote. This session's commits: `f9ff7d6` (usage-meter into `mods/`, the marketplace file, the previous handoff), `73478d8` (prompt-probe, `scripts/typecheck-mod.ps1`), `bf458de` (lean-gate), `0d2dfed` (usage-meter shows last-known rate limits at session open).
-- Marketplace `generic-build-tools` is the folder `C:\git\genericBuildTools`, declared in user settings. **usage-meter is installed at user scope** and read from `mods/usage-meter/` itself (`claude plugin list` says `Read from:`). **lean-gate is listed but not installed**: installing it reaches running sessions within seconds (next step 1).
+- Marketplace `generic-build-tools` is the folder `C:\git\genericBuildTools`, declared in user settings. **usage-meter and lean-gate are installed at user scope** (lean-gate at 01:10, with the user's go-ahead) and read from `mods/<name>/` itself (`claude plugin list` says `Read from:`). An edit reaches a running session through `/reload-plugins`; idle sessions took the install within seconds, a busy one at its turn's end.
+- `/lean list` checked in a real (headless) session: 13 groups off before any request (3 claude.ai connectors, 8 plugins, claude.ai and own skills). lean-gate's store: `~/.claude/plugins/store/lean-gate_generic-build-tools-*.json` (an inline `--plugin-dir` load gets a store of its own).
+- Computer use cannot look at the Claude app itself (refused by design): the desktop band and status entries need the user's eyes.
 - The old dev-mods copy of usage-meter (session 69ff8ff1) went to the Recycle Bin, not deleted.
 - Checks: usage-meter 13 tests pass, lean-gate 10, both validate; type-check all three mods with `scripts/typecheck-mod.ps1 <folder>`.
 
@@ -43,8 +45,8 @@
 
 ## Next steps
 
-1. **Install lean-gate** (`claude plugin install lean-gate@generic-build-tools --scope user`, with the user's go-ahead), then in a fresh desktop session check: the band before the first prompt, `/lean` (pane and `list`, which shows the desktop's providers), an off connector's call refused, the desktop's own servers and the task list untouched.
-2. **Status entries beside the caveman line**, in the desktop app and in a terminal (usage-meter's and lean-gate's). For the terminal: answer the folder-trust prompt once in an interactive 2.1.308 session here, or update the PATH install.
+1. **Desktop check (user's eyes)**: in a fresh desktop session, before the first prompt, the lean-gate band (`lean-gate: N extensions off ...`, Manage, Hide) and the status entries (usage-meter's line, `lean: N off · ~X tok`) beside the caveman line; then `/lean` (pane and `list`, which shows the desktop's providers), an off connector's call refused, the desktop's own servers and the task list untouched.
+2. **Terminal check**: the folder-trust prompt of an interactive 2.1.308 session here must be answered once by the user; then a session started with no prompt shows the band, and `read_terminal` reads it. The PATH install (2.1.285) needs `claude update` before it loads either mod.
 3. At work: copy the mods folder in (config can be copied, not committed), add it as a folder marketplace, check the policy keys (`strictKnownMarketplaces`, `allowManagedHooksOnly`, mods allowed at all), confirm `rateLimitKinds`, set `monthlyBudgetUsd`, decide lean-gate's on-list there.
 4. lean-gate v0.2 ideas: optionally defer heavy built-ins (Artifact's 21.6k characters), a per-repo off-list, gating a classic plugin's hook context, keeping held texts across `/reload-plugins`.
 5. usage-meter v0.2: `/meter backfill`, PR counts via `gh`, an engine-versus-estimate line, the subagent cache TTL; skip writing a ledger for a session with no calls.
