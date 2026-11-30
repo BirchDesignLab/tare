@@ -22,6 +22,8 @@ node scripts/pricing/sync.mjs --check
 .\scripts\typecheck-mod.ps1 tare
 ```
 
+CI runs the plugin's checks twice: on a pinned Claude Code version (`plugin (pinned)`, the gate) and on the latest (`plugin (latest)`, advisory). If only the latest one is red, the engine changed, not your pull request; say so in the description and carry on.
+
 - A feature lives in `tare/hooks/features/<name>/` and its tests in `tare/tests/<name>/`. How one is built, and the rules the engine enforces, are in [tare/hooks/features/README.md](tare/hooks/features/README.md).
 - Files marked as generated (`tare/hooks/catalog.ts`, `tare/types/index.d.ts`, the generated blocks of `tare/hooks/register.tsx` and `tare/.claude-plugin/plugin.json`, `tare/hooks/shared/prices.ts`) come from `node scripts/build/manifest.mjs`; never edit them by hand.
 - Bump the version in `tare/.claude-plugin/plugin.json` (patch for a fix, minor for a feature or a changed default), run the generator again, and add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
