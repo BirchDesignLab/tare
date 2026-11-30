@@ -23,7 +23,7 @@ Not measured yet. `node <kit>/scripts/run-cost.mjs <run transcript dir>` prices 
 
 ## Turn it on
 
-It comes with Tare; there is nothing separate to install. The fleet level includes it: `/tare level fleet`, or set the `sdd` option to `on`. Then, in each repository, write a profile and run `/sdd install`; it needs Node 18+ and Claude Code's Workflow tool.
+It comes with Tare; there is nothing separate to install. The fleet level includes it: `/tare level fleet`, or set the `sdd` option to `on`. Then, in each repository, write a profile and run `/sdd install`; it needs Node 24.22.1 or later and Claude Code's Workflow tool.
 
 ## Commands
 

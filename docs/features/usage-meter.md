@@ -95,7 +95,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 
 **Cache writes** are priced at the TTL in force: for the main thread the shared `cacheTtl`, else `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else learned from the first idle gap over 5 minutes (handoff reads the learned value too); for subagents and workflow agents `subagentPromptCacheTtl`, else 5m. A backfill prices each write from the transcript's own 1h/5m split.
 
-**Backfill** runs `scripts/backfill.mjs` from the installed plugin over `<Claude config dir>/projects`. It needs Node 23.6 or later on PATH, runs in the background and toasts the totals (`--wait` answers with them, for `claude -p`). It leaves any ledger with calls alone; `--force` rebuilds only what an earlier backfill wrote; `--dry-run` writes nothing.
+**Backfill** runs `scripts/backfill.mjs` from the installed plugin over `<Claude config dir>/projects`. It needs Node 24.22.1 or later on PATH, runs in the background and toasts the totals (`--wait` answers with them, for `claude -p`). It leaves any ledger with calls alone; `--force` rebuilds only what an earlier backfill wrote; `--dry-run` writes nothing.
 
 **`/meter report`** covers spend, tokens, average context, cache hit, subagent and workflow share, commits and lines from `git log`, PRs from `gh`, and spend per commit and per merged PR.
 

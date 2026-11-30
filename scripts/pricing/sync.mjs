@@ -7,7 +7,7 @@
 //   node scripts/pricing/sync.mjs --check    exit 1 and name each target that has drifted (or lacks the markers)
 //   --root <dir>                             the folder holding tare/ (default: this repo)
 //
-// No dependencies; Node 18 or later.
+// No dependencies; Node 24.22.1 or later.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
