@@ -28,8 +28,6 @@ export type CatalogEntry = {
   readonly shared: readonly string[]
   /** Skills it ships under tare/skills/, hidden while it is off. */
   readonly skills: readonly string[]
-  /** Whether its hooks module (hooks/features/<name>/index.ts) exists yet. */
-  readonly isPorted: boolean
 }
 
 export const DEFAULT_LEVEL: Level = 'core'

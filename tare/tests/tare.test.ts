@@ -43,7 +43,6 @@ describe('/tare', () => {
     const text = await run($, '')
     expect(text).toStartWith(`tare ${VERSION} at level core`)
     expect(text).toContain('on  usage-meter (from core): cost in the status entry')
-    expect(text).not.toContain('not ported yet')
     expect(text).toContain('off radar (from flow)')
     expect(text).toContain('off sdd (from fleet)')
     expect(text).not.toContain('_probe')

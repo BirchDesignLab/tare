@@ -365,6 +365,37 @@ test('editRescue off: no retry', solo('papercut', { editRescue: false }), async 
   expect(w.tools).toHaveLength(1)
 })
 
+// The hints see the rescue's second Edit: it starts while the first runs, so the response is a batch of two and
+// the lone-edit streak starts over. Three plain Edits after it are the control: the hint lands on the third.
+test('a rescued Edit and its retry are one response of two Edits to the hints: no lone-edit streak builds on them', solo('papercut'), async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-10-23T10:00:00Z') })
+  const file = 'C:\\git\\demo\\a.txt'
+  const w = world(on, { files: { [file]: 'one\r\ntwo\r\n' } })
+  let isMissing = true
+  w.editReply = input => (isMissing && input.old_string === 'one\ntwo' ? NOT_FOUND : { result: { filePath: file } })
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  const rows: string[] = []
+  for (let i = 0; i < 6; i++) {
+    isMissing = i < 3
+    const first = w.tools.length
+    await $.tool.call({ tool: 'Edit', file_path: file, old_string: 'one\ntwo', new_string: 'uno\ndos' })
+    const id = w.tools[first]?.tool_use_id as string
+    const row = await $.session.append({
+      message: { type: 'user', role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'edited' }] },
+      door: 'tool-result',
+      origin: { kind: 'tool', tool: 'Edit' },
+      uuid: `row-${id}`,
+    } as never)
+    rows.push(JSON.stringify(row.message?.content))
+    await clock.advance(5_000)
+  }
+  // Three rescued (two engine Edits each), then three that applied as sent.
+  expect(w.tools.filter(t => t.tool === 'Edit')).toHaveLength(9)
+  expect(rows.map(r => r.includes('papercut: edit #'))).toEqual([false, false, false, false, false, true])
+  expect(rows[5]).toContain('papercut: edit #3 on its own in a row')
+})
+
 test('bash: unbalanced quotes are refused with the heredoc hint and the bypass', solo('papercut'), async ($, on) => {
   const w = world(on)
   await $.session.start(START)

@@ -240,7 +240,7 @@ export const composeCatalog = (features, shared = [], version = '0.0.0') =>
       f =>
         `  { name: ${q(f.name)}, id: ${q(f.id)}, title: ${q(f.title)}, level: ${q(f.level)}, blurb: ${q(f.blurb)}, options: ${list(Object.keys(f.options))}, shared: ${list(
           shared.filter(s => s.usedBy.includes(f.name)).map(s => s.field),
-        )}, skills: ${list(f.skills)}, isPorted: ${f.entry !== undefined} },`,
+        )}, skills: ${list(f.skills)} },`,
     ),
     ']',
     '',
