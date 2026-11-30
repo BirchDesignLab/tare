@@ -24,7 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.x
+          check-latest: true
+      - name: Node 24.22.1 or later
+        run: node -e "const [a,b,c]=process.versions.node.split('.').map(Number); if (a!==24 || b<22 || (b===22 && c<1)) { console.error('Node '+process.versions.node+' is older than 24.22.1'); process.exit(1) } console.log('Node '+process.versions.node)"
       - name: git identity for the checks that make throwaway repositories
         run: |
           git config --global user.name ci
@@ -48,7 +51,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.x
+          check-latest: true
+      - name: Node 24.22.1 or later
+        run: node -e "const [a,b,c]=process.versions.node.split('.').map(Number); if (a!==24 || b<22 || (b===22 && c<1)) { console.error('Node '+process.versions.node+' is older than 24.22.1'); process.exit(1) } console.log('Node '+process.versions.node)"
       - run: npm install -g @anthropic-ai/claude-code
       - run: claude --version
       - run: claude plugin validate .
