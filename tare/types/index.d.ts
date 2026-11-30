@@ -351,7 +351,7 @@ export type Info = {
 }
 
 // ---- handoff
-// handoff's $.state values (from mods/handoff/types/index.d.ts).
+// handoff's $.state values.
 
 /** A handoff written and saved: what the review pane shows. */
 export type HandoffDraft = {
@@ -417,7 +417,7 @@ declare module 'claude-code' {
       hold: Hold | null
       /** Holds of the other live sessions, by session id, for the switchboard's buttons. */
       holds: Record<string, Hold>
-      /** `/meter demo band-*`: one sample row drawn by the band beside the real ones, until Hide or `/meter demo off`. Was `demo` in the mod. */
+      /** `/meter demo band-*`: one sample row drawn by the band beside the real ones, until Hide or `/meter demo off`. */
       usageMeterDemo: Alert | null
       // lean-gate
       view: GateView | null
@@ -444,7 +444,7 @@ declare module 'claude-code' {
       draft: HandoffDraft | null
       /** What is being written now, for the pane; null when idle. */
       busy: string | null
-      /** A sample handoff the demo pane shows in place of the real one; never written to disk. (The mod's `demo`.) */
+      /** A sample handoff the demo pane shows in place of the real one; never written to disk. */
       handoffDemo: HandoffDraft | null
       // inbox-batcher
       manager: boolean

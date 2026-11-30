@@ -29,7 +29,7 @@ From the transcript, the same resumed 300k session condensed to 53k tokens of in
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. It is in the flow level: `/tare level flow` turns it on with the rest of that level, or set `handoff` to `on` to have it at any level. The Hand off button and Hand off instead need the usage meter on too; without it, `/handoff` is the way in.
+It comes with Tare; there is nothing separate to install. It is in the flow level: `/tare level flow` turns it on with the rest of that level, or set `handoff` to `on` to have it at any level. The Hand off button and Hand off instead need the usage meter on too; without it, `/handoff` is the way in.
 
 ## Commands
 

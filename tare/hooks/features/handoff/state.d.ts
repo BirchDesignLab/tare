@@ -1,4 +1,4 @@
-// handoff's $.state values (from mods/handoff/types/index.d.ts).
+// handoff's $.state values.
 
 /** A handoff written and saved: what the review pane shows. */
 export type HandoffDraft = {
@@ -28,6 +28,6 @@ export interface State {
   draft: HandoffDraft | null
   /** What is being written now, for the pane; null when idle. */
   busy: string | null
-  /** A sample handoff the demo pane shows in place of the real one; never written to disk. (The mod's `demo`.) */
+  /** A sample handoff the demo pane shows in place of the real one; never written to disk. */
   handoffDemo: HandoffDraft | null
 }

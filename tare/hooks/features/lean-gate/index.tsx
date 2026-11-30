@@ -1,6 +1,6 @@
-// lean-gate, ported from mods/lean-gate: a hard off switch for extensions (MCP servers, plugin and claude.ai skills,
+// lean-gate: a hard off switch for extensions (MCP servers, plugin and claude.ai skills,
 // plugin hook contexts, plugin agents, other mods), heavy built-in tools behind ToolSearch, trimmed built-in
-// descriptions, and /lean with its pane. Inside tare it gates no sibling: tare's features follow the level, and tare
+// descriptions, and /lean with its pane. It gates none of tare's own parts: tare's features follow the level, and tare
 // itself has no group (policy.ts). Its fleet skills are hidden by fleet.ts, which the entry module wires.
 
 import { atom, read, update } from 'claude-code'

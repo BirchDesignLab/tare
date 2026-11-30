@@ -6,20 +6,12 @@ The project's front page, with the measurements and the platform notes, is the [
 
 ## Install
 
-In a session:
-
-```
-/plugin install tare --marketplace BirchDesignLab/tare
-```
-
-Or from a shell:
-
 ```
 claude plugin marketplace add BirchDesignLab/tare
 claude plugin install tare@tare
 ```
 
-Coming from the twelve separate plugins: see [the root README](../README.md#coming-from-the-twelve-separate-plugins).
+Coming from the standalone plugins Tare replaced (usage-meter, lean-gate and the rest, installed from the old `generic-build-tools` marketplace)? Disable them before installing, so their settings are still in place for the one-time migration at the first session; `/tare doctor` lists any that are still installed.
 
 ## Levels
 

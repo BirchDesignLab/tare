@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tare's usage-meter backfill (from mods/usage-meter): builds a ledger for every past session from its Claude Code transcripts, the way
+// tare's usage-meter backfill: builds a ledger for every past session from its Claude Code transcripts, the way
 // scripts/analysis/session-costs.mjs splits them: main thread (<id>.jsonl), subagents (<id>/subagents/agent-*.jsonl)
 // and workflow agents (<id>/subagents/workflows/wf_*/agent-*.jsonl).
 // The hooks module has no Node and reads at most 4 MiB per $.fs call, so /meter backfill runs this script.
@@ -18,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 
-// The mod's modules import each other without an extension, as its bundler allows.
+// The feature's modules import each other without an extension, as its bundler allows.
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (/^\.\.?\//.test(specifier) && path.extname(specifier) === '' && context.parentURL?.endsWith('.ts')) {
@@ -226,7 +226,7 @@ for (let i = 0; i < files.length; i++) {
     continue
   }
   if (!DRY) {
-    // An empty ledger the live mod left (v0.1 wrote one per session) is replaced where it lay.
+    // An empty ledger the live meter left (v0.1 wrote one per session) is replaced where it lay.
     if (prior !== undefined && prior.file !== l.path) fs.rmSync(prior.file, { force: true })
     fs.mkdirSync(path.dirname(l.path), { recursive: true })
     fs.writeFileSync(l.path, JSON.stringify(l))

@@ -135,7 +135,7 @@ export const isReadOnlyCall = (tool: string, command: string | undefined): boole
   return false
 }
 
-/** What one call looked like to the coach. */
+/** What one call looked like to the hints. */
 export type Look = {
   tool: string
   command?: string
@@ -249,7 +249,7 @@ export class Observer {
   }
 }
 
-/** The line appended to the result. `radar` says whether the radar mod is loaded. */
+/** The line appended to the result. `radar` says whether the radar feature is on. */
 export const hintText = (hit: Hit, radar: boolean): string => {
   switch (hit.kind) {
     case 'sleep':

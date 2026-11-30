@@ -30,7 +30,7 @@ Trimming five built-in descriptions on top: 39,337 to 36,878 input tokens (-2.46
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. It is in the core level, the default, so it is on from the first session. Set `leanGate` to `off` to drop it, or to `on` to keep it whatever the level.
+It comes with Tare; there is nothing separate to install. It is in the core level, the default, so it is on from the first session. Set `leanGate` to `off` to drop it, or to `on` to keep it whatever the level.
 
 ## Commands
 
@@ -64,7 +64,7 @@ Every other choice is a `/lean` command, kept in Tare's store as `on` and `off` 
 | Off | Everything you installed or connected: MCP servers and connectors, plugin and claude.ai skills, plugin hook context, plugin agents and your own, other mods |
 | Untouched | Built-in skills and agents; managed and bundled extensions; the desktop app's own servers (`ccd_*`, browser, terminal, computer use); Tare itself |
 
-Tare's own features are not groups here: the level and each feature's option decide them. lean-gate never lists or gates Tare's mod, skills, agent types or tools.
+Tare's own features are not groups here: the level and each feature's option decide them. lean-gate never lists or gates Tare's own hooks module, skills, agent types or tools.
 
 </details>
 

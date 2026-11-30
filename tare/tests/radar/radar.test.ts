@@ -155,7 +155,7 @@ describe('watch', () => {
   })
 })
 
-// ---- the mod in a session ----
+// ---- radar in a session ----
 
 type World = {
   argvs: string[][]

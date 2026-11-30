@@ -1,4 +1,4 @@
-// /tare check: the old suite mod's surface check, keyed by feature, always available. Its catalog lists each feature's
+// /tare check: the surface check, keyed by feature, always available. Its catalog lists each feature's
 // demo surfaces from the feature's own DEMO_IDS.
 
 import { describe, expect, mock, test } from 'claude-code/testing'
@@ -57,7 +57,7 @@ describe('catalog and report', () => {
     expect([...CHECK_FEATURES]).toEqual(order.filter(name => CHECK_FEATURES.includes(name)))
     for (const id of METER_DEMOS) expect(CHECKS.find(c => c.id === `usage-meter/${id}`)?.how).toEqual({ kind: 'demo', args: `demo ${id}` })
     for (const id of HANDOFF_DEMOS) expect(CHECKS.some(c => c.id === `handoff/${id}`)).toBe(true)
-    // papercut (coach's hints) has no demo: a look row says how to see one.
+    // papercut (its waste hints) has no demo: a look row says how to see one.
     expect(CHECKS.filter(c => c.feature === 'papercut').map(c => c.how.kind)).toEqual(['look'])
     expect(new Set(CHECKS.map(c => c.id)).size).toBe(CHECKS.length)
     for (const c of CHECKS) expect(order).toContain(c.feature)

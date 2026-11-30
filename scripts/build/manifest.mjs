@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Composes tare's generated parts from its feature folders, so each feature is ported by touching its own folder:
+// Composes tare's generated parts from its feature folders, so a feature is added or changed by touching its own folder:
 //
 //   tare/hooks/features/<name>/feature.json   name, title, level, order, blurb[, skills, band]   (required)
 //   tare/hooks/features/<name>/options.json   the feature's userConfig fields, bare          (optional)
 //   tare/hooks/features/<name>/state.d.ts     its $.state types and `export interface State` (optional)
-//   tare/hooks/features/<name>/index.ts(x)    its hooks module, exporting `register`         (optional until ported)
+//   tare/hooks/features/<name>/index.ts(x)    its hooks module, exporting `register`         (optional: without it the feature is only listed)
 //
 //   tare/hooks/shared/options.json            options several features read, each with `usedBy` (optional)
 //   tare/hooks/shared/state.d.ts              the entry module's own $.state values (optional)
@@ -336,7 +336,7 @@ export const pricesAsOf = table =>
 const pricesHead = table =>
   [
     '// The price table and the model families: one copy of scripts/pricing/prices.json. scripts/pricing/sync.mjs writes',
-    '// the block between the markers (as in the mods); scripts/build/manifest.mjs writes this whole file, the date too.',
+    '// the block between the markers (sync.mjs); scripts/build/manifest.mjs writes this whole file, the date too.',
     '',
     '/** When the table was taken (prices.json), for /tare doctor. */',
     `export const PRICES_AS_OF = ${q(pricesAsOf(table))}`,
@@ -431,8 +431,8 @@ const main = () => {
   if (errors.length > 0) console.error(`tare manifest errors:\n  ${errors.join('\n  ')}`)
   if (drifted.length > 0) console.error(`tare generated files out of date:\n  ${drifted.join('\n  ')}\nrun: node scripts/build/manifest.mjs`)
   if (errors.length > 0 || drifted.length > 0) process.exit(1)
-  const ported = features.filter(f => f.entry !== undefined).length
-  console.log(`tare manifest ${isCheck ? 'in sync' : 'written'}: ${features.length} features, ${ported} ported`)
+  const withModule = features.filter(f => f.entry !== undefined).length
+  console.log(`tare manifest ${isCheck ? 'in sync' : 'written'}: ${features.length} features, ${withModule} with a hooks module`)
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) main()

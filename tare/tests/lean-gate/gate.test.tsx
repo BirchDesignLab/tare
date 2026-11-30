@@ -1,6 +1,5 @@
-// lean-gate's tests, ported from mods/lean-gate/tests: tare mounted with lean-gate on and every other feature off.
-// The old mod's sibling tests are gone with the sibling logic (tare's features follow its level); fleet.test.tsx
-// covers the fleet skills and tare's own extensions.
+// lean-gate's tests: tare mounted with lean-gate on and every other feature off. tare's own features follow its level,
+// not lean-gate's lists; fleet.test.tsx covers the fleet skills and tare's own extensions.
 
 import { describe, expect, test } from 'claude-code/testing'
 

@@ -29,7 +29,7 @@ tare runs no server, phones home to no one and sends no telemetry. What it recor
 
 `<Claude config dir>` is `CLAUDE_CONFIG_DIR` when set, else `~/.claude`. A ledger holds token counts, prices, model names, repo and branch names, subagent descriptions and timings; not prompts, replies or code. handoff's files and compaction spans do hold conversation text: keep `docs/handoffs/` out of a public repo if your sessions are private.
 
-At its first session tare reads the store files of the old lean-gate and usage-meter plugins, if present, to carry their settings over. It never changes or deletes them.
+At its first session tare reads the store files of the standalone lean-gate and usage-meter plugins, if they are still installed, to carry their settings over. It never changes or deletes them.
 
 ## Reporting a vulnerability
 

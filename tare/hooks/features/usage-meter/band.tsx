@@ -18,7 +18,7 @@ import { rebuildCost } from './pricing'
 import type { Alert, Ledger, State } from './state'
 
 const alertsAtom = atom({ plugin: 'tare', key: 'alerts' } as const, [] as State['alerts'])
-// `demo` in the mod: renamed with the feature id, as several features had a `demo` key.
+// Keyed `usageMeterDemo`: every feature that has a demo prefixes its key with its id.
 const demoAtom = atom({ plugin: 'tare', key: 'usageMeterDemo' } as const, null as State['usageMeterDemo'])
 const dismissedAtom = atom({ plugin: 'tare', key: 'dismissed' } as const, [] as State['dismissed'])
 const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['hold'])

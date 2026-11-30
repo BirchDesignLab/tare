@@ -1,4 +1,4 @@
-// Ported from mods/handoff/tests/handoff.test.tsx: tare with handoff on and every other feature off.
+// handoff's tests: tare with handoff on and every other feature off.
 
 import type { ModelUsage, On, SessionMessage } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
@@ -186,11 +186,11 @@ test('a cold cache hands off from the condensed transcript with one completion, 
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_23 })
   const messages: SessionMessage[] = [
-    { role: 'user', text: 'Build the radar mod.', toolUses: [] },
+    { role: 'user', text: 'Build the radar feature.', toolUses: [] },
     {
       role: 'assistant',
       text: 'Running the tests.',
-      toolUses: [{ tool_use_id: 'tu1', tool: 'Bash', input: { command: 'claude plugin test mods/radar' }, text: '12 pass' }],
+      toolUses: [{ tool_use_id: 'tu1', tool: 'Bash', input: { command: 'claude plugin test tare' }, text: '12 pass' }],
     },
   ]
   world(on, files, [], messages)
@@ -217,7 +217,7 @@ test('a cold cache hands off from the condensed transcript with one completion, 
   expect(forks).toBe(0)
   expect(asked).toHaveLength(1)
   expect(asked[0]?.model).toBe('claude-opus-5-5')
-  expect(asked[0]?.prompt).toContain('-> Bash command: claude plugin test mods/radar\n<- 12 pass')
+  expect(asked[0]?.prompt).toContain('-> Bash command: claude plugin test tare\n<- 12 pass')
   expect(asked[0]?.prompt).toContain('The format (docs/handoffs/ holds no handoff yet):')
   expect(files.has(`${DIR}/10-23-26-radar.md`)).toBe(true)
 })

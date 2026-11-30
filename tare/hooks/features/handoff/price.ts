@@ -4,7 +4,7 @@ import { FALLBACK, FALLBACK_NAME, LIST_PRICES } from '../../shared/prices'
 import type { Price } from '../../shared/prices'
 
 // For the review pane's one line and the cold-resume toast; usage-meter's ledger stays the record. The table is
-// tare's shared one (shared/prices.ts); these helpers are handoff's own, as the mod built them on its copy.
+// tare's shared one (shared/prices.ts); these helpers are handoff's own.
 
 /** A price and whether it is a guess: a model no row matches is priced as FALLBACK. */
 export type Priced = { usd: number; isEstimate: boolean }

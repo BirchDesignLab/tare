@@ -1,4 +1,4 @@
-// inbox-batcher, ported from mods/inbox-batcher: for a manager session with lanes, holds peer messages while idle and
+// inbox-batcher: for a manager session with lanes, holds peer messages while idle and
 // delivers one digest; checks lanes' stop messages against the one-message format.
 
 import { atom, read, update } from 'claude-code'

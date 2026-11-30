@@ -1,6 +1,6 @@
 // usage-meter in tare: a local ledger of every model call, the status segment, the alerts band, the /meter pane; a
 // cache keeper, price tags before cache breakers, a switchboard of live sessions, /meter waste, turn receipts, a
-// budget stop and /meter ask. Ported from mods/usage-meter 1.5.0; its register.tsx is split by concern:
+// budget stop and /meter ask. The code is split by concern:
 //
 //   live.ts        module state (S), atoms, constants, config     disk.ts      ledgers, hold files, the month view
 //   statusline.ts  the status segment and the tick                band.tsx     alerts and the band's rows

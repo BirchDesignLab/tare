@@ -33,7 +33,7 @@ The waste hints: not measured yet. The hint ledger counts how often each pattern
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. The flow level includes it: `/tare level flow`, or set the `papercut` option to `on`.
+It comes with Tare; there is nothing separate to install. The flow level includes it: `/tare level flow`, or set the `papercut` option to `on`.
 
 ## Commands
 

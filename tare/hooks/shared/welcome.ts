@@ -1,5 +1,4 @@
-// One welcome toast for the plugin. Six mods each kept `welcomed: true` in their own store and toasted on their
-// first session; in tare the store is one, so features drop their own welcome and the entry module toasts once,
+// One welcome toast for the plugin. The store is one for the whole plugin, so features have no welcome of their own: the entry module toasts once,
 // naming the features turned on since the last welcome (a level raised later gets its own short toast).
 
 import type { EngineInterface } from 'claude-code'
@@ -7,7 +6,7 @@ import type { EngineInterface } from 'claude-code'
 /** The store key: the names of the features already welcomed. */
 export const WELCOMED_KEY = 'welcomed'
 
-/** The names a stored value holds; anything that is not a list of strings (a mod's old `true`) is none. */
+/** The names a stored value holds; anything that is not a list of strings (an old `true`) is none. */
 export const welcomedOf = (stored: unknown): string[] =>
   Array.isArray(stored) ? stored.filter((x): x is string => typeof x === 'string') : []
 

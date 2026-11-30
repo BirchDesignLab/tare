@@ -1,4 +1,4 @@
-// Check 3 (the working notes section 6): after the first main-thread turn of a resumed session, one
+// Check 3 of the handoff-fork probe: after the first main-thread turn of a resumed session, one
 // $.model.fork writes the session's handoff. log.json (beside .claude-plugin/) holds the fork's usage;
 // fork-handoff.md its text. prompt.txt in the plugin root overrides the prompt.
 import type { Register } from 'claude-code'

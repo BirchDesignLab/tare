@@ -1,5 +1,5 @@
 // tare's one hooks module. Each feature lives in hooks/features/<name>/ and exports `register(on, options, ctx)`;
-// this module imports every ported feature statically and calls it only when the feature is on at the level in force
+// this module imports every feature statically and calls it only when the feature is on at the level in force
 // (or its override says on). Changing an option reloads the plugin, and this runs again with the new options.
 //
 // The import list, the calls and the ranked band between the generated markers are written by

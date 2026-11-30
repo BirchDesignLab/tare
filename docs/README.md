@@ -19,7 +19,6 @@ One page per feature: what it does, what you see, its command, options and limit
 | File | What it is |
 |---|---|
 | [desktop-check-steps.md](desktop-check-steps.md) | What each row of the `/tare check` pane tests in the Claude desktop app, and when to mark it Wrong. |
-| [internal/](internal) | Dated working notes from building the twelve separate plugins that became tare: discovery, design notes, desktop parity, ideas and session handoffs. Kept for history; not maintained. Where they disagree with a current page, the page is right. |
-| [screenshots/](screenshots) | Earlier captures of the separate plugins, not used by current pages. Current images are in [assets/](../assets) and [features/assets/](features/assets). |
+| [../scripts/probes/handoff-fork/RESULTS.md](../scripts/probes/handoff-fork/RESULTS.md) | The measured run behind handoff's cache-written handoff. |
 
 Repo-level pages live at the root: [README](../README.md), [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [CHANGELOG](../CHANGELOG.md).

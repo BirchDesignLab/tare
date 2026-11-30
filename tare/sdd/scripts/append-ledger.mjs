@@ -1,6 +1,6 @@
 // append-ledger.mjs: append the ledgerLines of an sdd-task or sdd-wave Workflow result to a ledger.
 // The workflows compute the ledger lines and return them; the controller appends them (no agent
-// writes the ledger). Generic port of a ledger appender. Node only, no dependencies.
+// writes the ledger). Node only, no dependencies.
 //
 // Usage (PowerShell or Git Bash):
 //   node <kit>/scripts/append-ledger.mjs <workflow-output-file> <ledgerPath> [--create]

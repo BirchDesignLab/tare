@@ -80,7 +80,7 @@ describe('welcome', () => {
     const w = world(on)
     await $.session.start(START)
     await $.session.start(START)
-    // The probe is manual and never welcomed; with no ported feature on, nothing is toasted.
+    // The probe is manual and never welcomed; with no feature on, nothing is toasted.
     expect(w.toasts).toEqual([])
   })
 })

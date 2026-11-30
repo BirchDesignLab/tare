@@ -1,4 +1,4 @@
-// radar: zero-token watcher for git, the branch's PR and CI. Ported from mods/radar/hooks/register.ts: the status
+// radar: zero-token watcher for git, the branch's PR and CI. The status
 // entry is tare's `radar` segment, log and guard are shared, the welcome toast is the entry module's.
 // The hosted side has two providers (provider.ts): GitHub through gh, as radar always read it, and Azure DevOps
 // through az and its azure-devops extension (azure.ts).

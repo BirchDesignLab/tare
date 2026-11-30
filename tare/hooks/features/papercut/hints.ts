@@ -1,5 +1,5 @@
-// papercut's hints, ported from mods/papercut: one line on the tool result where waste starts (waits, sed slices, lone
-// edits, repeat git status). Rate-limited, every hint kept in a ledger under ~/.claude/coach (coach's folder, kept).
+// papercut's hints: one line on the tool result where waste starts (waits, sed slices, lone
+// edits, repeat git status). Rate-limited, every hint kept in a ledger under ~/.claude/coach (the folder name is kept so existing ledgers stay readable).
 
 import type { EngineInterface, On, PluginOptions } from 'claude-code'
 
@@ -82,7 +82,7 @@ const offer = async ($: Engine, toolUseId: string, agent: string, hit: Hit, now:
     return
   }
   limiter.record(hit.kind, now)
-  // coach looked for the radar mod's /radar command; in tare radar is a feature.
+  // The hint names /radar only when the radar feature is on.
   const text = hintText(hit, who.isOn('radar'))
   for (const [id, p] of pending) if (now - p.at > PENDING_TTL_MS) pending.delete(id)
   pending.set(toolUseId, { text, at: now })

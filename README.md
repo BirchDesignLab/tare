@@ -102,19 +102,9 @@ No overall saving is claimed: a before-and-after census of real sessions has not
 
 ## Developing
 
-tare is read from `tare/`: edit it, then `/reload-plugins` in a session. Load the plugin-authoring skill before touching a feature. The checks:
+Tare is one person's project, kept to a narrow scope. Issues with bug reports and ideas are welcome; for a change, please open an issue first. [CONTRIBUTING.md](CONTRIBUTING.md) says how that works and lists the checks a pull request runs. Forks are welcome too (MIT).
 
-```
-claude plugin validate tare
-claude plugin test tare
-node scripts/build/manifest.mjs --check
-node scripts/pricing/sync.mjs --check
-.\scripts\typecheck-mod.ps1 tare
-```
-
-- A feature lives in `tare/hooks/features/<name>/`, its tests in `tare/tests/<name>/`. The contract is [tare/hooks/features/README.md](tare/hooks/features/README.md).
-- Brand assets: `node scripts/brand/build-all.mjs`. Demo casts: `node scripts/screenshots/build-casts.mjs`.
-- [CONTRIBUTING.md](CONTRIBUTING.md) has the whole workflow.
+tare is read from `tare/`: edit it, then `/reload-plugins` in a session. A feature lives in `tare/hooks/features/<name>/`, its tests in `tare/tests/<name>/`; [how a feature is built](tare/hooks/features/README.md). Brand assets: `node scripts/brand/build-all.mjs`. Demo casts: `node scripts/screenshots/build-casts.mjs`.
 
 ## More
 

@@ -1,7 +1,7 @@
 // lean-gate's rules, kept pure: which group each extension belongs to, whether it is on, and the
 // engine's listings with what is off taken out. index.tsx holds the state and the hooks.
 //
-// Inside tare, lean-gate gates no sibling: tare's own features follow its level, and tare itself (its mod, skills,
+// lean-gate gates none of tare's own parts: tare's own features follow its level, and tare itself (its mod, skills,
 // agents and tools: `plugin:tare`) has no group, so it is always on and never listed. Its fleet skills are hidden by
 // the level instead (fleet.ts).
 
@@ -23,9 +23,9 @@ export type Where = 'global' | 'repo' | 'off' | 'off-repo'
 export type HookOwner = { plugin: string; events: string[] }
 
 /**
- * Nothing is on by default. The old mod kept its siblings usage-meter and tiering-guard on (`mod:`/`plugin:` keys);
- * in tare they are features of tare itself, which has no group and is always on, so those keys name nothing. The
- * one-time store migration (shared/migrate.ts) drops them from an on-list carried over.
+ * Nothing is on by default. usage-meter and tiering-guard are features of tare itself, which has no group and is
+ * always on; a `mod:`/`plugin:` key naming them (an on-list carried over from the standalone plugins) names nothing,
+ * and the one-time store migration (shared/migrate.ts) drops it.
  */
 export const DEFAULT_ON: OnList = {
   global: [],
@@ -34,14 +34,14 @@ export const DEFAULT_ON: OnList = {
 }
 
 /**
- * The keys each defaults version turned on, for stores made before it. The old mod's steps all named siblings
- * (v2 turned on tiering-guard), now tare's own features: none is left. Kept so a later default has a place to go;
+ * The keys each defaults version turned on, for stores made before it. The earlier steps all named usage-meter and
+ * tiering-guard (v2 turned on tiering-guard), now tare's own features: none is left. Kept so a later default has a place to go;
  * the store's `defaults` says which steps a store has had, so a key the person turns off is not turned on again.
  */
 export const ADDED_DEFAULTS: Record<number, readonly string[]> = {}
 /**
- * The store's `defaults`. v3 was the old mod's siblings-on version; tare keeps the number so a store copied in from
- * the old mod migrates nothing again, and has no sibling step.
+ * The store's `defaults`. v3 was the version that turned usage-meter and tiering-guard on; tare keeps the number so a
+ * store copied in from the standalone lean-gate migrates nothing again.
  */
 export const DEFAULTS_VERSION = 3
 

@@ -1,13 +1,14 @@
-// Check 3 (the working notes section 6): copies a transcript up to just before the main-thread assistant message
+// Check 3 of the handoff-fork probe: copies a transcript up to just before the main-thread assistant message
 // that holds row <line> (cut before that message's first row), under a new session id, so `claude --resume <new id>`
 // opens the session as it stood before it wrote its handoff.
 // Usage: node scripts/probes/handoff-fork/truncate.mjs <session id> <line> [projects dir]
+// The default projects folder is the current folder's, named the way Claude Code names it: separators and colon become `-`.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-const [id, lineArg, dir = join(homedir(), '.claude', 'projects', 'C--git-genericBuildTools')] = process.argv.slice(2)
+const [id, lineArg, dir = join(homedir(), '.claude', 'projects', process.cwd().replace(/[\\/:]/g, '-'))] = process.argv.slice(2)
 const lines = readFileSync(join(dir, `${id}.jsonl`), 'utf8').split('\n')
 const at = Number(lineArg)
 const msgId = JSON.parse(lines[at]).message?.id

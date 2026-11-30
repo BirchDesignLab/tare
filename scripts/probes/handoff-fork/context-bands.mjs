@@ -1,5 +1,5 @@
-// Baseline for handoff autopilot (idea 2): main-thread calls and their list-price cost by context size, per week.
-// Why: the handoff mod's claim is fewer calls at 300k+. Run it before and some weeks after install and compare
+// Baseline for handoff: main-thread calls and their list-price cost by context size, per week.
+// Why: handoff's claim is fewer calls at 300k+. Run it before and some weeks after install and compare
 // the 300k+ share; waste-census.mjs has no context bands.
 // Usage: node scripts/probes/handoff-fork/context-bands.mjs [--since YYYY-MM-DD] [--root <projects dir>]
 import { readFileSync, readdirSync, statSync } from 'node:fs'

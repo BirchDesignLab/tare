@@ -4,6 +4,10 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+### Changed
+
+- Docs and code comments describe the one plugin; CONTRIBUTING.md is rewritten and `tare/hooks/features/README.md` is now "How a feature is built". The handoff-fork and fork-refresh probe scripts default to the current folder's Claude Code project folder.
+
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 
 The twelve plugins become one, `tare`, installed with `claude plugin install tare@tare`. Its features switch on in three cumulative levels: **core** (usage-meter, lean-gate, tiering-guard), **flow** (+ radar, papercut, shadow-undo, handoff) and **fleet** (+ inbox-batcher, fleet-skills, sdd).

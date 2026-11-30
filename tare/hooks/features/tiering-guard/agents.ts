@@ -1,4 +1,4 @@
-// The tiered agent types. The mod shipped them as agents/*.md; tare registers them with $.agent.register at
+// The tiered agent types. They are registered (not shipped as agents/*.md) with $.agent.register at
 // session.start, only while the feature is on (a plugin's agents/ folder loads whatever the level). Each spec is the
 // file's frontmatter plus its body as `prompt`, unchanged: no `tools` (every tool the parent has), as the files had.
 // Their full names are `tare:<name>`.
@@ -52,7 +52,7 @@ export const AGENTS: readonly TierSpec[] = [
   },
 ]
 
-/** The plugin that owns the types now; `tiering-guard:` names (the mod's) are still recognised as tiered. */
+/** The plugin that owns the types now; `tiering-guard:` names (from the standalone plugin) are still recognised as tiered. */
 export const PLUGIN_PREFIX = 'tare:'
 export const OLD_PREFIX = 'tiering-guard:'
 

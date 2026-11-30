@@ -1,4 +1,4 @@
-// handoff (from mods/handoff): a fork writes the session's handoff from the prompt cache, a pane reviews it, Start
+// handoff: a fork writes the session's handoff from the prompt cache, a pane reviews it, Start
 // fresh clears and fills the box with its resume prompt. Compactions keep the span they drop, searchable by the
 // recall tool (mcp__tare__recall).
 

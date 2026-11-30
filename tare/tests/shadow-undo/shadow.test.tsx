@@ -352,7 +352,7 @@ test('session end deletes this session\'s refs', solo('shadow-undo'), async ($, 
 describe('demo words', () => {
   test('demo is the first word, whatever follows; ids, off, nothing and strangers', () => {
     expect(demoWords('demo')).toBe('')
-    // The shared demoWords trims what follows `demo` (the mod's kept the trailing space; parsing trimmed it anyway).
+    // The shared demoWords trims what follows `demo` (a kept trailing space would parse the same).
     expect(demoWords(' DEMO  pane ')).toBe('pane')
     expect(demoWords('3')).toBeNull()
     expect(demoWords('list')).toBeNull()

@@ -22,7 +22,7 @@ Not measured yet. Running [`node scripts/analysis/waste-census.mjs --detail "pol
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. It is in the flow level: `/tare level flow` turns it on with the rest of that level, or set `radar` to `on` to have it at any level. `gh`, signed in, adds the PR and CI on GitHub; on Azure DevOps, `az` with its azure-devops extension does (see Providers). Without either, radar watches git only.
+It comes with Tare; there is nothing separate to install. It is in the flow level: `/tare level flow` turns it on with the rest of that level, or set `radar` to `on` to have it at any level. `gh`, signed in, adds the PR and CI on GitHub; on Azure DevOps, `az` with its azure-devops extension does (see Providers). Without either, radar watches git only.
 
 ## Providers
 

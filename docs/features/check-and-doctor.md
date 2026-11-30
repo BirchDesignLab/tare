@@ -20,7 +20,7 @@ Not measured yet. Timing one full sitting of the check with Show against bringin
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. Both commands work at every level, even with every feature off.
+It comes with Tare; there is nothing separate to install. Both commands work at every level, even with every feature off.
 
 ## Commands
 
