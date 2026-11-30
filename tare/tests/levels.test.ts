@@ -13,7 +13,6 @@ const F = (name: string, level: CatalogEntry['level'], options: string[] = []): 
   options,
   shared: [],
   skills: [],
-  isPorted: true,
 })
 
 const SAMPLE = [F('usage-meter', 'core'), F('radar', 'flow', ['gitSeconds']), F('inbox-batcher', 'fleet'), F('_probe', 'manual')]

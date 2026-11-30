@@ -110,7 +110,7 @@ The hints only observe; they never change or deny a call. When a pattern passes 
 - **Windows-only rules.** Command length and Python encoding fire only where the host's `OS` is `Windows_NT`. On macOS and Linux they never fire.
 - **PowerShell 5.1 rule.** It fires only where the PowerShell tool is Windows PowerShell 5.1, by `papercutPowershellEdition` or by detection. If detection guesses wrong, set it to `7` or `5.1`.
 - The 7,500 limit is a measurement on Windows, not a documented number: commands start to fail between 7,000 and 8,000 characters, and a few much longer ones ran fine.
-- Edit rescue retries through the tool again, so a permission mode that asks before each edit asks again for the retry. The waste hints do not count that retry as a second Edit.
+- Edit rescue retries through the tool again, so a permission mode that asks before each edit asks again for the retry. The waste hints see the retry as a second Edit in the same response, so a rescued Edit does not count towards the lone-edit hint and a streak of lone edits starts over after it (pinned by a test in `tare/tests/papercut/papercut.test.ts`).
 - Claude Code already matches an LF `old_string` against a CRLF file, so the line-endings step rarely fires; the whitespace step is the one that rescues.
 - The git rule reads the session's working directory; a command that `cd`s first is left alone.
 - Not covered: a wrong path for `ls` or Read, "File has not been read yet" before an Edit. The loop breaker catches them when they repeat.

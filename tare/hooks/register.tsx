@@ -71,7 +71,7 @@ export const register: Register = (on, options) => {
   resetStatus(statusOrder(CATALOG.map(f => f.name)))
   const isOn = (name: string): boolean => {
     const entry = CATALOG.find(f => f.name === name)
-    return entry !== undefined && entry.isPorted && enabled(entry, options)
+    return entry !== undefined && enabled(entry, options)
   }
   const onList = CATALOG.filter(f => f.level !== 'manual' && isOn(f.name)).map(f => f.name)
   const mounted: string[] = []

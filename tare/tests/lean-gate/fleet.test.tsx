@@ -7,7 +7,6 @@ import { expect, test } from 'claude-code/testing'
 import type { TestOptions } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { CATALOG } from '../../hooks/catalog'
 import { FLEET_SKILLS, gateFleetSkills, isFleetSkillHidden } from '../../hooks/features/lean-gate/fleet'
 import { agentGroup, mcpGroup, modGroup, skillGroup } from '../../hooks/features/lean-gate/policy'
 import { solo } from '../solo'
@@ -32,7 +31,6 @@ const gate = (on: On, isFleetOn: boolean, isLeanGateOn = false): void =>
   })
 
 const listing = (text: string = TARE_SKILLS) => ({ type: 'skill_listing', text, origin: { kind: 'engine' } }) as const
-const FLEET_PORTED = CATALOG.find(f => f.name === 'fleet-skills')?.isPorted === true
 
 test("tare's own groups are no group: its plugin, tools, agents and module", solo('lean-gate'), () => {
   expect(skillGroup('tare:lean-manager', undefined)).toBeNull()
@@ -93,13 +91,13 @@ test("lean-gate on, fleet-skills off: lean-gate's own listing filter and Skill d
   expect(sent.context?.join('\n') ?? '').not.toContain('lean-handoff')
 })
 
-test('lean-gate on, fleet-skills on: lean-gate follows ctx.isOn (on once fleet-skills is ported)', mount(true, true), async ($, on) => {
+test('lean-gate on, fleet-skills on: lean-gate follows ctx.isOn and shows them', mount(true, true), async ($, on) => {
   world(on)
   await $.session.start(START)
   const shown = (await $.prompt.attachment(listing())).text ?? ''
   const skill = JSON.stringify(await $.tool.call({ tool: 'Skill', skill: 'tare:lean-handoff' }))
-  expect(shown.includes('- tare:lean-manager')).toBe(FLEET_PORTED)
-  expect(skill.includes("tare's fleet skills")).toBe(!FLEET_PORTED)
+  expect(shown.includes('- tare:lean-manager')).toBe(true)
+  expect(skill.includes("tare's fleet skills")).toBe(false)
 })
 
 test('lean-gate off, fleet-skills off: gateFleetSkills hides the fleet skills and leaves the rest', mount(false, false), async ($, on) => {

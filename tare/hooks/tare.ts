@@ -24,9 +24,8 @@ export const overviewText = (catalog: readonly CatalogEntry[], options: PluginOp
     .map(f => {
       const isOn = verdict(f, options).isOn
       const state = failed.has(f.name) ? 'failed' : isOn ? 'on' : 'off'
-      const notes = [reasonOf(f, options), ...(isOn && !f.isPorted ? ['not ported yet'] : [])]
       const blurb = f.blurb === '' ? '' : `: ${f.blurb}`
-      return `  ${state.padEnd(3)} ${f.name} (${notes.join('; ')})${blurb}${failed.has(f.name) ? ` [${failed.get(f.name) ?? ''}]` : ''}`
+      return `  ${state.padEnd(3)} ${f.name} (${reasonOf(f, options)})${blurb}${failed.has(f.name) ? ` [${failed.get(f.name) ?? ''}]` : ''}`
     })
   return [
     `tare ${VERSION} at level ${level} (${LEVELS.join(' < ')}). /tare level <${LEVELS.join('|')}> changes it; each feature's own option (auto, on, off) overrides it.`,

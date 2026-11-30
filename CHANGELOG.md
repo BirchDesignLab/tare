@@ -7,6 +7,11 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 ### Changed
 
 - Docs and code comments describe the one plugin; CONTRIBUTING.md is rewritten and `tare/hooks/features/README.md` is now "How a feature is built". The handoff-fork and fork-refresh probe scripts default to the current folder's Claude Code project folder.
+- Removed the catalog's `isPorted` field and `/tare`'s "not ported yet" note: every feature has had its hooks module since 1.0.0, so neither could show.
+
+### Fixed
+
+- papercut's page said the waste hints do not count an Edit rescue's retry. They do see it, as a second Edit in the same response: a rescued Edit does not count towards the lone-edit hint and the streak starts over after it. The page now says so and a test pins it.
 
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 
