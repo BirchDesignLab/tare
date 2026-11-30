@@ -1,10 +1,11 @@
 // Lists main-thread transcripts that wrote a docs/handoffs/ file, with the context size just before that write.
 // Usage: node scripts/probes/handoff-fork/find-candidates.mjs [projects dir]
+// The default projects folder is the current folder's, named the way Claude Code names it: separators and colon become `-`.
 import { readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-const dir = process.argv[2] ?? join(homedir(), '.claude', 'projects', 'C--git-genericBuildTools')
+const dir = process.argv[2] ?? join(homedir(), '.claude', 'projects', process.cwd().replace(/[\\/:]/g, '-'))
 for (const f of readdirSync(dir).filter((n) => n.endsWith('.jsonl'))) {
   let ctx = 0
   const lines = readFileSync(join(dir, f), 'utf8').split('\n')

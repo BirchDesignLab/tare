@@ -1,7 +1,6 @@
 // What changed between consecutive request shapes in Claude Code transcripts: the engine writes an
 // `api-request-shape` row (system blocks and tools) each time a session's request shape changes (seen from 2.1.308).
 // A changed system block or tool list rewrites the prompt cache from that point, so this names what broke it.
-// Built 10-23-26 for the cache-break ideas in the working notes.
 // Usage: node scripts/probes/shape-diff.mjs [--root <projectsDir>] [--match <dir regex>] [--verbose]
 import fs from 'node:fs'
 import os from 'node:os'

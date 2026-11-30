@@ -11,12 +11,15 @@ import { PRICES_AS_OF } from './shared/prices'
 import { slash } from './shared/slash'
 
 /**
- * The oldest engine tare is known to load on: the mods were written and tested against 2.1.308 (their type files
- * say so), and tare uses nothing newer.
+ * The oldest engine tare is known to load on: the features were written and tested against 2.1.308 (the type
+ * declarations say so), and tare uses nothing newer.
  */
 export const MIN_ENGINE = '2.1.308'
 
-/** The old marketplace whose plugins tare replaces: one still enabled runs its hooks beside tare's. */
+/**
+ * The marketplace the plugins tare replaced came from. Users may still have them installed, so the doctor looks for
+ * `<name>@generic-build-tools` on disk: one still enabled runs its hooks beside tare's.
+ */
 export const OLD_MARKETPLACE = 'generic-build-tools'
 
 export type Finding = { level: 'ok' | 'warn' | 'fail'; what: string; text: string }
@@ -111,7 +114,7 @@ export const ledgerFinding = (dir: string, error: string | undefined): Finding =
  * takes space.
  */
 export const oldPluginsFinding = (installed: readonly string[], enabled: Readonly<Record<string, unknown>> | undefined): Finding => {
-  // The twelve were also published for a while under the new marketplace id, so `usage-meter@tare` is old too.
+  // Those plugins were also published for a while under tare's own marketplace id, so `usage-meter@tare` is old too.
   const old = installed.filter(key => key.endsWith(`@${OLD_MARKETPLACE}`) || (key.endsWith('@tare') && key !== 'tare@tare')).sort()
   if (old.length === 0) return { level: 'ok', what: 'old plugins', text: `none of ${OLD_MARKETPLACE} installed` }
   if (enabled === undefined) return { level: 'warn', what: 'old plugins', text: `installed: ${old.join(', ')}; enabled ones run their hooks beside tare's. Disable them in /plugin.` }

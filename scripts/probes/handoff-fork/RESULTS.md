@@ -1,6 +1,6 @@
 # Check 3: a fork-written handoff at 300k against the hand-written one (10-23-26)
 
-A phase-2 polish session (Opus 5.5 high, desktop) wrote `docs/handoffs/10-23-26-polish.md` at 300k context.
+A polish session (Opus 5.5 high, desktop) wrote `docs/handoffs/10-23-26-polish.md` at 300k context.
 `truncate.mjs <session-id> 1332` copied that session's transcript up to just before the handoff Write (as a new
 session id). Then:
 
@@ -8,7 +8,7 @@ session id). Then:
 claude -p "Pause here: reply with the single word ok and nothing else. Call no tools." --resume <new-session-id> --model claude-opus-5-5 --max-turns 1 --plugin-dir scripts/probes/handoff-fork/mod --output-format json
 ```
 
-The probe mod forks once after that first turn with the handoff prompt in `mod/hooks/register.ts`. It writes the
+The probe plugin (`mod/`) forks once after that first turn with the handoff prompt in `mod/hooks/register.ts`. It writes the
 fork's usage to `log.json` and its text to `fork-handoff.md` beside its `plugin.json` (both git-ignored output of a
 run, not kept).
 
@@ -37,9 +37,9 @@ run, not kept).
 - The fork is more exact on state: "nothing committed" (true at the cut; the hand-written one said "One commit" ahead
   of the commit), the last edit tested but not re-validated, and other sessions having touched the same READMEs (a
   real commit risk).
-- The fork missed the hand-written one's "Conventions for phase 3" section and "sdd-kit untouched". Its resume prompt
+- The fork missed the hand-written one's "Conventions for the next phase" section and its "workflows untouched" line. Its resume prompt
   was self-contained and correct (P3-1, the checks, the scratch-copy rule).
-- Verdict: **pass**. The mod's prompt adds "conventions or decisions the next session must follow" and keeps the review
+- Verdict: **pass**. handoff's prompt adds "conventions or decisions the next session must follow" and keeps the review
   pane mandatory before a fresh start.
 
 The raw artefacts of this run (session transcripts, the two handoff texts, usage logs, a weekly cost baseline) came

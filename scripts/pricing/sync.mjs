@@ -61,7 +61,7 @@ export const render = table => {
     ...table.rows.map(r => `  [${regex(r.match)}, ${price(r)}],`),
     ']',
     '',
-    `/** What a model no row matches is priced as (${table.fallback.name}); a mod that shows the price marks it as an estimate. */`,
+    `/** What a model no row matches is priced as (${table.fallback.name}); a feature that shows the price marks it as an estimate. */`,
     `export const FALLBACK: Price = ${price(table.fallback)}`,
     `export const FALLBACK_NAME = '${table.fallback.name}'`,
     '',

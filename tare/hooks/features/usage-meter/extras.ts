@@ -1,4 +1,4 @@
-// Idea 8's extras: a receipt after each main turn, the budget stop, and the ledger summary /meter ask reads.
+// The extras: a receipt after each main turn, the budget stop, and the ledger summary /meter ask reads.
 import type { Acc, Ledger, MissCause } from './state'
 import { wasteOf } from './cache'
 import { count, tok, usd } from './format'

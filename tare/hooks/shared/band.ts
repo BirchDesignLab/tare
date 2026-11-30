@@ -10,7 +10,7 @@
 //     is dismissed, the next draws at the redraw. A throw is logged and passes to the next offer.
 //
 // `band` must be a function declaration (`export async function`): the engine follows `$` across files only into
-// one. Its content and buttons are the mod's own, unchanged.
+// one. Its content and buttons are the feature's own.
 //
 // Priorities: usage-meter 30 (money and the cache's minutes), inbox-batcher 20 (a manager's lanes wait), lean-gate
 // 10 (an overview at the session's open).

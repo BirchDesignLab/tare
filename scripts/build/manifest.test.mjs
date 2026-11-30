@@ -61,7 +61,7 @@ test('composeOptions refuses a clash', () => {
   assert.equal(errors.length, 1)
 })
 
-test('imports and calls name only ported features and pass on itself', () => {
+test('imports and calls name only features that have a hooks module and pass on itself', () => {
   const fs = [feature(), feature({ name: 'sdd', id: 'sdd', entry: undefined })]
   assert.deepEqual(composeImports(fs), ["import { register as radarFeature } from './features/radar/index'"])
   assert.equal(composeCalls(fs)[1], "  if (wants('radar')) radarFeature(on, own('radar'), ctx('radar'))")

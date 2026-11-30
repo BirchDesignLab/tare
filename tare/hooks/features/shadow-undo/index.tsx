@@ -1,5 +1,5 @@
 // shadow-undo: the work tree snapshotted on a hidden git ref before each shell or agent call that can write;
-// /snapback shows the diff and restores after you confirm. Ported from mods/shadow-undo.
+// /snapback shows the diff and restores after you confirm.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'

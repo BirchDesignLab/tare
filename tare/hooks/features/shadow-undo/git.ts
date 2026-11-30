@@ -1,4 +1,4 @@
-// Git plumbing for the shadow snapshots. Every call goes through a runner: $.process.run in the mod, execFile in the
+// Git plumbing for the shadow snapshots. Every call goes through a runner: $.process.run in the hooks module, execFile in the
 // checks (tests/shadow-undo/check.mjs), so the same code is measured and tested against real throwaway repositories.
 // Nothing here writes the user's index, HEAD, branch or stash: snapshots go through a temporary index
 // (GIT_INDEX_FILE) inside the git dir and land on hidden refs under refs/gbt/snap/.

@@ -39,7 +39,7 @@ describe('policy', () => {
   test('an explicit model, our own tiered types, keep entries, forks and resumes pass', solo('tiering-guard'), () => {
     expect(decideSpawn(CFG, facts({ model: 'opus' })).kind).toBe('pass')
     expect(decideSpawn(CFG, facts({ subagentType: 'tare:haiku' })).kind).toBe('pass')
-    // The mod's names still count as our tiered types.
+    // The standalone plugin's names still count as our tiered types.
     expect(decideSpawn(CFG, facts({ subagentType: 'tiering-guard:haiku' })).kind).toBe('pass')
     const keep = { ...CFG, table: { ...DEFAULT_TABLE, 'my:agent': 'keep' } }
     expect(decideSpawn(keep, facts({ subagentType: 'my:agent' })).kind).toBe('pass')

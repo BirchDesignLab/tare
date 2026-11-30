@@ -1,4 +1,4 @@
-// /tare check: the old suite mod's surface check, keyed by feature. Every surface tare's features draw, how the pane
+// /tare check: the surface check, keyed by feature: every surface tare's features draw, how the pane
 // brings each one up, and the report of what the person saw on each surface. Pure: tested without the engine.
 //
 // Demo surfaces come from the features' own demo modules (their exported DEMO_IDS): a feature that adds a demo adds a
@@ -29,7 +29,7 @@ export type Check = {
 export type CheckResult = { verdict: 'ok' | 'wrong'; surface: string; at: number }
 export type CheckResults = Record<string, Record<string, CheckResult>>
 
-/** Labels for demo ids, as the suite named them; an id with none shows as itself. */
+/** Labels for demo ids; an id with none shows as itself. */
 const LABELS: Readonly<Record<string, string>> = {
   'usage-meter/band-handover': 'Handover band, Hand off',
   'usage-meter/band-cache': 'Cache band, Keep warm and Let it go',

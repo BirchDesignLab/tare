@@ -1,5 +1,5 @@
-// papercut, ported from mods/papercut, with mods/coach folded in as its `hints` part (hints.ts): both only add notes
-// to tool results. Hints register first, so they stay outermost and see a call papercut refuses, as coach did.
+// papercut: edit rescue, shell guards, the loop breaker, and its waste `hints` part (hints.ts); all of them only add
+// notes to tool results or refuse a call. Hints register first, so they stay outermost and see a call papercut refuses.
 
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
 
@@ -152,7 +152,7 @@ export const register: Feature = (on, options, ctx) => {
   who = ctx
   host = undefined
 
-  // coach's hints: their own switch; the rest of their settings are read only when on.
+  // The waste hints: their own switch; the rest of their settings are read only when on.
   if (options.hints !== false) registerHints(on, options, ctx)
 
   on('session.start', {}, async ($, e, next) => {

@@ -95,7 +95,7 @@ await check('a snapshot holds tracked, untracked and deleted files; ignored file
   const headBefore = await sh(dir, 'rev-parse', 'HEAD')
   const branchBefore = await sh(dir, 'symbolic-ref', 'HEAD')
   const statusBefore = await sh(dir, 'status', '--porcelain')
-  // Read after the check's own status, which refreshes the index (the mod's status runs with GIT_OPTIONAL_LOCKS=0).
+  // Read after the check's own status, which refreshes the index (shadow-undo's status runs with GIT_OPTIONAL_LOCKS=0).
   const indexBefore = fs.readFileSync(path.join(dir, '.git', 'index'))
 
   const repo = await G.repoOf(run, dir)

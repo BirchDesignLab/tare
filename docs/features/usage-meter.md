@@ -22,7 +22,7 @@ Not measured yet. A census of past transcripts before and after turning it on wo
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. It is in the core level, the default, so it is on from the first session. Set `usageMeter` to `off` to drop it, or to `on` to keep it whatever the level.
+It comes with Tare; there is nothing separate to install. It is in the core level, the default, so it is on from the first session. Set `usageMeter` to `off` to drop it, or to `on` to keep it whatever the level.
 
 ## Commands
 

@@ -23,7 +23,7 @@ Not measured yet. shadow-undo does not log snap backs; a count of restores that 
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. The flow level includes it: `/tare level flow`, or set the `shadowUndo` option to `on`. It needs git.
+It comes with Tare; there is nothing separate to install. The flow level includes it: `/tare level flow`, or set the `shadowUndo` option to `on`. It needs git.
 
 ## Commands
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Waste census over Claude Code main-thread transcripts (~/.claude/projects): the patterns a mod could cut,
-// each with a price, so the ideas doc ranks on numbers. Built 10-23-26 for the working notes.
+// Waste census over Claude Code main-thread transcripts (~/.claude/projects): the patterns a feature could cut,
+// each with a price, so a candidate guard is ranked on numbers.
 //
 // What it measures (main threads only; subagents and workflow agents are left out):
 //   - carry: every tool result stays in context until a compaction, read again on each later call.
@@ -78,7 +78,7 @@ const tokensOf = (chars) => chars / 4
 const SHELL = new Set(['Bash', 'PowerShell'])
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
-// Shell command classes, first match wins: what an output filter or a status mod would target.
+// Shell command classes, first match wins: what an output filter or a status feature would target.
 const SHELL_CLASSES = [
   ['test', /\b(vitest|jest|pytest|mocha|playwright|go test|cargo test|dotnet test|(npm|pnpm|yarn|bun)( run)? test|claude(\.exe)? plugin test)\b/],
   ['build/lint', /\b(tsc|eslint|biome|prettier|dotnet build|msbuild|webpack|vite build|next build|cargo build|gradle|mvn|(npm|pnpm|yarn|bun)( run)? (build|lint|typecheck|check)|plugin validate)\b/],

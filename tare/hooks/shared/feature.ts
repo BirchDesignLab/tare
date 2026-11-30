@@ -16,7 +16,7 @@ export type Ctx = {
   readonly feature: string
   /** The level in force. */
   readonly level: Level
-  /** Whether another feature (by folder name) is on and ported in this load: in place of looking for its mod. */
+  /** Whether another feature (by folder name) is on in this load (the way to ask whether another feature is there). */
   readonly isOn: (feature: string) => boolean
 }
 

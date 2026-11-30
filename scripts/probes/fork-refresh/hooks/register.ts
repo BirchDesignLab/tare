@@ -1,4 +1,4 @@
-// Fork-refresh check (the working notes section 6, check 1).
+// Fork-refresh check: does a $.model.fork ping keep the cache warm as a real call does?
 // After the session's first main-thread turn: at FORK_AT a $.model.fork ping (arm "fork" only), at CALL_AT a real
 // prompt. The log (log.json beside this folder's plugin.json) holds the fork's usage; the real call's usage is in
 // the session transcript. mode.txt in the plugin root: "fork" or "control" (no ping). Minutes override: minutes.txt

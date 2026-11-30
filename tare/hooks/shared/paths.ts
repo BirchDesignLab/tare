@@ -1,4 +1,4 @@
-// Where Claude Code keeps its files, as every mod worked it out (lean-gate, usage-meter, handoff, coach, suite).
+// Where Claude Code keeps its files, for every feature that reads or writes there.
 
 import type { EngineInterface } from 'claude-code'
 
@@ -15,8 +15,8 @@ export async function configDir($: Env): Promise<string> {
 }
 
 /**
- * A feature's data folder under the config folder. Features keep the folder their mod used (`usage-meter`,
- * `handoff`, `coach`), so ledgers and reports written before tare are found where they are.
+ * A feature's data folder under the config folder. A feature keeps the folder name it always used (`usage-meter`,
+ * `handoff`, and papercut's `coach`), so existing ledgers and reports are found where they are.
  */
 export async function dataDir($: Env, folder: string): Promise<string> {
   return `${await configDir($)}/${folder}`

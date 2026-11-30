@@ -117,8 +117,7 @@ export async function ensureLedger($: Engine): Promise<Ledger | null> {
 }
 
 /**
- * Marks the ledger changed and makes sure it reaches disk within FLUSH_MS. The mod polled every 15 s whether or not
- * anything changed; arming the flush on a change writes as often and leaves an idle session without the wake-up.
+ * Marks the ledger changed and makes sure it reaches disk within FLUSH_MS. Arming the flush on a change writes as often and leaves an idle session without the wake-up.
  */
 export function markDirty($: Engine): void {
   S.isDirty = true

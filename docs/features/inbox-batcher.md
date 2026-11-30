@@ -25,7 +25,7 @@ Not measured yet. Each held message is a turn that did not wake a full-context s
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. The fleet level includes it: `/tare level fleet`, or set the `inboxBatcher` option to `on`. Turn it on in the manager and its lanes (a user-scope install covers both), then run `/inbox on` in the manager.
+It comes with Tare; there is nothing separate to install. The fleet level includes it: `/tare level fleet`, or set the `inboxBatcher` option to `on`. Turn it on in the manager and its lanes (a user-scope install covers both), then run `/inbox on` in the manager.
 
 ## Commands
 

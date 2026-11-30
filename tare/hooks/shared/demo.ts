@@ -1,4 +1,4 @@
-// The demo plumbing every mod's command repeats: `/<command> demo <id>` shows a surface through its real drawing code
+// The demo plumbing every feature's command shares: `/<command> demo <id>` shows a surface through its real drawing code
 // with sample data, `demo off` clears it, `demo` alone lists the ids. Pure: tested without the engine.
 
 /** Ends a line or a toast a demo shows, so nobody takes sample data for real. */

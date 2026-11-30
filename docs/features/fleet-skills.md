@@ -24,7 +24,7 @@ Not measured yet. [usage-meter](usage-meter.md)'s ledger records context size an
 
 ## Turn it on
 
-It comes with Tare: `claude plugin install tare@tare`. The fleet level includes it: `/tare level fleet`, or set the `fleetSkills` option to `on`.
+It comes with Tare; there is nothing separate to install. The fleet level includes it: `/tare level fleet`, or set the `fleetSkills` option to `on`.
 
 ## Commands
 

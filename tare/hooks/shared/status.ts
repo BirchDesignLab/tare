@@ -1,7 +1,7 @@
 // One status entry for the whole plugin. The engine keeps one status line per plugin ($.ui.status: "One per plugin;
-// undefined removes it"), and five mods each set their own (usage-meter, lean-gate, tiering-guard, radar,
-// inbox-batcher). Here each feature sets a segment of its own; the composer joins the segments in STATUS_RANK order
-// and sets the plugin's one entry. A segment is the text the mod passed to $.ui.status, unchanged.
+// undefined removes it"), so tare composes it: each feature sets a segment of its own (usage-meter, lean-gate, tiering-guard, radar,
+// inbox-batcher); the composer joins the segments in STATUS_RANK order
+// and sets the plugin's one entry. A segment is the text the feature passes, unchanged.
 
 import type { EngineInterface } from 'claude-code'
 
@@ -73,7 +73,7 @@ export const compose = (
 }
 
 // The composer's state: module memory, so a reload (an option change, an edit) starts it empty and each feature sets
-// its segment again as its mod did at session.start. One load of tare's module is one composer.
+// its segment again at session.start. One load of tare's module is one composer.
 let order: readonly string[] = []
 let max = MAX_CHARS
 const parts = new Map<string, string>()

@@ -1,5 +1,6 @@
-# Type-checks a mod folder (hooks, types, tests) against the engine's hooks API declarations.
-# Why: an installed folder-marketplace mod never gets .claude-plugin/types/ laid beside it, so `tsc -p <mod>` has no
+# Type-checks a plugin folder with a hooks module (a "mod" in the engine's words: hooks, types, tests) against the
+# engine's hooks API declarations. The file keeps its name; the argument is the plugin folder, here `tare`.
+# Why: an installed folder-marketplace plugin never gets .claude-plugin/types/ laid beside it, so `tsc -p <plugin folder>` has no
 # base config there. This uses the laid types when present, else the newest claude-code.d.ts the plugin-authoring
 # skill wrote (load that skill once in a session to get one).
 # Usage: .\scripts\typecheck-mod.ps1 tare [-Tsc <path to tsc.js, tsc.cmd or tsc>]

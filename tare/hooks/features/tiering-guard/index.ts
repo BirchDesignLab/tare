@@ -1,4 +1,4 @@
-// tiering-guard, ported from mods/tiering-guard: subagent model and effort guard. A dispatch with no model is routed
+// tiering-guard: subagent model and effort guard. A dispatch with no model is routed
 // by a Haiku classification of its task (or gets its type's default, or is refused); a fan-out at xhigh or max asks
 // first with its price; the tiered agent types (tare:<tier>) are registered while the feature is on.
 import { atom, read, update } from 'claude-code'

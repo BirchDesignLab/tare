@@ -1,5 +1,5 @@
-// A feature's own tests live in tests/<feature>/ and mount tare with solo('<feature>'): the pattern Phase 1 ports
-// each mod's tests to.
+// A feature's own tests live in tests/<feature>/ and mount tare with solo('<feature>'): the pattern every feature's
+// tests follow.
 
 import { expect, test } from 'claude-code/testing'
 

@@ -31,11 +31,11 @@ export const DEFAULT_TABLE: Record<string, string> = {
   '*': 'sonnet',
 }
 
-/** The mod's prefix: its tiered types (`tiering-guard:<tier>`) still count as ours. */
+/** The standalone plugin's prefix: its tiered types (`tiering-guard:<tier>`) still count as ours. */
 export const OWN_PREFIX = OLD_PREFIX
 /** The type that means the session's own model, on purpose: its definition says `model: inherit`. */
 export const SESSION = `${PLUGIN_PREFIX}session`
-/** The same type under the mod's name. */
+/** The same type under the standalone plugin's name. */
 export const OLD_SESSION = `${OLD_PREFIX}session`
 
 /** Our own tiered types set their model in their definition: `tare:<tier>`, or any `tiering-guard:<tier>`. */

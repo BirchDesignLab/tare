@@ -1,7 +1,7 @@
 // The meter's module state, its constants and its config: what every other file of the feature reads. Module state
 // starts over on a reload; the ledger itself lives in $.state and on disk.
 //
-// One object, `S`, holds what the mod kept in module-level `let`s: an import cannot reassign another file's binding,
+// One object, `S`, holds what would be module-level `let`s: an import cannot reassign another file's binding,
 // so the files the hooks module was split into share this object instead.
 //
 // The $.state atoms are NOT here: the engine's scan reads a read/update source only from an atom(...) declared in the
@@ -116,7 +116,7 @@ export const S = {
   runningAgents: new Map<string, number>(),
   shells: [] as number[],
   mainSteps: 0,
-  // Idea 8's extras: the running main turn and what it spent, and what every call spent since the person's last prompt.
+  // The extras: the running main turn and what it spent, and what every call spent since the person's last prompt.
   mainTurnId: undefined as string | undefined,
   turnTally: emptyTally() as TurnTally,
   sinceInput: { calls: 0, cost: 0 },
@@ -170,7 +170,7 @@ export const ACTION_LABELS: Record<NonNullable<Alert['actions']>[number], string
 
 /**
  * The handoff feature registers /handoff: the handover alert and the cold-send guard offer it while it is on. The
- * mod looked for the command in command.list; in tare the feature's being on says it, and a press calls handoff's
+ * feature's being on says it (no command.list lookup), and a press calls handoff's
  * exported startHandoff directly (what /handoff runs).
  */
 export const canHandOff = (): boolean => S.ctx.isOn('handoff')

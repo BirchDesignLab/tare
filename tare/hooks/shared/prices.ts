@@ -1,5 +1,5 @@
 // The price table and the model families: one copy of scripts/pricing/prices.json. scripts/pricing/sync.mjs writes
-// the block between the markers (as in the mods); scripts/build/manifest.mjs writes this whole file, the date too.
+// the block between the markers (sync.mjs); scripts/build/manifest.mjs writes this whole file, the date too.
 
 /** When the table was taken (prices.json), for /tare doctor. */
 export const PRICES_AS_OF = '10-22-26'
@@ -22,7 +22,7 @@ export const LIST_PRICES: readonly PriceRow[] = [
   [/haiku/, { in: 1, out: 5, read: 0.1 }],
 ]
 
-/** What a model no row matches is priced as (Opus 5.5); a mod that shows the price marks it as an estimate. */
+/** What a model no row matches is priced as (Opus 5.5); a feature that shows the price marks it as an estimate. */
 export const FALLBACK: Price = { in: 4, out: 20, read: 0.2 }
 export const FALLBACK_NAME = 'Opus 5.5'
 

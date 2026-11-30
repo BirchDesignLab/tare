@@ -130,7 +130,7 @@ describe('tz', () => {
 })
 
 describe('welcome', () => {
-  test('a stored list is kept; a mod-era true counts as nothing welcomed', () => {
+  test('a stored list is kept; an old `true` counts as nothing welcomed', () => {
     expect(welcomedOf(['radar', 3, 'handoff'])).toEqual(['radar', 'handoff'])
     expect(welcomedOf(true)).toEqual([])
     expect(welcomedOf(undefined)).toEqual([])

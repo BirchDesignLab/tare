@@ -260,7 +260,7 @@ test('the third wait gets one line on its own result row; the others stay bare',
   expect(textOf(rows[2] as never)).not.toContain('radar')
 })
 
-// coach looked for the radar mod's command; papercut asks ctx.isOn('radar'): radar on beside papercut.
+// papercut asks ctx.isOn('radar'): radar on beside papercut.
 const withRadar = (): TestOptions => also(solo('papercut'), 'radar')
 
 test('with radar loaded the wait hint says so; array content gets the line on its last text block', withRadar(), async ($, on) => {

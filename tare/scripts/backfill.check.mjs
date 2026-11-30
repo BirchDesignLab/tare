@@ -39,7 +39,7 @@ write(path.join(projects, S1, 'subagents', 'agent-x1.jsonl'), [call('s1', '2026-
 fs.writeFileSync(path.join(projects, S1, 'subagents', 'agent-x1.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'look' }))
 write(path.join(projects, S1, 'subagents', 'workflows', 'wf_1', 'agent-w1.jsonl'), [call('w1', '2026-10-22T18:00:40.000Z', U)])
 
-// A session the live mod already records, and one v0.1 left an empty ledger for.
+// A session the live meter already records, and one v0.1 left an empty ledger for.
 const S2 = 'aaaaaaaa-0000-0000-0000-000000000002'
 const S3 = 'aaaaaaaa-0000-0000-0000-000000000003'
 write(path.join(projects, `${S2}.jsonl`), [call('m3', '2026-10-22T19:00:00.000Z', U)])

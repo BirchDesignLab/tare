@@ -1,4 +1,4 @@
-// The engine's own time zone, from usage-meter's readTzOffset (also copied into handoff and coach).
+// The engine's own time zone, from usage-meter's readTzOffset (shared by usage-meter, handoff and papercut).
 
 import type { EngineInterface } from 'claude-code'
 
@@ -9,7 +9,7 @@ export const TZ_KEEP_MS = 12 * 60 * MINUTE
 /**
  * Minutes, as Date#getTimezoneOffset gives them, since the module's environment may not have a zone (it then
  * reads 0). The machine is asked once (node, else PowerShell) and the answer kept in the store as `tz` for 12
- * hours. usage-meter, handoff and coach all kept `tz` in that shape, so features share the one key.
+ * hours. usage-meter, handoff and papercut all keep `tz` in that shape, so features share the one key.
  * `own` is the module's own reading, a parameter only so a test can be the zone-less environment.
  */
 export async function readTzOffset(
