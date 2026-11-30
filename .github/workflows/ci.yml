@@ -45,7 +45,17 @@ jobs:
       - run: node tare/sdd/test/mutants.mjs
 
   # The plugin's own checks, through the Claude Code CLI. Neither makes a model call.
+  # Twice: on the pinned CLI version, which is the gate, and on the latest, which is advisory: a red "plugin (latest)"
+  # beside a green "plugin (pinned)" means the engine changed, not the pull request. To move the pin, change the one
+  # version below in a pull request of its own, once "plugin (latest)" is green on it.
   plugin:
+    name: plugin (${{ matrix.cli.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        cli:
+          - { label: pinned, version: 2.1.332 }
+          - { label: latest, version: latest }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +65,7 @@ jobs:
           check-latest: true
       - name: Node 24.22.1 or later
         run: node -e "const [a,b,c]=process.versions.node.split('.').map(Number); if (a!==24 || b<22 || (b===22 && c<1)) { console.error('Node '+process.versions.node+' is older than 24.22.1'); process.exit(1) } console.log('Node '+process.versions.node)"
-      - run: npm install -g @anthropic-ai/claude-code
+      - run: npm install -g @anthropic-ai/claude-code@${{ matrix.cli.version }}
       - run: claude --version
       - run: claude plugin validate .
       - run: claude plugin validate tare
