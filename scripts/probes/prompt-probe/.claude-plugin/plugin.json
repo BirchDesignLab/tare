@@ -1,0 +1,7 @@
+{
+  "name": "prompt-probe",
+  "version": "0.1.0",
+  "description": "Logs what a session's prompt is built from (system sections, context blocks, attachments, tools, agents, plugins) with their sizes. A measuring probe, not for daily use.",
+  "author": { "name": "THobbs23" },
+  "license": "MIT"
+}

@@ -1,0 +1,26 @@
+title: Claude Code · lane-b · acme/app
+label: fleet-skills: a lane stops with one structured message from tare:lean-lane-message, branch and head read from git
+cols: 108
+rows: 19
+
+--- 2000ms
+● Skill(tare:lean-lane-message)
+
+● Bash(git branch --show-current; git rev-parse HEAD)
+{dim}  ⎿  feat/cache-key
+{dim}     4e1c9a27b0d35f8e6a1c2d94b7f03e58a6c1d2b9
+
+--- 4200ms patch fade
+7| ● SendMessage(manager)
+8|   ⎿  LANE: lane-b
+9|      BRANCH: feat/cache-key
+10|      HEAD: 4e1c9a27b0d35f8e6a1c2d94b7f03e58a6c1d2b9
+11|      STATE: cache key moved to config; 31 tests green, 1 red (session reuse)
+12|      ASK: ruling needed
+13|      OPTIONS:
+14|       1. Key by repo and branch (recommended): reuse survives a rebase; one migration line
+15|       2. Key by head sha: exact, but every commit starts cold
+16|      EVIDENCE: test/cache.test.ts:88
+
+--- 2400ms patch
+18| ● Sent. Waiting for the manager's ruling.

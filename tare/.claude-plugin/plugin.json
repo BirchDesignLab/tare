@@ -1,0 +1,534 @@
+{
+  "name": "tare",
+  "version": "1.0.0",
+  "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
+  "author": {
+    "name": "THobbs23"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "level": {
+      "type": "string",
+      "title": "Level",
+      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard; flow: + radar, papercut, shadow-undo, handoff; fleet: + inbox-batcher, fleet-skills, sdd.",
+      "default": "core",
+      "options": [
+        "core",
+        "flow",
+        "fleet"
+      ]
+    },
+    "cacheTtl": {
+      "type": "string",
+      "title": "Main-thread cache TTL",
+      "description": "One setting for the usage meter and handoff. auto: the CLAUDE_CODE_PROMPT_CACHE_TTL variable or the promptCacheTtl setting, else what the usage meter learned from the first idle gap over 5 minutes (handoff takes 1h until then).",
+      "default": "auto",
+      "options": [
+        "auto",
+        "5m",
+        "1h"
+      ]
+    },
+    "usageMeter": {
+      "type": "string",
+      "title": "Usage meter",
+      "description": "auto: on from level core. on or off: always, whatever the level. Cost in the status entry, /meter for the pane: a local ledger of every model call, cache keeper, receipts, budget stop.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "usageMeterMonthlyBudgetUsd": {
+      "type": "number",
+      "title": "Usage meter: Monthly budget (USD)",
+      "description": "List-price budget for the month; 0 shows no budget and no pace alert.",
+      "default": 0
+    },
+    "usageMeterHandoverTokens": {
+      "type": "number",
+      "title": "Usage meter: Handover line (tokens)",
+      "description": "Main-thread context that raises the handover alert.",
+      "default": 150000
+    },
+    "usageMeterAlertPercent": {
+      "type": "number",
+      "title": "Usage meter: Rate-limit alert (%)",
+      "description": "A rate-limit window or spend limit at or above this raises an alert.",
+      "default": 80
+    },
+    "usageMeterCacheAlertTokens": {
+      "type": "number",
+      "title": "Usage meter: Cache alert floor (tokens)",
+      "description": "Warn about an expiring cache only above this main-thread context.",
+      "default": 100000
+    },
+    "usageMeterKeeper": {
+      "type": "string",
+      "title": "Usage meter: Cache keeper",
+      "description": "by hand (the default) pings only on Keep warm, so nothing is spent unasked; auto also pings a big idle cache before it lapses while work runs, while you type, or in your usual hours (at most keeperGapPings a gap); off never.",
+      "default": "by hand",
+      "options": [
+        "auto",
+        "by hand",
+        "off"
+      ]
+    },
+    "usageMeterKeeperGapPings": {
+      "type": "number",
+      "title": "Usage meter: Keeper pings per idle gap",
+      "description": "In your usual hours with nothing running: pings per idle gap at most (one per TTL).",
+      "default": 2
+    },
+    "usageMeterColdSendTokens": {
+      "type": "number",
+      "title": "Usage meter: Cold-send guard (tokens)",
+      "description": "A prompt into a cold cache over this context asks first: send, compact first or cancel. 0 turns it off.",
+      "default": 200000
+    },
+    "usageMeterPriceTags": {
+      "type": "boolean",
+      "title": "Usage meter: Price tags before cache breakers",
+      "description": "/model, /fast, /effort, /mcp and /reload-plugins on a warm cache over the cache alert floor ask first, with the price.",
+      "default": true
+    },
+    "usageMeterReceipts": {
+      "type": "boolean",
+      "title": "Usage meter: Turn receipts",
+      "description": "One dim line after each turn: calls, cost, polls, errors, a cache rebuild. Never sent to the model.",
+      "default": true
+    },
+    "usageMeterStopTurnUsd": {
+      "type": "number",
+      "title": "Usage meter: Budget stop (USD)",
+      "description": "With no prompt from you since, stop the running turn once the calls since your last prompt cost this much (list price). 0 is off.",
+      "default": 0
+    },
+    "usageMeterStopTurnCalls": {
+      "type": "number",
+      "title": "Usage meter: Budget stop (calls)",
+      "description": "With no prompt from you since, stop the running turn after this many model calls since your last prompt (subagents count). 0 is off.",
+      "default": 0
+    },
+    "usageMeterPriceOverrides": {
+      "type": "string",
+      "title": "Usage meter: Price overrides (JSON)",
+      "description": "Per million tokens, keyed by model regex: {\"opus-5-5\":{\"in\":4,\"out\":20,\"read\":0.2}}",
+      "default": ""
+    },
+    "usageMeterLedgerDir": {
+      "type": "string",
+      "title": "Usage meter: Ledger folder",
+      "description": "Empty: <Claude config dir>/usage-meter.",
+      "default": ""
+    },
+    "usageMeterReportDir": {
+      "type": "string",
+      "title": "Usage meter: Report folder",
+      "description": "Empty: <ledger folder>/reports. Keep it outside every repo.",
+      "default": ""
+    },
+    "leanGate": {
+      "type": "string",
+      "title": "Lean gate",
+      "description": "auto: on from level core. on or off: always, whatever the level. Hard off switch for MCP servers, plugin skills, agents and other mods; /lean to manage.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "tieringGuard": {
+      "type": "string",
+      "title": "Tiering guard",
+      "description": "auto: on from level core. on or off: always, whatever the level. A subagent with no model is routed by its task; a fan-out at xhigh or max asks first; tiered agent types.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "tieringGuardNoModel": {
+      "type": "string",
+      "title": "Tiering guard: Dispatch with no model",
+      "description": "default: give it its type's model from the table; refuse: refuse it; allow: let the engine decide (often the main model).",
+      "default": "default",
+      "options": [
+        "default",
+        "refuse",
+        "allow"
+      ]
+    },
+    "tieringGuardTypeModels": {
+      "type": "string",
+      "title": "Tiering guard: Default model per agent type (JSON)",
+      "description": "Agent type to haiku, sonnet, opus, a full id, or keep (its definition decides). * is every other type. Empty: the built-in table.",
+      "default": ""
+    },
+    "tieringGuardBlockFable": {
+      "type": "boolean",
+      "title": "Tiering guard: Refuse Fable for subagents",
+      "description": "Refuse Fable and Mythos models for subagents: by name, by inherit, and by a fork of a Fable session. For setups where Fable is not allowed.",
+      "default": false
+    },
+    "tieringGuardHighEffort": {
+      "type": "string",
+      "title": "Tiering guard: Effort xhigh or max",
+      "description": "ask: a fan-out asks first (see fanOutAsk), one agent runs as asked; allow: let it run; refuse: refuse it.",
+      "default": "ask",
+      "options": [
+        "ask",
+        "allow",
+        "refuse"
+      ]
+    },
+    "tieringGuardFanOutAsk": {
+      "type": "number",
+      "title": "Tiering guard: Ask from this many agents",
+      "description": "Under highEffort ask: xhigh and max ask only when this many agents or more launch together (Agent calls in one step, or a workflow script that loops or maps). 1 asks every time.",
+      "default": 10
+    },
+    "tieringGuardRouter": {
+      "type": "boolean",
+      "title": "Tiering guard: Route by task",
+      "description": "A dispatch with no model: a Haiku classification of its task (lookup, research, mechanical edit, judgment) picks model and effort from routeModels. Off: the type table alone.",
+      "default": true
+    },
+    "tieringGuardRouteModels": {
+      "type": "string",
+      "title": "Tiering guard: Model and effort per task kind (JSON)",
+      "description": "Kind to \"<model> [low|medium|high|xhigh|max]\", over the built-in routes: lookup haiku, research sonnet medium, mechanical edit sonnet low, judgment opus high. Explore and claude-code-guide stay at sonnet or below.",
+      "default": ""
+    },
+    "tieringGuardStagger": {
+      "type": "boolean",
+      "title": "Tiering guard: Stagger siblings",
+      "description": "Hold a subagent spawned beside a sibling of the same type and model (up to 7 s) until the first has written the shared prompt prefix, so it reads it from cache.",
+      "default": true
+    },
+    "radar": {
+      "type": "string",
+      "title": "Radar",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Zero-token watcher for git, the PR and CI: a status segment, a line to the model, a wake-up turn; /radar.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "radarGitSeconds": {
+      "type": "number",
+      "title": "Radar: git status every (seconds)",
+      "description": "While a turn runs; twice as long while idle, 5 minutes after 30 idle minutes.",
+      "default": 30
+    },
+    "radarGhSeconds": {
+      "type": "number",
+      "title": "Radar: PR and CI every (seconds)",
+      "description": "While checks or runs are going; three times as long when nothing runs. Needs gh (or az) signed in and a pushed branch. Azure DevOps reads no more often than every 60 seconds (az starts slowly).",
+      "default": 60
+    },
+    "radarProvider": {
+      "type": "string",
+      "title": "Radar: PR and CI from",
+      "description": "auto: GitHub through gh, or Azure DevOps through az when the remote is dev.azure.com or visualstudio.com; github or azure: that one only; off: git only.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "github",
+        "azure",
+        "off"
+      ]
+    },
+    "radarWake": {
+      "type": "boolean",
+      "title": "Radar: Wake the session",
+      "description": "Start a turn when watched CI finishes, a review or comment arrives, or the PR is merged, while the session is idle.",
+      "default": true
+    },
+    "radarAnswerInPlace": {
+      "type": "boolean",
+      "title": "Radar: Answer git status and gh pr checks",
+      "description": "Answer the model's plain git status and gh pr checks from radar's fresh copy instead of starting a shell.",
+      "default": true
+    },
+    "radarAwayMinutes": {
+      "type": "number",
+      "title": "Radar: Away after (minutes)",
+      "description": "Idle this long, news also raises a native notification.",
+      "default": 5
+    },
+    "papercut": {
+      "type": "string",
+      "title": "Papercut",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Small guards against repeat errors (edit rescue, shell slips, the same error three times) and one-line waste hints.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "papercutEditRescue": {
+      "type": "boolean",
+      "title": "Papercut: Edit rescue",
+      "description": "An Edit that fails with 'String to replace not found' is retried once with line endings, then whitespace, ignored; applied only when exactly one place matches, and the result says what was relaxed. In indentation-significant files (Python, YAML, Makefile, ...) a whitespace match is applied only when the indentation shifts uniformly.",
+      "default": true
+    },
+    "papercutPythonEncoding": {
+      "type": "boolean",
+      "title": "Papercut: Python output as UTF-8",
+      "description": "Windows only: set PYTHONIOENCODING=utf-8 once per session (Windows Python prints with cp1252 and fails on non-ASCII). Skipped when you already set it.",
+      "default": true
+    },
+    "papercutBashQuotes": {
+      "type": "boolean",
+      "title": "Papercut: Refuse unbalanced bash quotes",
+      "description": "A Bash command that ends inside a quote is refused at once with the heredoc-to-file hint, instead of failing with 'unexpected EOF'.",
+      "default": true
+    },
+    "papercutBashMaxChars": {
+      "type": "number",
+      "title": "Papercut: Longest Bash command",
+      "description": "Windows only: a Bash command longer than this many characters is refused with the write-it-to-a-file hint: the Bash tool cuts commands past about 7,500 and the shell fails with 'unexpected EOF'. 0 turns the rule off.",
+      "default": 7500
+    },
+    "papercutGitRepo": {
+      "type": "boolean",
+      "title": "Papercut: Refuse git outside a repository",
+      "description": "A git command run where the working directory is not in a repository is refused, naming the directory.",
+      "default": true
+    },
+    "papercutPowershell51": {
+      "type": "boolean",
+      "title": "Papercut: Refuse PowerShell 7 syntax on 5.1",
+      "description": "&&, || and ?? in a PowerShell command are refused with the 5.1 form, only where the PowerShell tool is Windows PowerShell 5.1 (see powershellEdition).",
+      "default": true
+    },
+    "papercutPowershellEdition": {
+      "type": "string",
+      "title": "Papercut: PowerShell edition",
+      "description": "auto: read it from the PowerShell tool's description; when that does not say, 5.1 on Windows and 7 elsewhere. 5.1 or 7: use this edition.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "5.1",
+        "7"
+      ]
+    },
+    "papercutLoopBreaker": {
+      "type": "string",
+      "title": "Papercut: Same error three times",
+      "description": "hint: add a note to the third result; stop: end the turn with a toast (main thread only; a subagent gets the hint); off.",
+      "default": "hint",
+      "options": [
+        "hint",
+        "stop",
+        "off"
+      ]
+    },
+    "papercutLoopLimit": {
+      "type": "number",
+      "title": "Papercut: Errors before the loop breaker acts",
+      "description": "How many times the same error must come back in one turn.",
+      "default": 3
+    },
+    "papercutHints": {
+      "type": "boolean",
+      "title": "Papercut: Waste hints",
+      "description": "One line on the tool result where waste starts: a third wait in a loop, a fourth sed -n slice of one file, a third lone Edit in a row, a git status seconds after the last. Rate-limited, every hint logged. Off: none of the hint settings below apply.",
+      "default": true
+    },
+    "papercutSleepAt": {
+      "type": "number",
+      "title": "Papercut: Hint on the Nth wait in a turn",
+      "description": "A sleep or Start-Sleep call, alone or inside an until/while loop. 0 turns the hint off.",
+      "default": 3
+    },
+    "papercutSliceAt": {
+      "type": "number",
+      "title": "Papercut: Hint on the Nth sed -n slice of one file",
+      "description": "Slices of the same file in one turn; a Read of the file starts the count again. 0 turns the hint off.",
+      "default": 4
+    },
+    "papercutEditAt": {
+      "type": "number",
+      "title": "Papercut: Hint on the Nth lone Edit in a row",
+      "description": "Edit calls that came each in a response of their own, one after another. 0 turns the hint off.",
+      "default": 3
+    },
+    "papercutStatusSeconds": {
+      "type": "number",
+      "title": "Papercut: Hint on a git status within N seconds of the last",
+      "description": "Only when nothing that may write ran in between. 0 turns the hint off.",
+      "default": 30
+    },
+    "papercutCooldownMinutes": {
+      "type": "number",
+      "title": "Papercut: Minutes before the same hint comes again",
+      "description": "Per hint kind.",
+      "default": 10
+    },
+    "papercutMaxHints": {
+      "type": "number",
+      "title": "Papercut: Most hints in a session",
+      "description": "All kinds together; each hint adds about 30 tokens to the context.",
+      "default": 12
+    },
+    "papercutLedger": {
+      "type": "boolean",
+      "title": "Papercut: Keep the ledger",
+      "description": "One small JSON file per session under ~/.claude/coach/<month>/: the hints given, how often each pattern showed, and how often it came again after a hint.",
+      "default": true
+    },
+    "shadowUndo": {
+      "type": "string",
+      "title": "Shadow undo",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Snapshots the work tree before each shell or agent call that can write; /snapback restores after you confirm.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "shadowUndoReadOnlyAgents": {
+      "type": "string",
+      "title": "Shadow undo: Agent types that skip the snapshot",
+      "description": "Comma-separated subagent types that do not write. Empty: Explore, Plan, claude-code-guide.",
+      "default": ""
+    },
+    "shadowUndoMaxFiles": {
+      "type": "number",
+      "title": "Shadow undo: Most changed paths per snapshot",
+      "description": "Past this many paths git status reports changed, the call runs without a snapshot.",
+      "default": 20000
+    },
+    "shadowUndoMaxFileMB": {
+      "type": "number",
+      "title": "Shadow undo: Largest untracked file per snapshot (MB)",
+      "description": "An untracked file bigger than this is left out of the snapshot (and so never restored), and the snapshot says so. 0: no cap.",
+      "default": 5
+    },
+    "shadowUndoTimeoutSeconds": {
+      "type": "number",
+      "title": "Shadow undo: Snapshot time limit (seconds)",
+      "description": "Each git step may take this long; past it the call runs without a snapshot.",
+      "default": 20
+    },
+    "shadowUndoKeepDays": {
+      "type": "number",
+      "title": "Shadow undo: Keep other sessions' snapshots (days)",
+      "description": "A session's own snapshots go at its end; ones a crashed session left go after this many days.",
+      "default": 3
+    },
+    "handoff": {
+      "type": "string",
+      "title": "Handoff",
+      "description": "auto: on from level flow. on or off: always, whatever the level. A fork writes the session handoff from the prompt cache; /handoff, file-backed compaction and a recall tool.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "handoffDir": {
+      "type": "string",
+      "title": "Handoff: Handoff folder",
+      "description": "Relative to the session's project root, or absolute. The newest handoff there is the sample of the format.",
+      "default": "docs/handoffs"
+    },
+    "handoffTranscriptModel": {
+      "type": "string",
+      "title": "Handoff: Model for a cold handoff",
+      "description": "A cold cache (or a resumed session before its first turn) is handed off from the condensed transcript with one completion. Empty: the session's model.",
+      "default": ""
+    },
+    "handoffRecall": {
+      "type": "boolean",
+      "title": "Handoff: File-backed compaction",
+      "description": "A compaction's summary takes the handoff's sections, the span it replaces is saved under <Claude config dir>/handoff/compactions/, and the recall tool searches it.",
+      "default": true
+    },
+    "handoffColdOfferTokens": {
+      "type": "number",
+      "title": "Handoff: Cold-resume offer (tokens)",
+      "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
+      "default": 150000
+    },
+    "inboxBatcher": {
+      "type": "string",
+      "title": "Inbox batcher",
+      "description": "auto: on from level fleet. on or off: always, whatever the level. For a manager session with lanes: holds peer messages and delivers one digest; /inbox.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "inboxBatcherHoldMinutes": {
+      "type": "number",
+      "title": "Inbox batcher: Hold for (minutes)",
+      "description": "In a manager session, the longest a peer message waits while idle; the digest goes when the oldest held message reaches it.",
+      "default": 10
+    },
+    "inboxBatcherMaxHeld": {
+      "type": "number",
+      "title": "Inbox batcher: Deliver at (messages)",
+      "description": "The digest goes at once when this many messages wait.",
+      "default": 4
+    },
+    "inboxBatcherCheckSends": {
+      "type": "boolean",
+      "title": "Inbox batcher: Check lane messages",
+      "description": "Check a lane's stop message (LANE, BRANCH, HEAD, ASK, OPTIONS) before it leaves; add git's branch and head and name what is missing.",
+      "default": true
+    },
+    "fleetSkills": {
+      "type": "string",
+      "title": "Fleet skills",
+      "description": "auto: on from level fleet. on or off: always, whatever the level. The lean-sessions skills: manager, lane and planner briefs, lane messages, handoff templates.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "sdd": {
+      "type": "string",
+      "title": "SDD kit",
+      "description": "auto: on from level fleet. on or off: always, whatever the level. Subagent-driven development workflows: sdd-task, sdd-wave, branch-review.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "probe": {
+      "type": "string",
+      "title": "Probe (internal)",
+      "description": "Internal: on only when set to on.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "probeLabel": {
+      "type": "string",
+      "title": "Probe: Label",
+      "description": "The word the probe's status segment shows.",
+      "default": "ok"
+    }
+  }
+}

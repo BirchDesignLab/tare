@@ -1,0 +1,123 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/usage-meter/banner-dark.svg"><img src="assets/usage-meter/banner-light.svg" alt="usage-meter: what every model call costs, with a price on anything that would rebuild the cache"></picture>
+
+**What every model call costs, on screen, with a price on anything that would rebuild the prompt cache.**
+
+Level: **core** · on by default at that level and above · override with the `usageMeter` option (`auto`, `on`, `off`)
+
+<img src="assets/usage-meter/demo.svg" alt="The usage-meter segment of Tare's status entry counts up through a session, the band warns that a large prompt cache is about to expire with Keep warm and Let it go, and the /meter pane opens on this session, the live sessions and the month." width="100%">
+
+## What you see
+
+| Surface | What it shows |
+|---|---|
+| Status segment | Its part of Tare's one status entry: `44k ctx · $0.02/call · session $0.31 · Nov $12 · cache 41m` |
+| Band above the prompt | Alerts that need action: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
+| `/meter` pane | This session, the month, each live session: `api · 120k ctx · warm 38m · next call $0.06 now, $0.30 cold` |
+| Turn receipt | A dim line after each turn, never sent to the model: `usage-meter: 5 calls · $0.12 · 1 poll` |
+| Asks | A price before a cache rewrite: `/mcp may rewrite 160k cached tokens, about $0.80. Run it now?` |
+
+## What it saves
+
+Not measured yet. A census of past transcripts before and after turning it on would measure it: [`node scripts/analysis/waste-census.mjs --since <date>`](../../scripts/analysis/waste-census.mjs), run from the repository root, counts idle rebuilds, polls, tool errors and carried tool results, each priced. `/meter waste` shows the meter's own count of the same kinds of waste, from its ledgers.
+
+## Turn it on
+
+It comes with Tare: `claude plugin install tare@tare`. It is in the core level, the default, so it is on from the first session. Set `usageMeter` to `off` to drop it, or to `on` to keep it whatever the level.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/meter` | Opens the pane: this session, the live sessions (the switchboard), the month. |
+| `/meter waste` | Opens the waste pane: rebuilds, keeper pings, polls, tool errors, carry, priced. |
+| `/meter ask "<question>"` | Haiku answers from a summary of this and last month's ledgers, with its own price. |
+| `/meter refresh` | Reads the other sessions' ledgers again. |
+| `/meter backfill [YYYY-MM] [--force] [--dry-run] [--wait]` | Builds ledgers for past sessions from their transcripts with Tare's [backfill script](../../tare/scripts/backfill.mjs). Run once after install. |
+| `/meter report [YYYY-MM]` or `/meter-report [YYYY-MM]` | Writes the month as Markdown and CSV. |
+| `/meter demo <id>` | Fires one surface with sample figures marked `(demo)`; `off` clears, no id lists them. |
+
+<details><summary><b>Settings</b></summary>
+
+In `/config`, under tare. The rows show while the usage meter is on.
+
+| Option | Default | What it does |
+|---|---|---|
+| `usageMeter` | `auto` | `auto` follows the level (on from core); `on` or `off` whatever the level |
+| `usageMeterMonthlyBudgetUsd` | `0` | List-price budget for the month; 0 shows no budget and no pace alert |
+| `usageMeterHandoverTokens` | `150000` | Main-thread context that raises the handover alert |
+| `usageMeterAlertPercent` | `80` | A rate-limit window or spend limit at or above this raises an alert |
+| `cacheTtl` | `auto` | Shared with handoff. Main-thread cache TTL: `auto` reads the settings, then learns; or `5m`, `1h` |
+| `usageMeterCacheAlertTokens` | `100000` | Warn about an expiring cache only above this context; also the floor for the keeper and price tags |
+| `usageMeterKeeper` | `by hand` | `by hand` pings only on Keep warm; `auto` also pings on its own (see How it works); `off` never |
+| `usageMeterKeeperGapPings` | `2` | Under `auto`, pings per idle gap at most in your usual hours with nothing running |
+| `usageMeterColdSendTokens` | `200000` | A prompt into a cold cache over this context asks first; 0 turns it off |
+| `usageMeterPriceTags` | `true` | Ask, with the price, before a command that rewrites a warm cache |
+| `usageMeterReceipts` | `true` | One dim line after each turn |
+| `usageMeterStopTurnUsd` | `0` | Budget stop: list-price spend since your last prompt that ends the turn; 0 is off |
+| `usageMeterStopTurnCalls` | `0` | Budget stop: model calls since your last prompt (subagents count) that end the turn; 0 is off |
+| `usageMeterPriceOverrides` | empty | JSON per million tokens, keyed by model regex: `{"opus-5-5":{"in":4,"out":20,"read":0.2}}` |
+| `usageMeterLedgerDir` | empty | Where ledgers go; empty is `<Claude config dir>/usage-meter` |
+| `usageMeterReportDir` | empty | Where reports go; empty is `<ledger folder>/reports`. Keep it outside every repo |
+
+</details>
+
+<details><summary><b>How it works</b></summary>
+
+**Ledgers.** Every model call (main thread, subagents, workflow agents) lands in `<Claude config dir>/usage-meter/<YYYY-MM>/<session id>.json`, plus a `.calls.json` with one compact row per call. Each session writes only its own file, so concurrent sessions never collide. Nothing leaves the machine except the ledger summary `/meter ask` sends to Haiku.
+
+**Spend** is the list-price equivalent, with the cost the engine reports kept beside it. A resumed session adds the engine's figure from its earlier processes (the engine counts each process from zero). A model no price row matches is priced as Opus 5.5; the first call on such a model says so once in a toast, so its figures read as estimates. `usageMeterPriceOverrides` sets a real price.
+
+**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits, and the cache's minutes left once the context is over 20k.
+
+**The band** shows only when something needs action, one toast per crossing, and Hide dismisses a row until it crosses again:
+- context past the handover line, with **Hand off** when the handoff feature is on (it runs handoff directly);
+- a big cache about to expire, with the rebuild cost or when the keeper pings, and **Keep warm** / **Let it go**;
+- a rate limit at `usageMeterAlertPercent` or more;
+- the month on pace over budget;
+- Fable, or effort xhigh or max, on the main thread.
+
+Tare draws one band row at a time, and the meter's alerts rank first: while one is up, inbox-batcher's and lean-gate's rows wait.
+
+**The switchboard** in `/meter` lists every live session on this machine: context, warm minutes left or cold, the next call's price now and cold, idle time, the keeper's plan, with **Keep warm** and **Let go** per row. Holds are files in `<ledger folder>/keeper/<session id>.json`, so any session can set them; each session's keeper obeys its own and clears it at your next prompt there.
+
+**The keeper** pings with `$.model.fork`: one tool-less question over the session's own transcript, answered with one word that never enters the conversation. The cache serves it, and the read restarts the cache's TTL clock. Each ping is priced in the ledger.
+- `by hand` (default): pings only after **Keep warm**, five minutes before a 1h cache lapses (one minute before a 5m one), at most 12 pings a gap.
+- `auto`: also pings, between turns and on contexts over `usageMeterCacheAlertTokens`, when something says you are coming back: background work this session started is still running, you are typing, or (1h only) it is one of your usual hours, learned from when you prompt (at most `usageMeterKeeperGapPings` a gap).
+- Always: at most 24 pings a session a day; a ping that finds no cache stops the keeper for that gap.
+
+**Asks.** Before `/model` (not in a terminal, which asks itself), `/fast`, `/effort` (not on a 5.5 model), `/mcp` or `/reload-plugins` on a warm cache over the floor: Run it now, After the next /clear, or Not now. Before a prompt into a cold cache over `usageMeterColdSendTokens`: Send, Compact first, Hand off instead (when the handoff feature is on; it writes the handoff from the transcript), or Cancel. Hand off instead and Cancel put the prompt back in the box.
+
+**Rebuild causes.** A main call that writes most of a context over 20k again is a rebuild. Its cause is the first that fits: compaction, idle past the TTL, model switch, effort change, tools changed, system prompt changed, resume, else unknown. A rebuild inside the TTL that cost $0.50 or more gets a toast with its likely cause and price.
+
+**Waste** counts polls (status reads and sleeps), tool errors, and carry (each kept tool result read again on every later call until a compaction), each priced. Backfilled ledgers have no waste record.
+
+**Budget stop** (off by default). With `usageMeterStopTurnUsd` or `usageMeterStopTurnCalls` set, once the calls since your last prompt pass it, the running turn ends, a native notification (else a toast) and a transcript line say why, and every turn that starts without a prompt from you ends too, until you send one.
+
+**Cache writes** are priced at the TTL in force: for the main thread the shared `cacheTtl`, else `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else learned from the first idle gap over 5 minutes (handoff reads the learned value too); for subagents and workflow agents `subagentPromptCacheTtl`, else 5m. A backfill prices each write from the transcript's own 1h/5m split.
+
+**Backfill** runs `scripts/backfill.mjs` from the installed plugin over `<Claude config dir>/projects`. It needs Node 23.6 or later on PATH, runs in the background and toasts the totals (`--wait` answers with them, for `claude -p`). It leaves any ledger with calls alone; `--force` rebuilds only what an earlier backfill wrote; `--dry-run` writes nothing.
+
+**`/meter report`** covers spend, tokens, average context, cache hit, subagent and workflow share, commits and lines from `git log`, PRs from `gh`, and spend per commit and per merged PR.
+
+**Demo ids**: `band-handover`, `band-cache`, `band-limit`, `band-budget`, `ask-price`, `ask-cold`, `toast-rebuild`, `receipt`, `notify`. A demo changes nothing real: no ledger, hold or budget write, no ping, no command run.
+
+</details>
+
+<details><summary><b>Limits</b></summary>
+
+- The estimate and the engine's figure can differ by a few percent per session. Quote the engine's figure where it exists.
+- Rebuild causes are likely, not certain: tools and system prompt are compared as hashes; a cause the engine keeps to itself reads `unknown`.
+- The keeper can ping only its own session, and only while its process runs. A resumed session has nothing to fork until its first turn.
+- In a terminal on the 1h TTL, Claude Code's own idle compaction may act before the keeper; turn `idleCompaction` off to let the keeper hold the cache.
+- The budget stop ends the main turn and its running tools; a background subagent or shell started earlier may keep spending (counted, not stopped). A reload restarts its count.
+- A receipt counts calls made while the turn ran, so a background agent's calls land in whichever turn is running. Keeper pings and `/meter ask` are left out.
+- `/meter ask` sees only the ledgers, not transcripts: it answers what, when and where, not which prompt.
+- A long status entry is cut from the right at 240 characters; the meter's segment leads, so it is the last to go.
+- In a terminal the pane opens inline above the prompt; focus it (click, or ctrl+x tab) and scroll with the arrows.
+- Desktop app: the status entry (in the footer's popover), the band and `/meter` were seen working there before the meter joined Tare; `/tare check` walks each surface again. `$.ui.notify` reaches no surface there, so the budget-stop notice falls back to a toast. A session has no process after an app restart until its first prompt (`keeper off (no process)`). The model picker is not a command, so it gets no price tag; the rebuild is still named afterwards.
+- VS Code draws no mod UI.
+
+</details>
+
+---
+<sub>Part of <a href="../../README.md">Tare</a> · core level: <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="check-and-doctor.md">check and doctor</a></sub>

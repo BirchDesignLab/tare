@@ -1,0 +1,8 @@
+{
+  "name": "tare",
+  "owner": { "name": "THobbs23" },
+  "description": "One plugin for Claude Code, three levels: see what every call costs, keep the prompt lean, cut wasted round trips.",
+  "plugins": [
+    { "name": "tare", "source": "./tare" }
+  ]
+}

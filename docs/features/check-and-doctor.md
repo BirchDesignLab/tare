@@ -1,0 +1,81 @@
+# check and doctor
+
+**Two commands that come with every level: bring up each surface Tare draws, and check the setup.**
+
+<img src="assets/check-and-doctor/demo.svg" alt="The tare check pane lists each feature's surfaces; pressing Show on the rate-limit row draws usage-meter's band with sample figures, then OK marks the row with a check." width="100%">
+
+## What you see
+
+| Surface | What it shows |
+|---|---|
+| Check pane heading | Progress on the surface you are checking: `tare check · desktop · 12 of 30 checked · 2 wrong` |
+| A row | Its mark, the surface, then Show, OK and Wrong: `✓ Rate-limit band  Show  OK  Wrong` |
+| A feature that is off | Heading says so; no Show: `radar · off at this level: /tare level, or set it on in /config` |
+| Results file | One table per surface checked: `## desktop: 26 ok, 2 wrong, 2 not checked` |
+| Doctor | One line per finding, then what to look at: `tare 1.0.0 doctor: 1 to look at.` |
+
+## What it saves
+
+Not measured yet. Timing one full sitting of the check with Show against bringing each surface up for real (a 150k context, an expiring cache, a finished CI run) would measure it.
+
+## Turn it on
+
+It comes with Tare: `claude plugin install tare@tare`. Both commands work at every level, even with every feature off.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/tare check` | Open the check pane |
+| `/tare check results` | Write `checks-<date>.md` under `<Claude config dir>/tare/` and hand it to Claude with your next prompt |
+| `/tare check clear` | Forget every result |
+| `/tare doctor` | Print the self-check |
+
+The pane's own buttons: **Write results** (same as `/tare check results`), Clear, Close.
+
+<details><summary><b>Settings</b></summary>
+
+None.
+
+</details>
+
+<details><summary><b>How it works</b></summary>
+
+**The check catalog** is `tare/hooks/check.ts`: 30 rows, keyed by feature, across all ten features. Each row names the command that serves it and how Show brings it up:
+
+- `demo` runs `/<command> demo <id>`: the feature draws the surface through its real code with sample figures marked `(demo)`. These rows come from each feature's own list of demo ids, so a new demo adds a row by itself.
+- `open` runs the real command (`/meter`, `/meter waste`, `/lean`, `/radar answer`, `/sdd help`).
+- `look` has no Show, only a hint saying where to look or what to do: the status segments, a routed agent, a papercut hint, the fleet skills in the typeahead.
+
+Demos change nothing real: buttons on a demo surface only toast what they would do. `/<command> demo off` clears that feature's demo; `/<command> demo` lists its ids.
+
+Results are kept in Tare's store by check and by surface (terminal or desktop, from where you pressed OK or Wrong), so one pane drives both checks and a sitting can span sessions and reloads. The file has one table per surface seen, each check marked `ok`, `WRONG`, `not checked` or `off`.
+
+**The doctor** runs each probe on its own, so one failure never stops the rest. Each line is `ok`, `warn` (works, but something is off) or `FAIL`:
+
+| Finding | What it checks |
+|---|---|
+| engine | Claude Code's version against 2.1.308, the oldest Tare loads on |
+| features | The level, the features on, and any that failed to register |
+| gh | Found and signed in; a warning only while radar is on |
+| git | Found; radar, shadow-undo and the usage report need it |
+| cache TTL | Known, and from where: the `cacheTtl` option, `CLAUDE_CODE_PROMPT_CACHE_TTL`, the `promptCacheTtl` setting, or what usage-meter learned |
+| ledger | usage-meter's ledger folder (`usageMeterLedgerDir`, else `<Claude config dir>/usage-meter`) is writable |
+| old plugins | The separately installed plugins Tare replaces: still enabled, their hooks run beside Tare's |
+| prices | The date of the list-price table the cost figures use |
+
+</details>
+
+<details><summary><b>Limits</b></summary>
+
+- Show runs the command when the session is idle, as if typed: its line shows in the transcript.
+- A surface only real use can bring up (a routed agent, the status entry, a skill listing, a papercut hint) is a `look` row: do the thing, then mark it.
+- The catalog is a fixed list; a surface a feature draws outside its demos needs a row there.
+- The doctor writes a small `.tare-doctor` file into the ledger folder to test it, whether or not usage-meter is on.
+- The doctor finds old plugins by their old marketplace name only.
+- Desktop app: the pane is built so the desktop check can be done by eye. Seen working in a terminal; the first desktop sitting is not yet done. VS Code draws no plugin UI, so the pane does not show there; `/tare doctor` is plain text and works anywhere.
+
+</details>
+
+---
+<sub>Part of <a href="../../README.md">Tare</a> · core: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · flow: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · fleet: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="fleet-skills.md">fleet-skills</a> · <a href="sdd.md">sdd</a></sub>

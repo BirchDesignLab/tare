@@ -1,0 +1,39 @@
+{
+  "gitSeconds": {
+    "type": "number",
+    "title": "git status every (seconds)",
+    "description": "While a turn runs; twice as long while idle, 5 minutes after 30 idle minutes.",
+    "default": 30
+  },
+  "ghSeconds": {
+    "type": "number",
+    "title": "PR and CI every (seconds)",
+    "description": "While checks or runs are going; three times as long when nothing runs. Needs gh (or az) signed in and a pushed branch. Azure DevOps reads no more often than every 60 seconds (az starts slowly).",
+    "default": 60
+  },
+  "provider": {
+    "type": "string",
+    "title": "PR and CI from",
+    "description": "auto: GitHub through gh, or Azure DevOps through az when the remote is dev.azure.com or visualstudio.com; github or azure: that one only; off: git only.",
+    "default": "auto",
+    "options": ["auto", "github", "azure", "off"]
+  },
+  "wake": {
+    "type": "boolean",
+    "title": "Wake the session",
+    "description": "Start a turn when watched CI finishes, a review or comment arrives, or the PR is merged, while the session is idle.",
+    "default": true
+  },
+  "answerInPlace": {
+    "type": "boolean",
+    "title": "Answer git status and gh pr checks",
+    "description": "Answer the model's plain git status and gh pr checks from radar's fresh copy instead of starting a shell.",
+    "default": true
+  },
+  "awayMinutes": {
+    "type": "number",
+    "title": "Away after (minutes)",
+    "description": "Idle this long, news also raises a native notification.",
+    "default": 5
+  }
+}

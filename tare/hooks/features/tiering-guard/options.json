@@ -1,0 +1,60 @@
+{
+  "noModel": {
+    "type": "string",
+    "title": "Dispatch with no model",
+    "description": "default: give it its type's model from the table; refuse: refuse it; allow: let the engine decide (often the main model).",
+    "default": "default",
+    "options": [
+      "default",
+      "refuse",
+      "allow"
+    ]
+  },
+  "typeModels": {
+    "type": "string",
+    "title": "Default model per agent type (JSON)",
+    "description": "Agent type to haiku, sonnet, opus, a full id, or keep (its definition decides). * is every other type. Empty: the built-in table.",
+    "default": ""
+  },
+  "blockFable": {
+    "type": "boolean",
+    "title": "Refuse Fable for subagents",
+    "description": "Refuse Fable and Mythos models for subagents: by name, by inherit, and by a fork of a Fable session. For setups where Fable is not allowed.",
+    "default": false
+  },
+  "highEffort": {
+    "type": "string",
+    "title": "Effort xhigh or max",
+    "description": "ask: a fan-out asks first (see fanOutAsk), one agent runs as asked; allow: let it run; refuse: refuse it.",
+    "default": "ask",
+    "options": [
+      "ask",
+      "allow",
+      "refuse"
+    ]
+  },
+  "fanOutAsk": {
+    "type": "number",
+    "title": "Ask from this many agents",
+    "description": "Under highEffort ask: xhigh and max ask only when this many agents or more launch together (Agent calls in one step, or a workflow script that loops or maps). 1 asks every time.",
+    "default": 10
+  },
+  "router": {
+    "type": "boolean",
+    "title": "Route by task",
+    "description": "A dispatch with no model: a Haiku classification of its task (lookup, research, mechanical edit, judgment) picks model and effort from routeModels. Off: the type table alone.",
+    "default": true
+  },
+  "routeModels": {
+    "type": "string",
+    "title": "Model and effort per task kind (JSON)",
+    "description": "Kind to \"<model> [low|medium|high|xhigh|max]\", over the built-in routes: lookup haiku, research sonnet medium, mechanical edit sonnet low, judgment opus high. Explore and claude-code-guide stay at sonnet or below.",
+    "default": ""
+  },
+  "stagger": {
+    "type": "boolean",
+    "title": "Stagger siblings",
+    "description": "Hold a subagent spawned beside a sibling of the same type and model (up to 7 s) until the first has written the shared prompt prefix, so it reads it from cache.",
+    "default": true
+  }
+}

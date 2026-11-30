@@ -1,0 +1,7 @@
+{
+  "name": "tiering-guard",
+  "title": "Tiering guard",
+  "level": "core",
+  "order": 30,
+  "blurb": "a subagent with no model is routed by its task; a fan-out at xhigh or max asks first; tiered agent types."
+}

@@ -1,0 +1,7 @@
+{
+  "name": "_probe",
+  "title": "Probe",
+  "level": "manual",
+  "order": 999,
+  "blurb": "a placeholder feature the tests turn on to prove conditional registration."
+}

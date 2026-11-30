@@ -1,0 +1,170 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/sdd/banner-dark.svg"><img src="assets/sdd/banner-light.svg" alt="sdd: subagent-driven development as three Workflow scripts that take each plan task to a clean head"></picture>
+
+**Subagent-driven development as three Workflow scripts: implement, review, rule and gate each plan task.**
+
+Level: **fleet** · on by default at that level and above · override with the `sdd` option (`auto`, `on`, `off`)
+
+<img src="assets/sdd/demo.svg" alt="sdd-task takes one plan task through an implementer, one reviewer and a gate, and returns complete with the ledger lines to append." width="100%">
+
+## What you see
+
+| Surface | What it shows |
+|---|---|
+| `sdd-task` | One plan task: TDD implement, one review, rulings, fixes, gate. Returns `status: "complete"` with `ledgerLines` |
+| `sdd-wave` | Several tasks in order, each a nested `sdd-task`, rulings carried forward: `--task 3,4,5 --wave w2` |
+| `branch-review` | A finished branch: one review, one ruled fix pass, one re-review: `approve`, optional artifact |
+| `/sdd status` | Whether this repo has an install: `sdd: installed in <repo> (.claude/sdd-kit), profile shop-api, version 1.0.0.` |
+
+The repo-specific parts (verify commands, shell, guard files, risk tiers, trailer, review settings) live in a **profile** that `/sdd install` stamps into the workflows. The controller's one-page card is `CONTROLLER.md` in the plugin's `sdd` folder.
+
+## What it saves
+
+Not measured yet. `node <kit>/scripts/run-cost.mjs <run transcript dir>` prices one run per agent from [usage-meter](usage-meter.md)'s ledger; the same figure for hand-dispatched subagent-driven development on comparable tasks would measure it. A clean task costs 4 agents in every budget preset (implementer, verifyHead, reviewer, gate).
+
+## Turn it on
+
+It comes with Tare: `claude plugin install tare@tare`. The fleet level includes it: `/tare level fleet`, or set the `sdd` option to `on`. Then, in each repository, write a profile and run `/sdd install`; it needs Node 18+ and Claude Code's Workflow tool.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/sdd` | The three workflows and how to launch them |
+| `/sdd install [profile]` | Stamp a profile into the workflows for the repo this session is in |
+| `/sdd status` | Is it installed here, which profile, which version, and the launch line for each workflow |
+
+`[profile]` is omitted (the repo's own `~/.claude/sdd/profiles/<repo folder>.json`), a starter name (`ts-pnpm`, `dotnet`), a path, or inline JSON. `/sdd install` writes `<repo>/.claude/sdd-kit/`, lists that folder in the repo's `.git/info/exclude` so nothing is committed, and prints the absolute `scriptPath` of each workflow. Run it again after each profile change; `/sdd status` says when the install was stamped by another Tare version.
+
+Then launch with the printed path: `Workflow({ scriptPath: "<repo>/.claude/sdd-kit/sdd-task.js", args })`.
+
+The scripts behind it, in the plugin's `sdd` folder (`<kit>` below), run with `node <kit>/<script>`:
+
+| Script | Does |
+|---|---|
+| `scripts/install.mjs` | What `/sdd install` runs; by hand for `--to`, `--repo`, `--sdd-home` or `--dry-run` |
+| `scripts/sdd-args.mjs build` | Build a task's or a wave's args: extract the brief, read `base` and `branch` from git |
+| `scripts/sdd-args.mjs brief <plan> <N> <out>` | Extract one task's brief alone |
+| `scripts/append-ledger.mjs <result> <ledger.md>` | Append a result's `ledgerLines` to the ledger, skipping lines already there |
+| `scripts/run-cost.mjs <run transcript dir>` | One line per agent (label, model, calls, tokens, cost) and the total |
+
+<details><summary><b>Settings</b></summary>
+
+`sdd` has no option beyond the on/off override. A run is shaped by the profile, the install options and the budget presets.
+
+**Install options** (`node <kit>/scripts/install.mjs`).
+
+- `--profile <file | inline JSON>`: use this profile instead of the repo's own. A missing repo profile is an error that lists the profiles there.
+- `--for <repo>`: the repo to install for (default: the current folder). `/sdd install` passes the session's repo.
+- `--to <dir>`: install into any folder the controller session can read.
+- `--repo <dir>`: a committed install in `<dir>/.claude/workflows/`, plus a `.gitattributes` line pinning LF and `.superpowers/sdd/.gitignore`.
+- `--sdd-home <dir>`: move `~/.claude/sdd` (profiles and run folders).
+- `--dry-run`: list what would be written.
+
+Every workflow is stamped: the profile and `KIT` (version, profile name, absolute install folder) become literals, `profile.json` keeps the profile as given, and `sdd-kit.json` records the version and each absolute `scriptPath`. `sdd-args` warns when the repo profile changed since the install.
+
+**Profile fields.** Start from `profiles/ts-pnpm.json` or `profiles/dotnet.json` in `<kit>`.
+
+| Field | Meaning |
+|---|---|
+| `name` | Install folder name, shown in the run log; defaults to the repo folder name |
+| `verify` | `lint`, `typecheck`, `test`, `coverage`, or one `all`. The gate runs lint, typecheck, then coverage (else test) |
+| `shell` | `bash` (Git Bash on Windows) or `powershell`: the shell for agents' diff and git checks |
+| `budget` | Default preset: `lean`, `standard` or `strict` |
+| `formatFix`, `testSummaryHint` | Format command for changed files; which test summary lines to copy |
+| `guards` | `files` and `suppressions` a fixer must not touch or add, `skipMarkers`, `testFiles` |
+| `requirements` | `{ doc, idHint }`, optional |
+| `dataPolicy` | The fixture rule the reviewer enforces, optional |
+| `tiers` | Named risk tiers: `{ focus, guarded, budget, roles, rulerRule }` |
+| `noRemote` | Commands every agent is told never to run (default: git push, gh pr, gh api writes, glab mr, az repos pr) |
+| `review` | For branch-review: `{ roles, artifactDir, fastPathMaxLines (50), budget }` |
+| `globalConstraints`, `trailer`, `roles` | Defaults for the matching args |
+
+`args.profile` overrides the stamped profile for one run: objects merge, lists and strings replace, `null` removes a field.
+
+**Budget presets.**
+
+| Preset | maxRounds | maxAgents | Shape |
+|---|---|---|---|
+| `lean` | 1 | 12 | Cannot-verify items go to the ruler; progress checks fold into the gate |
+| `standard` | 1 | 18 | Checker and progress checker as their own agents |
+| `strict` | 2 | 24 | Opus implementer, ruler and re-reviewer; Opus high escalated fixer; the guarded ruler rule |
+
+The task reviewer is Opus at medium effort in all three; the presets cut agent count first. Precedence: `args.budget`, then the tier's `budget`, then `profile.budget`, then `standard`. Roles: preset, then `profile.roles`, then tier `roles`, then `args.roles`.
+
+</details>
+
+<details><summary><b>How it works</b></summary>
+
+#### Run a task
+
+1. Check out the task's branch with a clean tree.
+2. Build the args. This extracts the brief, reads `base` and `branch` from git, and writes `<workDir>/<label>-t<N>-args.json`:
+
+   ```bash
+   node <kit>/scripts/sdd-args.mjs build --plan docs/plans/my-plan.md --task 3 --repo . --budget lean
+   ```
+
+   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo>/<plan>`, outside the repo.
+3. Launch with the printed absolute path and the file's JSON as `args`: `Workflow({ scriptPath: "<abs>/sdd-task.js", args: {...} })`.
+4. Act on `status`. `complete`: append the `ledgerLines` with `append-ledger.mjs`. `parked`: rule on each parked item yourself. `stopped`: answer it by re-running with `resumeFromRunId`, the same args and one more `answers` entry (see `CONTROLLER.md`).
+
+A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an existing args file or task brief with different content unless you pass `--force` (a fresh run) or another `--label`.
+
+`sdd-args.mjs brief` extracts the "Task N" section of a plan up to the next heading of the same or a higher level; headings inside code fences are ignored.
+
+#### Run a wave
+
+`sdd-args.mjs build ... --task 3,4,5 --wave w2` writes one `<label>-w2-wave-args.json`: `base` is HEAD now, tasks run in the order given, and `--ticket` and `--carries` go to every task. Launch `sdd-wave.js` with it.
+
+- Each task runs as a nested `sdd-task` by the absolute path stamped at install. `args.sddTaskPath` overrides it and must be absolute; a relative one throws before anything runs.
+- Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
+- Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
+- It stops at the first task that does not complete. Answer with `answers: { "<task>": [...] }` and the same args; earlier tasks replay from cache. After a parked task, rule on it and start a new wave with `base: head` and `carried` from the result.
+
+#### Branch review
+
+`branch-review.js` reviews `base..head` once all of a branch's tasks ran: one reviewer (or one per slice), the ruler on plan-mandated or contested findings, one fixer pass with a progress check, one re-review. Nothing talks to a code host; `pr` is a label only.
+
+- Required args: `base`, `head`, `repoDir`, `branch`, `workDir`, `scratchRoot`, `runLabel`, and `planPath` unless `contextPath` (a controller-written excerpt) replaces the plan and ledger. Optional: `pr`, `ledgerPath`, `specPath`, `requirementsDoc`, `questions`, `focusFiles`, `trailer`.
+- Roles by budget, none at xhigh or max: `lean` reviewer Opus medium, fixer and re-reviewer Sonnet medium; `standard` reviewer, fixer and re-reviewer Opus medium; `strict` reviewer and re-reviewer Opus high, ruler Opus medium. Then `profile.review.roles`, then `args.roles`.
+- `slices: [{ tier, files, budget? }]`: one reviewer per slice in order, at its tier's budget. A diff at or under `fastPathMaxLines` gets one reviewer, and a clean approve ends the run.
+- Artifact: `artifactPath`, else `<profile.review.artifactDir>/<branch with "/" as "-">.md`, else none. It records the git-confirmed `reviewedSha`; a reviewer's differing sha voids it.
+- Stops: `reviewer`, `precondition`, `ruler`, `fixer`, `re-review`; answer as for sdd-task. `minorsOnly` is not a stop: file the minors and run fresh.
+
+#### Ledger
+
+`append-ledger.mjs` finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string, the outer list of a wave result) and appends only lines not already there, keeping the ledger's line endings. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines. `--create` starts a new ledger.
+
+`run-cost.mjs` reads the folder the Workflow tool prints as "Transcript dir"; a wave's nested tasks are in the same folder. It needs usage-meter's call ledger.
+
+#### Tests
+
+```bash
+node tare/sdd/test/harness.mjs      # every workflow, the installer, sdd-args, append-ledger, against stubbed agents
+node tare/sdd/test/mutants.mjs      # breaks one rule at a time; every mutant must fail its scenario
+node tare/sdd/test/fleet-lint.mjs <script.js> [--args <json | @file>]
+claude plugin test tare             # /sdd: help, status, install
+```
+
+- Every stubbed agent call passes the fleet lint, the no-remote rule, the read-only rule for reviewers and the schema checks. The dotnet scenarios forbid TypeScript-profile coupling (pnpm, vitest, Biome, Git Bash, `mkdir -p`, `gh`) in every prompt. `--workflows-dir <dir>` runs it against a copy.
+- `mutants.mjs --list` names the mutants; several drop a profile field that only the dotnet or PowerShell scenarios can see.
+- `fleet-lint.mjs` works on any Workflow script: LF and no hidden characters, the `meta` literal, no default effort of xhigh or max, and one stubbed run where every agent call needs a model, an effort (none on Haiku) and the no-remote rule.
+- `tare/sdd/smoke/` holds zero-agent scripts for the real runtime: `nest-parent.js` probes which `scriptPath` forms resolve; `sdd-task-stub.js` stands in for `sdd-task` under `sdd-wave`.
+
+</details>
+
+<details><summary><b>Limits</b></summary>
+
+- **Stamped copies only.** The workflows ship inert in the plugin and are not listed by name; they run only as the copies `/sdd install` stamps with a profile.
+- **Absolute paths only.** Launch and nest with an absolute `scriptPath`. A relative path resolves against the session's working directory, not the parent script's folder, and a `cd` moves it. The installer prints absolute paths and `sdd-kit.json` records them; backslashes and forward slashes both work.
+- **The install lives in the repo.** Workflow loads scripts only from the session's folders, and the desktop app will not add a folder under `~/.claude`. So the default install is `<repo>/.claude/sdd-kit/`, git-excluded. The controller session runs in the repo or has it added as a folder.
+- **LF only.** The runtime refuses CR as a hidden control character; the installer writes LF and `--repo` pins it in `.gitattributes`.
+- `/sdd install` only does the default install for the session's repo; `--to`, `--repo` and `--dry-run` mean running `install.mjs` by hand. It gives the installer 60 seconds.
+- Nothing pushes or talks to a code host. Every agent is told the `noRemote` commands; you merge.
+- Nothing else should edit the repo while a run is active, and the task's branch starts with a clean tree.
+- Desktop app: real runs on a small test repo (a task, a two-task wave, a branch review) have completed there. `/sdd` itself has not been checked there yet; [`/tare check`](check-and-doctor.md) has a row for it.
+
+</details>
+
+---
+<sub>Part of <a href="../../README.md">Tare</a> · fleet level: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="fleet-skills.md">fleet-skills</a> · <a href="check-and-doctor.md">check and doctor</a></sub>

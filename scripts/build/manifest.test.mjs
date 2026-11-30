@@ -1,0 +1,169 @@
+// Tests for manifest.mjs: node --test scripts/build/manifest.test.mjs (no dependencies).
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+import { composeBands, composeCalls, composeCatalog, composeImports, composeOptions, composeTypes, idOf, lint, parseState, prefixed, pricesAsOf, readFeatures, readShared, splice } from './manifest.mjs'
+
+const feature = (over = {}) => ({ name: 'radar', id: 'radar', title: 'Radar', level: 'flow', order: 1, blurb: '', skills: [], options: {}, entry: 'index.ts', ...over })
+
+test('ids and prefixes match levels.ts', () => {
+  assert.equal(idOf('usage-meter'), 'usageMeter')
+  assert.equal(idOf('_probe'), 'probe')
+  assert.equal(prefixed('radar', 'gitSeconds'), 'radarGitSeconds')
+})
+
+test('parseState splits the copied text from the State members', () => {
+  const s = parseState(
+    ['// header', 'export type Told = { noted: boolean }', '', '/** doc */', 'export interface State {', '  told: Told', "  'demo': { band: string[] | null }", '  /** x */', '  count?: number', '}', ''].join('\n'),
+    'radar/state.d.ts',
+  )
+  assert.deepEqual(s.errors, [])
+  assert.deepEqual(s.keys, ['told', 'demo', 'count'])
+  assert.deepEqual(s.types, ['Told'])
+  assert.equal(s.rest, '// header\nexport type Told = { noted: boolean }')
+})
+
+test('parseState refuses imports and a missing State', () => {
+  assert.match(parseState("import type { X } from './x'\nexport interface State { a: X }", 'f').errors[0], /self-contained/)
+  assert.match(parseState('export type A = 1', 'f').errors[0], /no `export interface State/)
+})
+
+test('composeTypes inlines fragments and refuses a shared key or type name', () => {
+  const a = feature({ name: 'a', state: parseState('export type T = 1\nexport interface State { demo: T }', 'a') })
+  const b = feature({ name: 'b', state: parseState('export type T = 2\nexport interface State { demo: number }', 'b') })
+  const errors = []
+  const text = composeTypes([a], errors)
+  assert.deepEqual(errors, [])
+  assert.match(text, /export type T = 1/)
+  assert.match(text, /tare: \{\n {6}\/\/ a\n {6}demo: T\n {4}\}/)
+  assert.doesNotMatch(text, /export \{\}/)
+  composeTypes([a, b], errors)
+  assert.equal(errors.length, 2)
+})
+
+test('composeOptions: level, an override per feature, own fields prefixed and titled', () => {
+  const errors = []
+  const config = composeOptions([feature({ options: { gitSeconds: { type: 'number', title: 'git every', description: 'd', default: 30 } } })], errors)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(Object.keys(config), ['level', 'radar', 'radarGitSeconds'])
+  assert.deepEqual(config.radar.options, ['auto', 'on', 'off'])
+  assert.equal(config.radar.default, 'auto')
+  assert.equal(config.radarGitSeconds.title, 'Radar: git every')
+  assert.equal(config.level.default, 'core')
+})
+
+test('composeOptions refuses a clash', () => {
+  const errors = []
+  composeOptions([feature({ options: { x: { type: 'number', title: 't', description: 'd', default: 1 } } }), feature({ name: 'radar-x', id: 'radarX' })], errors)
+  assert.equal(errors.length, 1)
+})
+
+test('imports and calls name only ported features and pass on itself', () => {
+  const fs = [feature(), feature({ name: 'sdd', id: 'sdd', entry: undefined })]
+  assert.deepEqual(composeImports(fs), ["import { register as radarFeature } from './features/radar/index'"])
+  assert.equal(composeCalls(fs)[1], "  if (wants('radar')) radarFeature(on, own('radar'), ctx('radar'))")
+})
+
+test('splice keeps the indentation of the begin marker', () => {
+  const text = 'a\n  // <b>\n  old\n  // </b>\nz\n'
+  assert.equal(splice(text, ['// <b>', '// </b>'], ['x', 'y']).text, 'a\n  // <b>\n  x\n  y\n  // </b>\nz\n')
+  assert.equal(splice(text, ['// <b>', '// </b>'], []).text, 'a\n  // <b>\n  // </b>\nz\n')
+  assert.ok(splice('none', ['// <b>', '// </b>'], []).error)
+})
+
+test('lint finds a matcherless hook and a foreign state ref', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tare-lint-'))
+  writeFileSync(
+    join(dir, 'a.ts'),
+    [
+      "on('session.start', async ($, e, next) => next(e))",
+      "on('turn.start', {}, async ($, e, next) => next(e))",
+      "on('command.run', { command: 'x' }, async () => ({ text: '' }))",
+      "on('tool.call', hook)",
+      "const a = atom({ plugin: 'radar', key: 'told' } as const, 0)",
+      "const b = atom({ plugin: 'tare', key: 'told' } as const, 0)",
+    ].join('\n'),
+  )
+  const errors = lint(dir)
+  assert.equal(errors.length, 3)
+  assert.match(errors[0], /a\.ts:1: on\('session\.start', hook\) has no matcher/)
+  assert.match(errors[1], /a\.ts:4: on\('tool\.call'/)
+  assert.match(errors[2], /a\.ts:5: a \$\.state ref names plugin 'radar'/)
+})
+
+test('readFeatures validates feature.json and sorts by level then order', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tare-features-'))
+  const put = (name, json) => {
+    mkdirSync(join(dir, name))
+    writeFileSync(join(dir, name, 'feature.json'), JSON.stringify(json))
+  }
+  put('radar', { name: 'radar', title: 'Radar', level: 'flow', order: 40 })
+  put('usage-meter', { name: 'usage-meter', title: 'Usage meter', level: 'core', order: 10 })
+  put('bad', { name: 'worse', title: '', level: 'turbo', order: 'x' })
+  const errors = []
+  const fs = readFeatures(dir, errors)
+  assert.deepEqual(
+    fs.map(f => f.name),
+    ['usage-meter', 'radar', 'worse'],
+  )
+  assert.equal(errors.length, 4)
+})
+
+test('composeOptions puts shared fields after the level, unprefixed', () => {
+  const errors = []
+  const shared = [{ field: 'cacheTtl', spec: { type: 'string', title: 'TTL', description: 'd', default: 'auto' }, usedBy: ['radar'] }]
+  const config = composeOptions([feature()], errors, shared)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(Object.keys(config), ['level', 'cacheTtl', 'radar'])
+  assert.equal(config.cacheTtl.title, 'TTL')
+})
+
+test('readShared reads usedBy out of the spec and refuses an unknown feature or a field a feature also declares', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tare-shared-'))
+  const file = join(dir, 'options.json')
+  writeFileSync(file, JSON.stringify({ cacheTtl: { type: 'string', title: 't', description: 'd', default: 'auto', usedBy: ['radar', 'ghost'] } }))
+  const errors = []
+  const shared = readShared(file, [feature({ options: { cacheTtl: { type: 'string', title: 't', description: 'd', default: 'x' } } })], errors)
+  assert.deepEqual(shared[0].spec, { type: 'string', title: 't', description: 'd', default: 'auto' })
+  assert.deepEqual(shared[0].usedBy, ['radar', 'ghost'])
+  assert.equal(errors.length, 2)
+  assert.deepEqual(readShared(join(dir, 'none.json'), [], []), [])
+})
+
+test("composeCatalog lists each feature's shared options, SHARED_OPTIONS and the version", () => {
+  const text = composeCatalog([feature()], [{ field: 'cacheTtl', spec: {}, usedBy: ['radar'] }], '1.2.3')
+  assert.match(text, /export const VERSION = '1\.2\.3'/)
+  assert.match(text, /options: \[\], shared: \['cacheTtl'\], skills: \[\]/)
+  assert.match(text, /\{ name: 'cacheTtl', usedBy: \['radar'\] \},/)
+})
+
+test('a feature with a band is imported with it; the bands go highest priority first, each guarded alone', () => {
+  const fs = [feature({ name: 'lean-gate', id: 'leanGate', band: 10 }), feature({ name: 'usage-meter', id: 'usageMeter', band: 30 }), feature()]
+  assert.equal(composeImports(fs)[0], "import { band as leanGateBand, register as leanGateFeature } from './features/lean-gate/index'")
+  assert.equal(composeImports(fs)[2], "import { register as radarFeature } from './features/radar/index'")
+  const lines = composeBands(fs)
+  assert.equal(lines[0], "if (isOn('usage-meter')) {")
+  assert.equal(lines[2], '    const row = await usageMeterBand($, e)')
+  assert.equal(lines[8], "if (isOn('lean-gate')) {")
+  assert.equal(lines.length, 16)
+})
+
+test('one naming rule: a field that already starts with the feature id is refused (it would double)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tare-prefix-'))
+  mkdirSync(join(dir, 'handoff'))
+  writeFileSync(join(dir, 'handoff', 'feature.json'), JSON.stringify({ name: 'handoff', title: 'Handoff', level: 'flow', order: 70 }))
+  writeFileSync(join(dir, 'handoff', 'options.json'), JSON.stringify({ handoffDir: { type: 'string', title: 't', description: 'd', default: '' }, dir: { type: 'string', title: 't', description: 'd', default: '' } }))
+  const errors = []
+  readFeatures(dir, errors)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /handoffDir starts with the feature id/)
+})
+
+test('the price date comes from asOf, else the note', () => {
+  assert.equal(pricesAsOf({ asOf: '2026-11-01' }), '2026-11-01')
+  assert.equal(pricesAsOf({ note: 'took platform pricing on 10-22-26. Edit here' }), '10-22-26')
+  assert.equal(pricesAsOf({}), 'unknown')
+})

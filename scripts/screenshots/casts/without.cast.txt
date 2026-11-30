@@ -1,0 +1,21 @@
+title: Claude Code
+label: Without: the same moment in Claude Code as it ships
+cols: 46
+rows: 17
+
+--- 1000ms
+● Explore(Find the session config loader)
+{dim}  ⎿  Done (5 tool uses · 14k tokens · 8s)
+
+● src/session/load.ts:41 reads
+  config/session.json, then lets ACME_* env
+  vars override it.
+
+
+
+
+
+{rule}
+❯
+{rule}
+{dim}  ? for shortcuts

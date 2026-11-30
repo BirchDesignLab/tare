@@ -1,0 +1,8 @@
+{
+  "name": "fleet-skills",
+  "title": "Fleet skills",
+  "level": "fleet",
+  "order": 90,
+  "blurb": "the lean-sessions skills: manager, lane and planner briefs, lane messages, handoff templates.",
+  "skills": ["lean-manager", "lean-handoff", "lean-lane-brief", "lean-lane-message", "lean-planner-brief"]
+}

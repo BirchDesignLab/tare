@@ -1,0 +1,26 @@
+{
+  "dir": {
+    "type": "string",
+    "title": "Handoff folder",
+    "description": "Relative to the session's project root, or absolute. The newest handoff there is the sample of the format.",
+    "default": "docs/handoffs"
+  },
+  "transcriptModel": {
+    "type": "string",
+    "title": "Model for a cold handoff",
+    "description": "A cold cache (or a resumed session before its first turn) is handed off from the condensed transcript with one completion. Empty: the session's model.",
+    "default": ""
+  },
+  "recall": {
+    "type": "boolean",
+    "title": "File-backed compaction",
+    "description": "A compaction's summary takes the handoff's sections, the span it replaces is saved under <Claude config dir>/handoff/compactions/, and the recall tool searches it.",
+    "default": true
+  },
+  "coldOfferTokens": {
+    "type": "number",
+    "title": "Cold-resume offer (tokens)",
+    "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
+    "default": 150000
+  }
+}

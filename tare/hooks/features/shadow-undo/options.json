@@ -1,0 +1,32 @@
+{
+  "readOnlyAgents": {
+    "type": "string",
+    "title": "Agent types that skip the snapshot",
+    "description": "Comma-separated subagent types that do not write. Empty: Explore, Plan, claude-code-guide.",
+    "default": ""
+  },
+  "maxFiles": {
+    "type": "number",
+    "title": "Most changed paths per snapshot",
+    "description": "Past this many paths git status reports changed, the call runs without a snapshot.",
+    "default": 20000
+  },
+  "maxFileMB": {
+    "type": "number",
+    "title": "Largest untracked file per snapshot (MB)",
+    "description": "An untracked file bigger than this is left out of the snapshot (and so never restored), and the snapshot says so. 0: no cap.",
+    "default": 5
+  },
+  "timeoutSeconds": {
+    "type": "number",
+    "title": "Snapshot time limit (seconds)",
+    "description": "Each git step may take this long; past it the call runs without a snapshot.",
+    "default": 20
+  },
+  "keepDays": {
+    "type": "number",
+    "title": "Keep other sessions' snapshots (days)",
+    "description": "A session's own snapshots go at its end; ones a crashed session left go after this many days.",
+    "default": 3
+  }
+}

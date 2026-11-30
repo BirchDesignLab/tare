@@ -1,0 +1,8 @@
+{
+  "name": "inbox-batcher",
+  "title": "Inbox batcher",
+  "level": "fleet",
+  "order": 80,
+  "blurb": "for a manager session with lanes: holds peer messages and delivers one digest; /inbox.",
+  "band": 20
+}

@@ -1,0 +1,7 @@
+{
+  "name": "papercut",
+  "title": "Papercut",
+  "level": "flow",
+  "order": 50,
+  "blurb": "small guards against repeat errors (edit rescue, shell slips, the same error three times) and one-line waste hints."
+}

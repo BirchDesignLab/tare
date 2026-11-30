@@ -1,0 +1,7 @@
+{
+  "name": "shadow-undo",
+  "title": "Shadow undo",
+  "level": "flow",
+  "order": 60,
+  "blurb": "snapshots the work tree before each shell or agent call that can write; /snapback restores after you confirm."
+}

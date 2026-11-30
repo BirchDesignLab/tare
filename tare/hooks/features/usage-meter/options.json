@@ -1,0 +1,91 @@
+{
+  "monthlyBudgetUsd": {
+    "type": "number",
+    "title": "Monthly budget (USD)",
+    "description": "List-price budget for the month; 0 shows no budget and no pace alert.",
+    "default": 0
+  },
+  "handoverTokens": {
+    "type": "number",
+    "title": "Handover line (tokens)",
+    "description": "Main-thread context that raises the handover alert.",
+    "default": 150000
+  },
+  "alertPercent": {
+    "type": "number",
+    "title": "Rate-limit alert (%)",
+    "description": "A rate-limit window or spend limit at or above this raises an alert.",
+    "default": 80
+  },
+  "cacheAlertTokens": {
+    "type": "number",
+    "title": "Cache alert floor (tokens)",
+    "description": "Warn about an expiring cache only above this main-thread context.",
+    "default": 100000
+  },
+  "keeper": {
+    "type": "string",
+    "title": "Cache keeper",
+    "description": "by hand (the default) pings only on Keep warm, so nothing is spent unasked; auto also pings a big idle cache before it lapses while work runs, while you type, or in your usual hours (at most keeperGapPings a gap); off never.",
+    "default": "by hand",
+    "options": [
+      "auto",
+      "by hand",
+      "off"
+    ]
+  },
+  "keeperGapPings": {
+    "type": "number",
+    "title": "Keeper pings per idle gap",
+    "description": "In your usual hours with nothing running: pings per idle gap at most (one per TTL).",
+    "default": 2
+  },
+  "coldSendTokens": {
+    "type": "number",
+    "title": "Cold-send guard (tokens)",
+    "description": "A prompt into a cold cache over this context asks first: send, compact first or cancel. 0 turns it off.",
+    "default": 200000
+  },
+  "priceTags": {
+    "type": "boolean",
+    "title": "Price tags before cache breakers",
+    "description": "/model, /fast, /effort, /mcp and /reload-plugins on a warm cache over the cache alert floor ask first, with the price.",
+    "default": true
+  },
+  "receipts": {
+    "type": "boolean",
+    "title": "Turn receipts",
+    "description": "One dim line after each turn: calls, cost, polls, errors, a cache rebuild. Never sent to the model.",
+    "default": true
+  },
+  "stopTurnUsd": {
+    "type": "number",
+    "title": "Budget stop (USD)",
+    "description": "With no prompt from you since, stop the running turn once the calls since your last prompt cost this much (list price). 0 is off.",
+    "default": 0
+  },
+  "stopTurnCalls": {
+    "type": "number",
+    "title": "Budget stop (calls)",
+    "description": "With no prompt from you since, stop the running turn after this many model calls since your last prompt (subagents count). 0 is off.",
+    "default": 0
+  },
+  "priceOverrides": {
+    "type": "string",
+    "title": "Price overrides (JSON)",
+    "description": "Per million tokens, keyed by model regex: {\"opus-5-5\":{\"in\":4,\"out\":20,\"read\":0.2}}",
+    "default": ""
+  },
+  "ledgerDir": {
+    "type": "string",
+    "title": "Ledger folder",
+    "description": "Empty: <Claude config dir>/usage-meter.",
+    "default": ""
+  },
+  "reportDir": {
+    "type": "string",
+    "title": "Report folder",
+    "description": "Empty: <ledger folder>/reports. Keep it outside every repo.",
+    "default": ""
+  }
+}

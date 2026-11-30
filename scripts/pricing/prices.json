@@ -1,0 +1,27 @@
+{
+  "note": "List prices per million tokens (input, output, cache read). A cache write costs 1.25x input (5m TTL) or 2x (1h TTL). Copied from usage-meter's table, which took platform.claude.com pricing on 10-22-26. Edit here, then run: node scripts/pricing/sync.mjs",
+  "rows": [
+    { "match": "fable-5-1|mythos-5-1", "in": 10, "out": 50, "read": 0.25 },
+    { "match": "fable|mythos", "in": 10, "out": 50, "read": 1 },
+    { "match": "opus-5-5", "in": 4, "out": 20, "read": 0.2 },
+    { "match": "opus", "in": 5, "out": 25, "read": 0.5 },
+    { "match": "sonnet-5-5", "in": 2, "out": 10, "read": 0.1 },
+    { "match": "sonnet-5\\b", "in": 2, "out": 10, "read": 0.2 },
+    { "match": "sonnet", "in": 3, "out": 15, "read": 0.3 },
+    { "match": "haiku-5-5", "in": 0.1, "out": 0.5, "read": 0.01, "over100k": { "in": 0.5, "out": 2.5, "read": 0.05 } },
+    { "match": "haiku", "in": 1, "out": 5, "read": 0.1 }
+  ],
+  "fallback": { "name": "Opus 5.5", "in": 4, "out": 20, "read": 0.2 },
+  "families": [
+    { "match": "haiku", "family": "haiku" },
+    { "match": "sonnet", "family": "sonnet" },
+    { "match": "opus", "family": "opus" },
+    { "match": "fable|mythos", "family": "fable" }
+  ],
+  "aliases": {
+    "haiku": "claude-haiku-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "fable": "claude-fable-5-1"
+  }
+}

@@ -1,0 +1,53 @@
+title: Claude Code · acme/app
+label: radar: the session ends its turn after a push, radar's segment follows CI at no tokens, and when CI finishes radar starts a turn of its own
+cols: 108
+rows: 20
+
+--- 1400ms
+● Pushed feat/parser and opened PR #41. radar will start a turn when CI finishes; ending here.
+
+{dim}✻ Worked for 31s
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯
+{rule}
+{warn}  ⚠ tare: 71k ctx · $0.04/call · session $0.84 · Nov $38 | feat/parser · clean · PR #41 checks 0/6 0m | 6
+{warn}  off · ~4.1k tok kept out
+
+--- 1000ms patch
+19| {warn}  ⚠ tare: 71k ctx · $0.04/call · session $0.84 · Nov $38 | feat/parser · clean · PR #41 checks 2/6 1m | 6
+
+--- 1000ms patch
+19| {warn}  ⚠ tare: 71k ctx · $0.04/call · session $0.84 · Nov $38 | feat/parser · clean · PR #41 checks 4/6 3m | 6
+
+--- 1300ms patch
+19| {warn}  ⚠ tare: 71k ctx · $0.04/call · session $0.84 · Nov $38 | feat/parser · clean · PR #41 checks 5/6 4m · 1
+20| {warn}  failed | 6 off · ~4.1k tok kept out
+
+--- 2200ms patch fade
+5| {bold}❯ radar: CI on PR #41 (feat/parser at c81aad2) finished: 1 failed (test), 5 passed. First failure:
+6| {bold}  https://github.com/acme/app/actions/runs/9001/job/12
+7| {bold}
+8| {bold}  (radar starts a turn only when CI, a review or the PR it watches changes. If the work here was waiting
+9| {bold}  on this, carry on; otherwise tell the user in a line and stop.)
+19| {warn}  ⚠ tare: 71k ctx · $0.04/call · session $0.84 · Nov $38 | feat/parser · clean · PR #41 checks 6/6 · 1
+
+--- 1300ms patch
+11| ● Bash(gh run view --log-failed)
+12| {dim}  ⎿  FAIL test/parser.test.ts › keeps a trailing comma
+19| {warn}  ⚠ tare: 74k ctx · $0.04/call · session $0.88 · Nov $38 | feat/parser · clean · PR #41 checks 6/6 · 1
+
+--- 2400ms patch
+14| ● CI fails one test: the parser drops a trailing comma on Node 20. Fixing it now.
+19| {warn}  ⚠ tare: 76k ctx · $0.04/call · session $0.92 · Nov $38 | feat/parser · clean · PR #41 checks 6/6 · 1

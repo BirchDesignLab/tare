@@ -1,0 +1,74 @@
+title: Claude Code · acme/app
+label: One install, three levels: /tare lists each feature at level core, /tare level flow raises it, tare reloads, the status entry gains radar's segment and the welcome toast names what turned on
+cols: 104
+rows: 32
+typeMs: 40
+
+--- 2600ms
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+{info}lean-gate: 6 extensions off, about 4.1k tokens a call kept out (last session).  {btn}Manage{/}   {key}Hide{/}
+{rule}
+❯ {type}/tare
+{rule}
+{warn}  ⚠ tare: session $0.00 · Nov $38 | 6 off · ~4.1k tok kept out
+{info}  tare: on at core: usage-meter, lean-gate, tiering-guard. /tare says what each does.
+
+--- 5000ms patch
+1| ❯ /tare
+2| {dim}  ⎿  tare: tare 1.0.0 at level core (core < flow < fleet). /tare level <core|flow|fleet> changes it;
+3| {dim}     each feature's own option (auto, on, off) overrides it.
+4| {dim}       on  usage-meter (from core): cost in the status entry, /meter for the pane: a local ledger of
+5| {dim}     every model call, cache keeper, receipts, budget stop.
+6| {dim}       on  lean-gate (from core): hard off switch for MCP servers, plugin skills, agents and other mods;
+7| {dim}     /lean to manage.
+8| {dim}       on  tiering-guard (from core): a subagent with no model is routed by its task; a fan-out at xhigh
+9| {dim}     or max asks first; tiered agent types.
+10| {dim}       off radar (from flow): zero-token watcher for git, the PR and CI: a status segment, a line to the
+11| {dim}     model, a wake-up turn; /radar.
+12| {dim}       off papercut (from flow): small guards against repeat errors (edit rescue, shell slips, the same
+13| {dim}     error three times) and one-line waste hints.
+14| {dim}       off shadow-undo (from flow): snapshots the work tree before each shell or agent call that can
+15| {dim}     write; /snapback restores after you confirm.
+16| {dim}       off handoff (from flow): a fork writes the session handoff from the prompt cache; /handoff,
+17| {dim}     file-backed compaction and a recall tool.
+18| {dim}       off inbox-batcher (from fleet): for a manager session with lanes: holds peer messages and
+19| {dim}     delivers one digest; /inbox.
+20| {dim}       off fleet-skills (from fleet): the lean-sessions skills: manager, lane and planner briefs, lane
+21| {dim}     messages, handoff templates.
+22| {dim}       off sdd (from fleet): subagent-driven development workflows: sdd-task, sdd-wave, branch-review.
+29| ❯
+
+--- 1600ms patch
+29| ❯ {type}/tare level flow
+
+--- 3200ms patch fade
+24| ❯ /tare level flow
+25| {dim}  ⎿  tare: level set to flow; tare reloads with it.
+29| ❯
+31| {warn}  ⚠ tare: session $0.00 · Nov $38 | feat/parser · clean | 6 off · ~4.1k tok kept out
+32| {info}  tare: now on: radar, papercut, shadow-undo, handoff. /tare says what each does.

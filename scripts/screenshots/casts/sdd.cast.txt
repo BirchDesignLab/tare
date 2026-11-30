@@ -1,0 +1,63 @@
+title: Claude Code · acme/app
+label: sdd: /sdd install stamps the three workflows into the repo and prints their paths, then one plan task runs as an sdd-task Workflow
+cols: 108
+rows: 26
+
+--- 1800ms
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯ {type}/sdd install ts-pnpm
+{rule}
+
+--- 3800ms patch fade
+1| ❯ /sdd install ts-pnpm
+2| {dim}  ⎿  tare: sdd: installed for /work/acme/app.
+3| {dim}     wrote 6 file(s) under /work/acme/app/.claude/sdd-kit
+4| {dim}       /work/acme/app/.claude/sdd-kit/sdd-task.js
+5| {dim}       /work/acme/app/.claude/sdd-kit/sdd-wave.js
+6| {dim}       /work/acme/app/.claude/sdd-kit/branch-review.js
+7| {dim}       /work/acme/app/.claude/sdd-kit/profile.json
+8| {dim}       /work/acme/app/.claude/sdd-kit/sdd-kit.json
+9| {dim}       /work/acme/app/.git/info/exclude
+10| {dim}     sdd-task: Workflow({ scriptPath: "/work/acme/app/.claude/sdd-kit/sdd-task.js", args })
+11| {dim}     sdd-wave: Workflow({ scriptPath: "/work/acme/app/.claude/sdd-kit/sdd-wave.js", args })
+12| {dim}     branch-review: Workflow({ scriptPath: "/work/acme/app/.claude/sdd-kit/branch-review.js", args })
+25| ❯
+
+--- 1800ms patch
+25| ❯ {type}Run task 3 of docs/plans/parser.md through sdd-task, budget lean.
+
+--- 1400ms patch
+14| {bold}❯ Run task 3 of docs/plans/parser.md through sdd-task, budget lean.
+16| ● Workflow(/work/acme/app/.claude/sdd-kit/sdd-task.js)
+17| {dim}  ⎿  Running…
+25| ❯
+
+--- 1600ms patch
+17| {dim}  ⎿  Done
+
+--- 2400ms patch
+19| ● Task 3: complete (commits 1b9f04e..7c2e0d1, review clean, gate green; 4 agents, budget lean).
+20|   git log shows 7c2e0d1 on feat/parser.

@@ -1,0 +1,48 @@
+title: Claude Code · acme/app
+label: tiering-guard: three Explore agents sent with no model are routed by their task, each row says its route, and the status entry counts the mix
+cols: 108
+rows: 19
+
+--- 2900ms
+
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯ {type}Map the auth flow: where routes register, how sessions are checked, which tests cover login.
+{rule}
+{warn}  ⚠ tare: 82k ctx · $0.05/call · session $0.55 · Nov $38 | 6 off · ~4.1k tok kept out
+
+--- 700ms patch
+1| {bold}❯ Map the auth flow: where routes register, how sessions are checked, which tests cover login.
+3| {dim}✻ Pondering… (esc to interrupt)
+15| ❯
+
+--- 2600ms patch fade
+3| ● Explore(find route registration [lookup: haiku])
+4| {dim}  ⎿  Running…
+6| ● Explore(trace session checks [research: sonnet medium])
+7| {dim}  ⎿  Running…
+9| ● Explore(judge login test coverage [judgment: sonnet high, read-only cap])
+10| {dim}  ⎿  Running…
+17| {warn}  ⚠ tare: 85k ctx · $0.05/call · session $0.58 · Nov $38 | agents haiku 1 · sonnet 2 · 3 routed | 6 off ·
+18| {warn}  ~4.1k tok kept out
+19| {info}  tare: 3 subagents launched on routed models; each row says its route
+
+--- 1500ms patch
+4| {dim}  ⎿  Done (4 tool uses · 9k tokens · 5s)
+7| {dim}  ⎿  Done (11 tool uses · 31k tokens · 22s)
+10| {dim}  ⎿  Done (7 tool uses · 18k tokens · 16s)
+
+--- 2600ms patch
+12| ● Routes register in src/server/routes.ts, sessions are checked in middleware/auth.ts, login has 6 tests.
+17| {warn}  ⚠ tare: 88k ctx · $0.05/call · session $0.62 · Nov $38 | agents haiku 1 · sonnet 2 · 3 routed | 6 off ·

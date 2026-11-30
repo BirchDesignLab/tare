@@ -1,0 +1,1 @@
+{ "pluginConfigs": { "usage-meter@tare": { "options": { "cacheAlertTokens": 20000 } } } }

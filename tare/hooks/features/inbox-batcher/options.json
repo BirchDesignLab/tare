@@ -1,0 +1,20 @@
+{
+  "holdMinutes": {
+    "type": "number",
+    "title": "Hold for (minutes)",
+    "description": "In a manager session, the longest a peer message waits while idle; the digest goes when the oldest held message reaches it.",
+    "default": 10
+  },
+  "maxHeld": {
+    "type": "number",
+    "title": "Deliver at (messages)",
+    "description": "The digest goes at once when this many messages wait.",
+    "default": 4
+  },
+  "checkSends": {
+    "type": "boolean",
+    "title": "Check lane messages",
+    "description": "Check a lane's stop message (LANE, BRANCH, HEAD, ASK, OPTIONS) before it leaves; add git's branch and head and name what is missing.",
+    "default": true
+  }
+}

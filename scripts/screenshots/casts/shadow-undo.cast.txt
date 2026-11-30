@@ -1,0 +1,85 @@
+title: Claude Code · acme/app
+label: shadow-undo: /snapback shows what going back changes, asks, and snaps the work tree back, keeping the tree from before as a snapshot of its own
+cols: 108
+rows: 25
+
+--- 2200ms
+● Bash(npm run gen)
+{dim}  ⎿  Error: gen: schema.json is newer than src/gen; pass --force
+
+● Bash(npm run gen -- --force)
+{dim}  ⎿  generated 3 files in src/gen
+
+● The generator rewrote src/gen/index.ts and added src/gen/types.ts.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯ {type}/snapback
+{rule}
+
+--- 4400ms fade
+❯ /snapback
+
+{pane-top}
+{pane}{bold}3 snapshots of /work/acme/app · median 140 ms
+{pane}{bold}Snapping back to #3 (Bash: npm run gen (+1 more)) changes 3 files: 1 comes back, 1 goes, 1 reverts
+{pane} src/gen/index.ts | 14 ++++++------
+{pane} src/gen/types.ts |  3 ---
+{pane} package.json     |  2 +-
+{pane} 3 files changed, 8 insertions(+), 11 deletions(-)
+{pane}#3 · 14:02 · Bash: npm run gen (+1 more) · 3 changed paths · 140 ms{right}Snap back
+{pane}#2 · 13:58 · PowerShell: prettier --write . · 12 changed paths · 210 ms{right}Snap back
+{pane}#1 · 13:41 · Agent: general-purpose: rename helpers · 5 changed paths · 95 ms{right}Snap back
+{pane}{dim}Each is the work tree just before that call; pruned at session end.
+{pane}{key}Close{/}
+{pane-bottom}
+{rule}
+{accent} ☐ Snap back
+
+ Snap the work tree back to #3, before Bash: npm run gen (+1 more)? 3 files: 1 comes back, 1 goes, 1
+ reverts.
+
+{info}❯ 1. Snap back
+  2. Cancel
+{rule}
+{dim}Enter to select · ↑/↓ to navigate · Esc to cancel
+
+--- 3400ms
+● Bash(npm run gen)
+{dim}  ⎿  Error: gen: schema.json is newer than src/gen; pass --force
+
+● Bash(npm run gen -- --force)
+{dim}  ⎿  generated 3 files in src/gen
+
+● The generator rewrote src/gen/index.ts and added src/gen/types.ts.
+
+❯ /snapback
+{dim}  ⎿  tare: Snapped the work tree back to #3, before Bash: npm run gen (+1 more): 3 files: 1 comes back, 1
+{dim}     goes, 1 reverts. Ignored files and the git index were not touched. #4 holds the tree from before;
+{dim}     /snapback 4 returns to it.
+
+{pane-top}
+{pane}{bold}4 snapshots of /work/acme/app · median 140 ms
+{pane}#4 · 14:06 · before /snapback 3 · 3 changed paths · 120 ms{right}Snap back
+{pane}#3 · 14:02 · Bash: npm run gen (+1 more) · 3 changed paths · 140 ms{right}Snap back
+{pane}#2 · 13:58 · PowerShell: prettier --write . · 12 changed paths · 210 ms{right}Snap back
+{pane}#1 · 13:41 · Agent: general-purpose: rename helpers · 5 changed paths · 95 ms{right}Snap back
+{pane}{dim}Each is the work tree just before that call; pruned at session end.
+{pane}{key}Close{/}
+{pane-bottom}
+{rule}
+❯
+{rule}

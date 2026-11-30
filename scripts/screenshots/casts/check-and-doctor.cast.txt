@@ -1,0 +1,62 @@
+title: Claude Code · acme/app
+label: /tare doctor checks the setup line by line, then /tare check opens the surface check pane: one row per surface, keyed by feature, with Show, OK and Wrong
+cols: 108
+rows: 27
+
+--- 3600ms
+❯ /tare doctor
+{dim}  ⎿  tare: tare 1.0.0 doctor: 1 to look at.
+{dim}       ok   engine: 2.1.330 (tare needs 2.1.308 or later)
+{dim}       ok   features: level flow; on: usage-meter, lean-gate, tiering-guard, radar, papercut,
+{dim}     shadow-undo, handoff
+{dim}       ok   gh: found and signed in
+{dim}       ok   git: git version 2.47.0
+{dim}       warn cache TTL: not known yet: the meter learns it from the first idle gap over 5 minutes (or
+{dim}     set cacheTtl in /config)
+{dim}       ok   ledger: ~/.claude/usage-meter is writable
+{dim}       ok   old plugins: none of generic-build-tools installed
+{dim}       ok   prices: list prices as of 10-22-26 (scripts/pricing/prices.json)
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯ {type}/tare check
+{rule}
+
+--- 5200ms fade
+❯ /tare check
+{dim}  ⎿  tare: check pane open: Show brings each surface up, then OK or Wrong.
+{pane-top}
+{pane}{bold}tare check · terminal · 4 of 30 checked · 1 wrong
+{pane}{bold}usage-meter
+{pane}✓ Status segment{right}OK  Wrong
+{pane}{dim}  the footer: context, cost, month, limits, cache; first in tare's entry
+{pane}✓ Handover band, Hand off{right}Show  OK  Wrong
+{pane}✓ Cache band, Keep warm and Let it go{right}Show  OK  Wrong
+{pane}✗ Rate-limit band{right}Show  OK  Wrong
+{pane}· Over-budget band{right}Show  OK  Wrong
+{pane}· Price tag before a rebuild{right}Show  OK  Wrong
+{pane}· Cold-send ask, Hand off instead{right}Show  OK  Wrong
+{pane}· Rebuild toast{right}Show  OK  Wrong
+{pane}· Turn receipt line{right}Show  OK  Wrong
+{pane}· Budget-stop notice (notification, else toast){right}Show  OK  Wrong
+{pane}· /meter pane and switchboard buttons{right}Show  OK  Wrong
+{pane}· /meter waste pane{right}Show  OK  Wrong
+{pane}{bold}lean-gate
+{pane}· Status segment{right}OK  Wrong
+{pane}{dim}  the footer: N off · ~Xk tok kept out, last in tare's entry
+{pane}· Session-open band, Manage and Hide{right}Show  OK  Wrong
+{pane}· /lean pane and its buttons{right}Show  OK  Wrong
+{pane}{bold}tiering-guard
+{pane}· Status segment and routed tag{right}OK  Wrong
+{pane}{dim}  ask Claude to dispatch an Explore agent with no model: the entry gains agents haiku 1, the agent row a
+{pane}{dim}[lookup: haiku] tag

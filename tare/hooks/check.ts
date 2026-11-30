@@ -1,0 +1,154 @@
+// /tare check: the old suite mod's surface check, keyed by feature. Every surface tare's features draw, how the pane
+// brings each one up, and the report of what the person saw on each surface. Pure: tested without the engine.
+//
+// Demo surfaces come from the features' own demo modules (their exported DEMO_IDS): a feature that adds a demo adds a
+// row here without an edit. `open` rows run a feature's real command; `look` rows say where to look.
+
+import { DEMO_IDS as handoffDemos } from './features/handoff/index'
+import { DEMO_IDS as inboxDemos } from './features/inbox-batcher/index'
+import { DEMO_IDS as leanDemos } from './features/lean-gate/index'
+import { DEMO_IDS as radarDemos } from './features/radar/demo'
+import { DEMO_IDS as shadowDemos } from './features/shadow-undo/demo'
+import { DEMO_IDS as tieringDemos } from './features/tiering-guard/index'
+import { DEMO_IDS as meterDemos } from './features/usage-meter/demos'
+
+export type How = { kind: 'demo'; args: string } | { kind: 'open'; args: string } | { kind: 'look'; hint: string }
+
+export type Check = {
+  /** `<feature>/<surface>`, the key results are kept by. */
+  id: string
+  /** The feature's folder name. */
+  feature: string
+  /** The slash command that serves it. */
+  command: string
+  label: string
+  how: How
+}
+
+/** One surface checked by eye. */
+export type CheckResult = { verdict: 'ok' | 'wrong'; surface: string; at: number }
+export type CheckResults = Record<string, Record<string, CheckResult>>
+
+/** Labels for demo ids, as the suite named them; an id with none shows as itself. */
+const LABELS: Readonly<Record<string, string>> = {
+  'usage-meter/band-handover': 'Handover band, Hand off',
+  'usage-meter/band-cache': 'Cache band, Keep warm and Let it go',
+  'usage-meter/band-limit': 'Rate-limit band',
+  'usage-meter/band-budget': 'Over-budget band',
+  'usage-meter/ask-price': 'Price tag before a rebuild',
+  'usage-meter/ask-cold': 'Cold-send ask, Hand off instead',
+  'usage-meter/toast-rebuild': 'Rebuild toast',
+  'usage-meter/receipt': 'Turn receipt line',
+  'usage-meter/notify': 'Budget-stop notice (notification, else toast)',
+  'lean-gate/band': 'Session-open band, Manage and Hide',
+  'tiering-guard/dialog': 'Effort dialog with the price line',
+  'radar/status': 'Status entry with a PR and CI',
+  'radar/notify': 'Native notification (says whether it showed)',
+  'shadow-undo/pane': 'Snapshot list pane',
+  'shadow-undo/ask': 'Snap back question',
+  'handoff/pane': 'Handoff pane, Start fresh fills the box',
+  'handoff/toast-saved': 'Saved toast',
+  'handoff/toast-cold': 'Cold-resume toast',
+  'inbox-batcher/band': 'Held-messages band, Deliver now',
+  'inbox-batcher/status': 'Manager status entry',
+}
+
+const demos = (feature: string, command: string, ids: readonly string[]): Check[] =>
+  ids.map(id => ({ id: `${feature}/${id}`, feature, command, label: LABELS[`${feature}/${id}`] ?? id, how: { kind: 'demo', args: `demo ${id}` } }))
+
+const open = (feature: string, command: string, id: string, label: string, args = ''): Check => ({
+  id: `${feature}/${id}`,
+  feature,
+  command,
+  label,
+  how: { kind: 'open', args },
+})
+
+const look = (feature: string, command: string, id: string, label: string, hint: string): Check => ({
+  id: `${feature}/${id}`,
+  feature,
+  command,
+  label,
+  how: { kind: 'look', hint },
+})
+
+/** Every surface, by feature in catalog order. */
+export const CHECKS: readonly Check[] = [
+  look('usage-meter', 'meter', 'status', 'Status segment', "the footer: context, cost, month, limits, cache; first in tare's entry"),
+  ...demos('usage-meter', 'meter', meterDemos),
+  open('usage-meter', 'meter', 'pane', '/meter pane and switchboard buttons'),
+  open('usage-meter', 'meter', 'waste', '/meter waste pane', 'waste'),
+
+  look('lean-gate', 'lean', 'status', 'Status segment', "the footer: N off · ~Xk tok kept out, last in tare's entry"),
+  ...demos('lean-gate', 'lean', leanDemos),
+  open('lean-gate', 'lean', 'pane', '/lean pane and its buttons'),
+
+  look('tiering-guard', 'tiering', 'status', 'Status segment and routed tag', 'ask Claude to dispatch an Explore agent with no model: the entry gains agents haiku 1, the agent row a [lookup: haiku] tag'),
+  ...demos('tiering-guard', 'tiering', tieringDemos),
+
+  ...demos('radar', 'radar', radarDemos),
+  open('radar', 'radar', 'answer', '/radar answer'),
+
+  look('papercut', 'tare', 'hint', 'Waste hint line', 'ask Claude to run sleep 1 three times in a row: the third result carries one papercut hint line'),
+
+  ...demos('shadow-undo', 'snapback', shadowDemos),
+
+  ...demos('handoff', 'handoff', handoffDemos),
+
+  ...demos('inbox-batcher', 'inbox', inboxDemos),
+
+  look('fleet-skills', 'tare', 'skills', 'Skills listed', 'type /tare:lean- : five lean-* skills in the typeahead while fleet-skills is on, none while off'),
+  open('sdd', 'sdd', 'help', '/sdd help'),
+]
+
+/** The features with a row, in catalog order. */
+export const CHECK_FEATURES: readonly string[] = [...new Set(CHECKS.map(c => c.feature))]
+
+const MARK = { ok: '✓', wrong: '✗' } as const
+
+/** The row's mark on this surface: ✓, ✗, or · when not checked here yet. */
+export const markOf = (results: CheckResults, id: string, surface: string): string => {
+  const r = results[id]?.[surface]
+  return r === undefined ? '·' : MARK[r.verdict]
+}
+
+export const tally = (results: CheckResults, surface: string, checks: readonly Check[] = CHECKS) => {
+  let ok = 0
+  let wrong = 0
+  for (const c of checks) {
+    const v = results[c.id]?.[surface]?.verdict
+    if (v === 'ok') ok++
+    else if (v === 'wrong') wrong++
+  }
+  return { ok, wrong, open: checks.length - ok - wrong, total: checks.length }
+}
+
+export const headingText = (results: CheckResults, surface: string): string => {
+  const t = tally(results, surface)
+  return `tare check · ${surface} · ${t.ok + t.wrong} of ${t.total} checked${t.wrong > 0 ? ` · ${t.wrong} wrong` : ''}`
+}
+
+const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+
+/** The results as Markdown: one table per surface seen, every check a row. `on` are the features on. */
+export const reportText = (results: CheckResults, on: readonly string[], now: number): string => {
+  const surfaces = [...new Set(Object.values(results).flatMap(r => Object.keys(r)))].sort()
+  const lines = [`# tare check ${day(now)}`, '']
+  if (surfaces.length === 0) return [...lines, 'Nothing checked yet.'].join('\n')
+  for (const surface of surfaces) {
+    const t = tally(results, surface)
+    lines.push(`## ${surface}: ${t.ok} ok, ${t.wrong} wrong, ${t.open} not checked`, '', '| Check | Result |', '|---|---|')
+    for (const c of CHECKS) {
+      const r = results[c.id]?.[surface]
+      const state = r !== undefined ? (r.verdict === 'ok' ? 'ok' : 'WRONG') : on.includes(c.feature) ? 'not checked' : 'off'
+      lines.push(`| ${c.feature}: ${c.label} | ${state} |`)
+    }
+    lines.push('')
+  }
+  return lines.join('\n').trimEnd()
+}
+
+/** A stored value as results; anything else is none. */
+export const asResults = (v: unknown): CheckResults => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as CheckResults) : {})
+
+export const CHECK_PANE = 'tare-check'

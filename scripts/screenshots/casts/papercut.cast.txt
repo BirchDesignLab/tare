@@ -1,0 +1,63 @@
+title: Claude Code · acme/app
+label: papercut: a PowerShell 7 command on PowerShell 5.1 is refused at once with the fix and the retry passes; on the third wait in a turn, one hint line says to end the turn instead of polling
+cols: 108
+rows: 28
+
+--- 1500ms
+{bold}❯ Build it and run the tests, then wait for CI on PR #41.
+
+● PowerShell(npm run build && npm test)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯
+{rule}
+
+--- 3000ms patch fade
+4| {err}  ⎿  papercut: "&&" is PowerShell 7 syntax; this PowerShell is 5.1 and would stop with a parse error. Use:
+5| {err}     cmd1; if ($?) { cmd2 }  (or separate calls; after a native program test $LASTEXITCODE -eq 0). False
+6| {err}     alarm (this PowerShell is 7)? Set papercut's powershellEdition to 7, or turn off its powershell51
+7| {err}     setting.
+
+--- 1100ms patch
+9| ● PowerShell(npm run build; if ($?) { npm test })
+
+--- 1000ms patch
+10| {dim}  ⎿  Tests: 48 passed, 48 total
+
+--- 900ms patch
+12| ● PowerShell(Start-Sleep 30; gh pr checks 41)
+13| {dim}  ⎿  0 failing, 2 successful, 0 skipped, and 4 pending checks
+
+--- 900ms patch
+15| ● PowerShell(Start-Sleep 30; gh pr checks 41)
+16| {dim}  ⎿  0 failing, 3 successful, 0 skipped, and 3 pending checks
+
+--- 3000ms patch
+18| ● PowerShell(Start-Sleep 30; gh pr checks 41)
+19| {dim}  ⎿  0 failing, 4 successful, 0 skipped, and 2 pending checks
+21| {dim}     papercut: wait #3 this turn. radar watches git, the PR and CI and starts a turn when CI finishes or a
+22| {dim}     review lands: end your turn instead of polling.
+
+--- 2400ms patch
+24| ● Built and tested (48 of 48). CI on PR #41 is still running; radar will start a turn when it finishes.

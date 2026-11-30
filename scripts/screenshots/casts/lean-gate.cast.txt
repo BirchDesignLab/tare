@@ -1,0 +1,61 @@
+title: Claude Code · acme/app
+label: lean-gate: the session opens with its band and segment, then /lean opens the pane, each group with its size and buttons
+cols: 108
+rows: 27
+
+--- 1800ms
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+{info}lean-gate: 6 extensions off, about 4.1k tokens a call kept out (last session).  {btn}Manage{/}   {key}Hide{/}
+{rule}
+❯
+{rule}
+{warn}  ⚠ tare: session $0.00 · Nov $38 | 6 off · ~4.1k tok kept out
+
+--- 1400ms patch
+25| ❯ {type}/lean
+
+--- 4600ms patch fade
+1| ❯ /lean
+2| {dim}  ⎿  tare: pane opened.
+3| {pane-top}
+4| {pane}{bold}6 extensions off, about 4.1k tokens a call kept out (last session).
+5| {pane}{dim}Off until turned on: MCP servers, skills, hook contexts, agents and mods from plugins and claude.ai;
+6| {pane}{dim}tare's own features follow its level (/tare). Built-in tools stay in front unless deferred; their
+7| {pane}{dim}descriptions stay whole unless trimmed. Here: /work/acme/app
+8| {pane}
+9| {pane}{on}front · Artifact (built-in tool) · ~2.0k{/}  Defer here  Defer everywhere
+10| {pane}{off}off · Gmail (MCP) · 12 tools · ~1.6k{/}  On here  On everywhere
+11| {pane}{off}off · Linear (MCP) · 9 tools · ~1.1k{/}  On here  On everywhere
+12| {pane}{off}off · claude.ai skills · 3 skills · ~640{/}  On here  On everywhere
+13| {pane}{off}off · pdf-viewer (plugin) · 5 skills · ~420{/}  On here  On everywhere
+14| {pane}{off}off · Your skills · 6 skills · ~210{/}  On here  On everywhere
+15| {pane}{off}off · Figma (MCP) · 4 tools · ~130{/}  On here  On everywhere
+16| {pane}
+17| {pane}{dim}Turning something on mid-session keeps the prompt cache: the model is told beside your next prompt and
+18| {pane}{dim}loads tools through ToolSearch. A mod changes after /reload-plugins, a built-in tool from the next
+19| {pane}{dim}session.
+20| {pane}
+21| {pane}{key}Close{/}
+22| {pane-bottom}
+25| ❯

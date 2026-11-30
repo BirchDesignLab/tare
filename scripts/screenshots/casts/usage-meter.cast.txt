@@ -1,0 +1,51 @@
+title: Claude Code · acme/app
+label: usage-meter: its segment of tare's status entry ticks with every call, and the turn ends with a one-line receipt
+cols: 108
+rows: 16
+
+--- 2200ms
+
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯ {type}Fix the failing parser test, then run the suite.
+{rule}
+{warn}  ⚠ tare: 58k ctx · $0.04/call · session $0.99 · Nov $38 · 5h 16% · cache 52m | 6 off · ~4.1k tok kept out
+
+--- 700ms patch
+1| {bold}❯ Fix the failing parser test, then run the suite.
+3| {dim}✻ Pondering… (esc to interrupt)
+14| ❯
+16| {warn}  ⚠ tare: 58k ctx · $0.04/call · session $0.99 · Nov $38 · 5h 16% | 6 off · ~4.1k tok kept out
+
+--- 1000ms patch
+3| ● Read(src/parser.ts)
+4| {dim}  ⎿  Read 212 lines
+16| {warn}  ⚠ tare: 60k ctx · $0.04/call · session $1.03 · Nov $38 · 5h 16% | 6 off · ~4.1k tok kept out
+
+--- 1100ms patch
+5| ● Update(src/parser.ts)
+6| {dim}  ⎿  Updated src/parser.ts with 2 additions and 1 removal
+16| {warn}  ⚠ tare: 61k ctx · $0.04/call · session $1.08 · Nov $38 · 5h 16% | 6 off · ~4.1k tok kept out
+
+--- 1300ms patch
+7| ● Bash(npm test)
+8| {dim}  ⎿  Tests: 48 passed, 48 total
+16| {warn}  ⚠ tare: 63k ctx · $0.04/call · session $1.12 · Nov $38 · 5h 17% | 6 off · ~4.1k tok kept out
+
+--- 1200ms patch
+10| ● Fixed: the tokenizer dropped a trailing comma. All 48 tests pass.
+16| {warn}  ⚠ tare: 64k ctx · $0.04/call · session $1.16 · Nov $38 · 5h 17% | 6 off · ~4.1k tok kept out
+
+--- 2600ms patch fade
+11| {dim}usage-meter: 5 calls · $0.21
+16| {warn}  ⚠ tare: 64k ctx · $0.04/call · session $1.20 · Nov $38 · 5h 17% · cache 1h | 6 off · ~4.1k tok kept out

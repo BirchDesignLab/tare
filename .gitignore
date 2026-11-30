@@ -1,0 +1,6 @@
+node_modules/
+*.log
+scripts/screenshots/preview.html
+
+# Private working material (handoffs, dated notes, machine-specific scripts). Never committed.
+/private/

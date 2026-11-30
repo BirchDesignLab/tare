@@ -1,0 +1,2 @@
+# Workflow({ scriptPath }) refuses CRLF ("control characters"); keep the kit LF on every checkout.
+* text=auto eol=lf

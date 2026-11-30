@@ -1,0 +1,8 @@
+{
+  "label": {
+    "type": "string",
+    "title": "Label",
+    "description": "The word the probe's status segment shows.",
+    "default": "ok"
+  }
+}

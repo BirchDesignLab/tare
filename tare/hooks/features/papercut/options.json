@@ -1,0 +1,106 @@
+{
+  "editRescue": {
+    "type": "boolean",
+    "title": "Edit rescue",
+    "description": "An Edit that fails with 'String to replace not found' is retried once with line endings, then whitespace, ignored; applied only when exactly one place matches, and the result says what was relaxed. In indentation-significant files (Python, YAML, Makefile, ...) a whitespace match is applied only when the indentation shifts uniformly.",
+    "default": true
+  },
+  "pythonEncoding": {
+    "type": "boolean",
+    "title": "Python output as UTF-8",
+    "description": "Windows only: set PYTHONIOENCODING=utf-8 once per session (Windows Python prints with cp1252 and fails on non-ASCII). Skipped when you already set it.",
+    "default": true
+  },
+  "bashQuotes": {
+    "type": "boolean",
+    "title": "Refuse unbalanced bash quotes",
+    "description": "A Bash command that ends inside a quote is refused at once with the heredoc-to-file hint, instead of failing with 'unexpected EOF'.",
+    "default": true
+  },
+  "bashMaxChars": {
+    "type": "number",
+    "title": "Longest Bash command",
+    "description": "Windows only: a Bash command longer than this many characters is refused with the write-it-to-a-file hint: the Bash tool cuts commands past about 7,500 and the shell fails with 'unexpected EOF'. 0 turns the rule off.",
+    "default": 7500
+  },
+  "gitRepo": {
+    "type": "boolean",
+    "title": "Refuse git outside a repository",
+    "description": "A git command run where the working directory is not in a repository is refused, naming the directory.",
+    "default": true
+  },
+  "powershell51": {
+    "type": "boolean",
+    "title": "Refuse PowerShell 7 syntax on 5.1",
+    "description": "&&, || and ?? in a PowerShell command are refused with the 5.1 form, only where the PowerShell tool is Windows PowerShell 5.1 (see powershellEdition).",
+    "default": true
+  },
+  "powershellEdition": {
+    "type": "string",
+    "title": "PowerShell edition",
+    "description": "auto: read it from the PowerShell tool's description; when that does not say, 5.1 on Windows and 7 elsewhere. 5.1 or 7: use this edition.",
+    "default": "auto",
+    "options": ["auto", "5.1", "7"]
+  },
+  "loopBreaker": {
+    "type": "string",
+    "title": "Same error three times",
+    "description": "hint: add a note to the third result; stop: end the turn with a toast (main thread only; a subagent gets the hint); off.",
+    "default": "hint",
+    "options": ["hint", "stop", "off"]
+  },
+  "loopLimit": {
+    "type": "number",
+    "title": "Errors before the loop breaker acts",
+    "description": "How many times the same error must come back in one turn.",
+    "default": 3
+  },
+  "hints": {
+    "type": "boolean",
+    "title": "Waste hints",
+    "description": "One line on the tool result where waste starts: a third wait in a loop, a fourth sed -n slice of one file, a third lone Edit in a row, a git status seconds after the last. Rate-limited, every hint logged. Off: none of the hint settings below apply.",
+    "default": true
+  },
+  "sleepAt": {
+    "type": "number",
+    "title": "Hint on the Nth wait in a turn",
+    "description": "A sleep or Start-Sleep call, alone or inside an until/while loop. 0 turns the hint off.",
+    "default": 3
+  },
+  "sliceAt": {
+    "type": "number",
+    "title": "Hint on the Nth sed -n slice of one file",
+    "description": "Slices of the same file in one turn; a Read of the file starts the count again. 0 turns the hint off.",
+    "default": 4
+  },
+  "editAt": {
+    "type": "number",
+    "title": "Hint on the Nth lone Edit in a row",
+    "description": "Edit calls that came each in a response of their own, one after another. 0 turns the hint off.",
+    "default": 3
+  },
+  "statusSeconds": {
+    "type": "number",
+    "title": "Hint on a git status within N seconds of the last",
+    "description": "Only when nothing that may write ran in between. 0 turns the hint off.",
+    "default": 30
+  },
+  "cooldownMinutes": {
+    "type": "number",
+    "title": "Minutes before the same hint comes again",
+    "description": "Per hint kind.",
+    "default": 10
+  },
+  "maxHints": {
+    "type": "number",
+    "title": "Most hints in a session",
+    "description": "All kinds together; each hint adds about 30 tokens to the context.",
+    "default": 12
+  },
+  "ledger": {
+    "type": "boolean",
+    "title": "Keep the ledger",
+    "description": "One small JSON file per session under ~/.claude/coach/<month>/: the hints given, how often each pattern showed, and how often it came again after a hint.",
+    "default": true
+  }
+}

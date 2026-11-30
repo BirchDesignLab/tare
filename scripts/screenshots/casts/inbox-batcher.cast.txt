@@ -1,0 +1,48 @@
+title: Claude Code · manager · acme/app
+label: inbox-batcher: three lane messages arrive as one digest turn, the manager answers each, and the next two wait behind the band
+cols: 108
+rows: 27
+
+--- 2400ms
+{bold}❯ inbox-batcher digest: 3 peer messages held while this session was idle (oldest 9m ago). Each is below as
+{bold}  it arrived; answer each sender with one message, to its from address.
+{bold}
+{bold}  [1] from lane-a, 9m ago
+{bold}  T3 finished on feat/t3; 31 tests green. Ready for the next job.
+{bold}
+{bold}  [2] from lane-b, 6m ago
+{bold}  Ruling needed: key the cache by repo and branch (recommended) or by head sha?
+{bold}
+{bold}  [3] from lane-c, 2m ago
+{bold}  Stuck: the fixture server will not start on port 4100.
+
+
+
+
+
+
+
+
+
+
+
+{rule}
+❯
+{rule}
+{warn}  ⚠ tare: 96k ctx · $0.05/call · session $0.81 · Nov $38 | main · clean | inbox batching | 6 off · ~4.1k tok
+{warn}  kept out
+
+--- 1600ms patch
+13| ● lane-a takes T4; lane-b: key by repo and branch; lane-c: the port is taken by a stale run, kill it and
+14|   retry. Answering each.
+
+--- 1400ms patch
+16| ● SendMessage(lane-a)
+17| ● SendMessage(lane-b)
+18| ● SendMessage(lane-c)
+20| {dim}✻ Worked for 18s
+
+--- 3200ms patch fade
+22| {info}inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m.  {btn}Deliver now{/}
+26| {warn}  ⚠ tare: 98k ctx · $0.05/call · session $0.85 · Nov $38 | main · clean | inbox 2 held · digest 7m | 6 off ·
+27| {warn}  ~4.1k tok kept out

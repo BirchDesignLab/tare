@@ -1,0 +1,117 @@
+// mutants.mjs: proves the harness can fail. Copies the kit's workflows, breaks one rule at a time
+// and runs the harness against the copy (--workflows-dir), limited (--only) to the scenario that
+// guards that rule. Every mutant must make that scenario FAIL; a mutant the harness lets through is a
+// hole in the harness (or a rule nothing guards). Birch's pattern, made profile-aware: several
+// mutants drop a profile field on the floor (verify commands, shell, no-remote list, guards) and
+// only the dotnet, PowerShell or minimal-profile scenarios can see it.
+//
+// Usage (PowerShell or Git Bash): node tare/sdd/test/mutants.mjs [--list] [name-fragment]
+// Scratch copies go to a temp folder that is removed afterwards. Exit code 0 when every mutant is
+// caught, 1 otherwise.
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const NL = '\n'
+const CR = '\r'
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const SRC = path.resolve(HERE, '..', 'workflows')
+const TASK = 'sdd-task.js'
+const WAVE = 'sdd-wave.js'
+const REVIEW = 'branch-review.js'
+const lines = (...l) => l.join(NL)
+
+// [name, file, find, replace, scenario fragment that must fail]
+const MUTANTS = [
+  // sdd-task: profile-driven parts
+  ['the gate ignores profile.verify', TASK, 'const GATE_CMDS = V.all ? [V.all] : [V.lint, V.typecheck, V.coverage || V.test].filter(Boolean)', "const GATE_CMDS = ['pnpm lint', 'pnpm typecheck', 'pnpm coverage']", 'dotnet profile on PowerShell: no TypeScript-profile'],
+  ['sdd-task ignores profile.shell', TASK, "const SHELL = PROFILE.shell || 'bash'", "const SHELL = 'bash'", 'dotnet profile on PowerShell: no TypeScript-profile'],
+  ['sdd-task ignores profile.guards.files', TASK, "const GUARD_FILES = strList(GUARDS.files, 'profile.guards.files')", 'const GUARD_FILES = []', 'standard fix round'],
+  ['sdd-task ignores args.profile', TASK, 'const PROFILE = merge(STAMPED_PROFILE, A.profile)', 'const PROFILE = merge(STAMPED_PROFILE, {})', 'standard happy path'],
+  ['sdd-task drops the no-remote rule', TASK, '  `- ${NO_REMOTE}`,\n].join', "  '- omitted',\n].join", 'standard happy path'],
+  ['sdd-task gives no effort', TASK, 'return { model: r.model, effort: r.effort }', 'return { model: r.model }', 'standard happy path'],
+  ['lean sends cannot-verify items to a checker', TASK, "lean: { maxRounds: 1, maxAgents: 12, checker: 'ruler'", "lean: { maxRounds: 1, maxAgents: 12, checker: 'agent'", 'lean: cannot-verify items go to the ruler'],
+  ['sdd-task drops the commit message fallback', TASK, 'with ${COMMIT_MSG}. ${TRAILER}`,\n  GIT,', "with the brief's commit message. ${TRAILER}`,\n  GIT,", 'standard happy path'],
+  ['the reviewer may raise RED order as cannot-verify', TASK, 'one commit holding both test and code is the normal shape, never a cannotVerify item; ', '', 'standard happy path'],
+  ['sdd-task verifyHead accepts a sha cat-file did not confirm', TASK, "return new RegExp(`(?<![A-Za-z])EXISTS ${sha}(?![0-9a-f])`).test(String(catFile || '')) ? sha : null", 'return sha', 'verifyHead: a fabricated head'],
+  // sdd-wave
+  ['the wave accepts a relative sddTaskPath', WAVE, 'if (!isAbsolute(A.sddTaskPath)) fail(', 'if (false) fail(', 'wave: a relative sddTaskPath'],
+  ['the wave ignores the stamped KIT.dir', WAVE, "SDD_TASK = `${fwd(KIT.dir).replace(/\\/+$/, '')}/sdd-task.js`", "SDD_TASK = 'sdd-task.js'", 'wave: tasks run in order through the stamped'],
+  ['the wave trusts the child head', WAVE, '    base = v.head', '    base = res.head', 'wave: verifyHead between tasks'],
+  ['the wave accepts an unconfirmed verify read', WAVE, "  return new RegExp(`(?<![A-Za-z])EXISTS ${sha}(?![0-9a-f])`).test(String(catFile || '')) ? sha : null", '  return sha', 'wave: a bad verifyHead read'],
+  ['the wave goes on past a parked task', WAVE, "  if (res.status !== 'complete') {", '  if (false) {', 'wave: a parked task parks'],
+  ['the wave forwards fix rulings', WAVE, "if (r.source === 'checker' || r.decision === 'fix') continue", "if (r.source === 'checker') continue", 'wave: verifyHead between tasks'],
+  ['the wave git read drops the no-remote rule', WAVE, '    `- ${NO_REMOTE}`,\n  ].join', "    '- omitted',\n  ].join", 'wave: verifyHead between tasks'],
+  ['the wave ignores profile.shell', WAVE, "const SHELL = PROFILE.shell || 'bash'", "const SHELL = 'bash'", 'wave: dotnet profile'],
+  ['the wave rethrows sdd-task argument errors', WAVE, " && !/^sdd-task: /.test(msg)) throw e", ') throw e', 'wave: a child that throws'],
+  ['the wave lets a wave default beat the task value', WAVE, 'for (const k of DEFAULT_KEYS) if (!(k in out)) put(k, A[k])', 'for (const k of DEFAULT_KEYS) put(k, A[k])', 'wave: wave defaults fill task gaps'],
+  ['the wave replaces roles instead of merging them', WAVE, 'roles[k] = Object.assign({}, roles[k] || {}, v)', 'roles[k] = v', 'wave: wave defaults fill task gaps'],
+  ['the wave override check is skipped', WAVE, "role('verifyHead') // validate the override now, before any task runs", '', 'wave: a relative sddTaskPath'],
+  ['a CR byte in sdd-wave', WAVE, 'const W = String(A.wave)', `const W = String(A.wave)${CR}`, 'wave: a parked task parks'],
+  // branch-review
+  ['branch-review drops the no-remote rule', REVIEW, '  `- ${NO_REMOTE}`,\n].join', "  '- omitted',\n].join", 'review: approve with no artifact configured'],
+  ['branch-review drops the read-only rule', REVIEW, "const READONLY = 'Your review is read-only on this checkout:", "const READONLY = 'Your review is careful on this checkout:", 'review: approve with no artifact configured'],
+  ['branch-review keeps a claimed artifact with none configured', REVIEW, 'if (!ARTIFACT) review.artifactWritten = review.rawArtifactWritten = false', '', 'review: approve with no artifact configured'],
+  ['branch-review keeps a critical as stands', REVIEW, "    if (f.severity === 'critical' && (r.decision === 'stands' || r.decision === 'verified')) {", '    if (false) {', 'review: a critical ruled stands escalates'],
+  ['branch-review takes the reviewer sha', REVIEW, '  review.reviewedSha = vr.head', '  review.reviewedSha = review.reviewedSha', 'review: shas come from git'],
+  ['branch-review runs a fix pass for minors', REVIEW, 'if (firstBlocking.length === 0) {', 'if (false) {', 'review: minor findings alone'],
+  ['branch-review ignores the fast path', REVIEW, 'const FAST_PATH = REVIEWED_LINES !== null && REVIEWED_LINES <= FAST_PATH_MAX_LINES', 'const FAST_PATH = false', 'review: the fast path'],
+  ['a slice reviewer ignores its slice budget', REVIEW, 'REVIEW_PRESETS[s.budget].reviewer', 'REVIEW_PRESETS[BUDGET].reviewer', 'review: slices run in order'],
+  ['branch-review fixer ignores profile.verify', REVIEW, 'see it fail, fix, see it pass. Then run ${CMDS} once each', 'see it fail, fix, see it pass. Then run pnpm lint once each', 'review: dotnet profile on PowerShell'],
+  ['branch-review diff ignores profile.shell', REVIEW, "  if (SHELL === 'powershell') {\n    return [\n      '```powershell',", "  if (false) {\n    return [\n      '```powershell',", 'review: dotnet profile on PowerShell'],
+  ['branch-review misses a fixer with no commit', REVIEW, 'if (fixHead === review.reviewedSha) problems.push(', 'if (false) problems.push(', 'review: a fixer that commits nothing'],
+  ['branch-review ignores profile.review.roles', REVIEW, 'REVIEW_PRESETS[BUDGET][name], PROFILE_ROLES[name] || {}, OVR[name] || {}', 'REVIEW_PRESETS[BUDGET][name], OVR[name] || {}', 'review: roles: lean preset'],
+  ['branch-review drops the no-remote list from the profile', REVIEW, "strList(PROFILE.noRemote, 'profile.noRemote')", "['git push', 'gh pr']", 'review: dotnet profile on PowerShell'],
+]
+
+if (process.argv.includes('--list')) {
+  for (const m of MUTANTS) console.log(`${m[0]}  [${m[1]}]  -> ${m[4]}`)
+  process.exit(0)
+}
+const filter = process.argv.slice(2).find((a) => !a.startsWith('--'))
+const count = (s, sub) => s.split(sub).length - 1
+const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'sdd-kit-mutants-'))
+function harness(dir, only) {
+  const args = [path.join(HERE, 'harness.mjs'), '--workflows-dir', dir]
+  if (only) args.push('--only', only)
+  return spawnSync(process.execPath, args, { encoding: 'utf8' })
+}
+const clean = harness(SRC, '')
+if (clean.status !== 0) {
+  console.log(`the unmodified workflows do not pass the harness:${NL}${clean.stdout}`)
+  fs.rmSync(OUT, { recursive: true, force: true })
+  process.exit(1)
+}
+let bad = 0
+let ran = 0
+let caught = 0
+MUTANTS.forEach(([name, file, find, replace, scenario], i) => {
+  if (filter && !name.includes(filter)) return
+  const dir = path.join(OUT, String(i))
+  fs.cpSync(SRC, dir, { recursive: true })
+  const target = path.join(dir, file)
+  const text = fs.readFileSync(target, 'utf8').split(CR).join('')
+  const n = count(text, find)
+  if (n !== 1) {
+    bad++
+    console.log(`BAD MUTANT ${name}: the text to break occurs ${n} times in ${file}, not once`)
+    return
+  }
+  fs.writeFileSync(target, text.replace(find, () => replace))
+  ran++
+  const r = harness(dir, scenario)
+  const failed = String(r.stdout).split(NL).filter((l) => l.startsWith('FAIL '))
+  if (r.status === 1 && failed.length) {
+    caught++
+    console.log(`caught   ${name}  (${failed[0].slice(5, 75)})`)
+  } else {
+    bad++
+    const passed = String(r.stdout).split(NL).filter((l) => l.startsWith('ok ')).length
+    console.log(`SURVIVED ${name}  (--only "${scenario}" exit ${r.status}; ${passed} scenario(s) passed)`)
+  }
+})
+fs.rmSync(OUT, { recursive: true, force: true })
+console.log(`${NL}mutants: ${caught}/${ran} caught${bad ? `, ${bad} bad or surviving` : ''}`)
+process.exit(bad ? 1 : 0)

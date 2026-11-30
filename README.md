@@ -1,0 +1,121 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
+  <img src="assets/brand/hero-light.svg" alt="Tare, a plugin for Claude Code: see what every call costs, then spend less of it" width="100%">
+</picture>
+
+**See what every Claude Code call costs, then spend less of it.**
+
+[![Claude Code 2.1.308 or later](https://img.shields.io/badge/Claude%20Code-2.1.308%2B-d97757)](#requirements)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-555)](CHANGELOG.md)
+
+</div>
+
+One plugin for Claude Code, three levels: **core** prices every call and keeps the prompt lean, **flow** catches the slips that cost round trips, **fleet** runs a manager session and its lanes. No server, no telemetry.
+
+```
+claude plugin marketplace add BirchDesignLab/tare
+claude plugin install tare@tare
+```
+
+Start a session and core is on. `/tare` says what is on, and why.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/demo/hero-cast-light.svg">
+  <img src="assets/demo/hero-cast.svg" alt="Animated terminal: a Claude Code session with Tare, its one status entry updating with context, cost per call, the PR and the subagent mix as the session works" width="100%">
+</picture>
+
+## Three levels
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/levels-dark.svg">
+  <img src="assets/brand/levels-light.svg" alt="Three stacked levels: core holds usage-meter, lean-gate and tiering-guard; flow adds radar, papercut, shadow-undo and handoff; fleet adds inbox-batcher, fleet-skills and sdd" width="100%">
+</picture>
+
+Each level holds the one before it. Change it with `/tare level flow`; tare reloads with the new level (if the change does not show, `/reload-plugins`). Every feature also has its own `auto`, `on` or `off` in the plugin's options, which wins over the level.
+
+### core: see the spend
+
+| | Feature | What you see |
+|---|---|---|
+| <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger. | `44k ctx · $0.02/call · session $0.05 · Nov $4.10 · 5h 22% · cache 1h` |
+| <img src="docs/features/assets/lean-gate/icon.svg" width="40" alt="lean-gate icon"> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. | `16 off · ~8.2k tok kept out` |
+| <img src="docs/features/assets/tiering-guard/icon.svg" width="40" alt="tiering-guard icon"> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
+
+### flow: fewer wasted round trips
+
+| | Feature | What you see |
+|---|---|---|
+| <img src="docs/features/assets/radar/icon.svg" width="40" alt="radar icon"> | **[radar](docs/features/radar.md)**<br>Watches git, the PR and CI at zero tokens. | `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 · 1 failed` |
+| <img src="docs/features/assets/papercut/icon.svg" width="40" alt="papercut icon"> | **[papercut](docs/features/papercut.md)**<br>Rescues near-miss Edits, refuses shell slips, hints at waste. | `papercut: old_string differed from the file only in line endings; matched one place and applied it` |
+| <img src="docs/features/assets/shadow-undo/icon.svg" width="40" alt="shadow-undo icon"> | **[shadow-undo](docs/features/shadow-undo.md)**<br>Undo for the shell and agent writes `/rewind` misses. | `#3 · 14:02 · Bash: npm run gen · 3 changed paths` |
+| <img src="docs/features/assets/handoff/icon.svg" width="40" alt="handoff icon"> | **[handoff](docs/features/handoff.md)**<br>Writes the handoff from the cache, then starts fresh. | `written from the cache (read 212k, wrote 9k)` |
+
+### fleet: run a manager and its lanes
+
+| | Feature | What you see |
+|---|---|---|
+| <img src="docs/features/assets/inbox-batcher/icon.svg" width="40" alt="inbox-batcher icon"> | **[inbox-batcher](docs/features/inbox-batcher.md)**<br>Holds lane messages for an idle manager, then one digest. | `inbox 2 held · digest 7m` |
+| <img src="docs/features/assets/fleet-skills/icon.svg" width="40" alt="fleet-skills icon"> | **[fleet-skills](docs/features/fleet-skills.md)**<br>Manager, lane and planner skills, with the message format. | `LANE · BRANCH · HEAD · ASK · OPTIONS` |
+| <img src="docs/features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](docs/features/sdd.md)**<br>Subagent-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
+
+Figures above are sample data. Each feature's page has its commands, options and limits.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/demo/levels-cast-light.svg">
+  <img src="assets/demo/levels-cast.svg" alt="Animated terminal: /tare lists the core features as on, /tare level flow raises the level, and radar, papercut, shadow-undo and handoff come on" width="100%">
+</picture>
+
+## Without and with
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/demo/without-with-light.svg">
+  <img src="assets/demo/without-with.svg" alt="Side by side: a Claude Code session without Tare, where cost and context are invisible, and the same session with it, where each call's cost, the context size and what the prompt carries are on screen" width="100%">
+</picture>
+
+## A first session
+
+1. **Before you type**, the band above the prompt says what lean-gate keeps out; **Manage** opens `/lean`.
+2. **After the first answer**, the status entry shows context, cost per call, the session, the month, limits and the cache; `/meter backfill` once imports past sessions.
+3. **When a subagent runs**, the entry adds the model mix; a fan-out at xhigh or max asks first, with its price.
+4. **When something needs you**, the band warns of a large context (**Hand off**), an expiring cache (**Keep warm**), a rate limit past 80% or a month over budget. One row at a time, the most urgent first.
+5. **At flow**, radar adds the PR and CI to the entry and wakes the session when CI finishes; `/snapback` undoes a shell command that went wrong.
+6. **Any time**, `/tare` lists each feature, on or off and why; `/tare doctor` checks the setup.
+
+## Measured
+
+- **A smaller first request.** A headless session's first request, on the author's setup: 53.0k input tokens with no gate, 38.9k with lean-gate, 27.1k with the Artifact tool deferred too (Haiku 5.5; [lean-gate](docs/features/lean-gate.md)).
+- **Shorter tool descriptions.** lean-gate's opt-in trims take a first request from 39,337 to 36,878 input tokens, -6.2% ([lean-gate](docs/features/lean-gate.md)).
+- **A handoff without the rebuild.** At 300k context, the cache-written handoff read 289k tokens from the cache and wrote 13k, where a cold resume of the same session wrote 246k of cache again ([the probe's results](scripts/probes/handoff-fork/RESULTS.md)).
+
+No overall saving is claimed: a before-and-after census of real sessions has not shown a clear win yet. usage-meter is there so you can measure your own.
+
+## Requirements
+
+- **Claude Code 2.1.308 or later.** `/tare doctor` says if yours is older.
+- **git** for radar, shadow-undo and the commit counts in `/meter-report`. **gh**, signed in, is optional: radar uses it for the PR and CI, `/meter-report` for PR counts.
+- **Node** 23.6 or later for `/meter backfill`; 18 or later for `/sdd install` and the repo scripts.
+- **Platform.** Built and checked on Windows 11. The terminal is checked; the desktop app in part ([what each check covers](docs/desktop-check-steps.md)). macOS and Linux are not checked yet. papercut's Windows rules (command length, Python encoding, PowerShell 5.1 syntax) fire only on Windows.
+- **What goes out.** Tare runs no server and sends no telemetry. Its model calls go through Claude Code and are priced in the ledger: tiering-guard's small Haiku router call, the cache ping when you press **Keep warm** (or on its own, if you set the keeper to auto), `/meter ask`, and handoff's writing call. radar and `/meter-report` call `gh`. Details in [SECURITY.md](SECURITY.md).
+
+## Developing
+
+tare is read from `tare/`: edit it, then `/reload-plugins` in a session. Load the plugin-authoring skill before touching a feature. The checks:
+
+```
+claude plugin validate tare
+claude plugin test tare
+node scripts/build/manifest.mjs --check
+node scripts/pricing/sync.mjs --check
+.\scripts\typecheck-mod.ps1 tare
+```
+
+- A feature lives in `tare/hooks/features/<name>/`, its tests in `tare/tests/<name>/`. The contract is [tare/hooks/features/README.md](tare/hooks/features/README.md).
+- Brand assets: `node scripts/brand/build-all.mjs`. Demo casts: `node scripts/screenshots/build-casts.mjs`.
+- [CONTRIBUTING.md](CONTRIBUTING.md) has the whole workflow.
+
+## More
+
+[Features](docs/README.md) · [The plugin's page](tare/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · MIT [license](LICENSE)

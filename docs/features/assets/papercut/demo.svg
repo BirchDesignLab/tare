@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="678" viewBox="0 0 1040 678" role="img" aria-label="papercut: a PowerShell 7 command on PowerShell 5.1 is refused at once with the fix and the retry passes; on the third wait in a turn, one hint line says to end the turn instead of polling">
+<style>
+text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:15.4px}
+.bold{font-weight:700}
+.plain{fill:#E6E6E1}
+.dim{fill:#9198A1}
+.bold{fill:#FFFFFF}
+.warn{fill:#E8A33D}
+.info{fill:#60A5FA}
+.on{fill:#2DD4BF}
+.off{fill:#9198A1}
+.accent{fill:#E8A33D}
+.err{fill:#F87171}
+.see{fill:#2DD4BF}
+.trim{fill:#FB923C}
+.unblock{fill:#A78BFA}
+.fleet{fill:#60A5FA}
+.btn{fill:#E8A33D;font-weight:700}
+.key{fill:#9198A1}
+.cb{fill:none;stroke:#E8A33D;stroke-width:1.2}
+.ck{fill:none;stroke:#2C333D;stroke-width:1.2}
+.tt{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12.5px;fill:#9198A1}
+.tt.hi{fill:#E8A33D;font-weight:700}
+.a{animation-duration:18.40s;animation-iteration-count:infinite;animation-fill-mode:both;animation-timing-function:linear}
+.h{opacity:0}
+@keyframes k0{0%,8.152%{opacity:0}10.435%{opacity:1}100%{opacity:1}}.k0{animation-name:k0}
+@keyframes k1{0%,24.455%{opacity:0}24.457%{opacity:1}100%{opacity:1}}.k1{animation-name:k1}
+@keyframes k2{0%,30.433%{opacity:0}30.435%{opacity:1}100%{opacity:1}}.k2{animation-name:k2}
+@keyframes k3{0%,35.868%{opacity:0}35.870%{opacity:1}100%{opacity:1}}.k3{animation-name:k3}
+@keyframes k4{0%,40.759%{opacity:0}40.761%{opacity:1}100%{opacity:1}}.k4{animation-name:k4}
+@keyframes k5{0%,45.650%{opacity:0}45.652%{opacity:1}100%{opacity:1}}.k5{animation-name:k5}
+@keyframes k6{0%,61.955%{opacity:0}61.957%{opacity:1}100%{opacity:1}}.k6{animation-name:k6}
+@keyframes k7{0%{opacity:0}1.630%,96.739%{opacity:1}100%{opacity:0}}.k7{animation-name:k7}
+@media (prefers-reduced-motion:reduce){.a{animation:none!important}.cv{display:none}}
+</style>
+<rect x="0.5" y="0.5" width="1039" height="677" rx="12" fill="#0E1116" stroke="#2C333D"/>
+<path d="M0.5 34V12.5A12 12 0 0 1 12.5 0.5H1027.5A12 12 0 0 1 1039.5 12.5V34Z" fill="#151A21"/>
+<path d="M0.5 34.5H1039.5" stroke="#2C333D"/>
+<circle cx="20" cy="17" r="5" fill="#3B434E"/>
+<circle cx="37" cy="17" r="5" fill="#3B434E"/>
+<circle cx="54" cy="17" r="5" fill="#3B434E"/>
+<text class="tt" x="520" y="21.5" text-anchor="middle">Claude Code · acme/app</text>
+<g class="a k7">
+<g><text x="22" y="64" textLength="525.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="bold">❯ Build it and run the tests, then wait for CI on PR #41.</tspan></text></g>
+<g><text x="22" y="108" textLength="359.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● PowerShell(npm run build &amp;&amp; npm test)</tspan></text></g>
+<g class="a k0"><text x="22" y="130" textLength="977.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="err">  ⎿  papercut: "&amp;&amp;" is PowerShell 7 syntax; this PowerShell is 5.1 and would stop with a parse error. Use:</tspan></text></g>
+<g class="a k0"><text x="22" y="152" textLength="959.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="err">     cmd1; if ($?) { cmd2 }  (or separate calls; after a native program test $LASTEXITCODE -eq 0). False</tspan></text></g>
+<g class="a k0"><text x="22" y="174" textLength="940.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="err">     alarm (this PowerShell is 7)? Set papercut's powershellEdition to 7, or turn off its powershell51</tspan></text></g>
+<g class="a k0"><text x="22" y="196" textLength="119.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="err">     setting.</tspan></text></g>
+<g class="a k1"><text x="22" y="240" textLength="451.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● PowerShell(npm run build; if ($?) { npm test })</tspan></text></g>
+<g class="a k2"><text x="22" y="262" textLength="285.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  Tests: 48 passed, 48 total</tspan></text></g>
+<g class="a k3"><text x="22" y="306" textLength="415" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● PowerShell(Start-Sleep 30; gh pr checks 41)</tspan></text></g>
+<g class="a k3"><text x="22" y="328" textLength="562.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  0 failing, 2 successful, 0 skipped, and 4 pending checks</tspan></text></g>
+<g class="a k4"><text x="22" y="372" textLength="415" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● PowerShell(Start-Sleep 30; gh pr checks 41)</tspan></text></g>
+<g class="a k4"><text x="22" y="394" textLength="562.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  0 failing, 3 successful, 0 skipped, and 3 pending checks</tspan></text></g>
+<g class="a k5"><text x="22" y="438" textLength="415" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● PowerShell(Start-Sleep 30; gh pr checks 41)</tspan></text></g>
+<g class="a k5"><text x="22" y="460" textLength="562.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  0 failing, 4 successful, 0 skipped, and 2 pending checks</tspan></text></g>
+<g class="a k5"><text x="22" y="504" textLength="977.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     papercut: wait #3 this turn. radar watches git, the PR and CI and starts a turn when CI finishes or a</tspan></text></g>
+<g class="a k5"><text x="22" y="526" textLength="479.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     review lands: end your turn instead of polling.</tspan></text></g>
+<g class="a k6"><text x="22" y="570" textLength="949.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● Built and tested (48 of 48). CI on PR #41 is still running; radar will start a turn when it finishes.</tspan></text></g>
+<g><text x="22" y="614" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+<g><text x="22" y="636" textLength="9.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯</tspan></text></g>
+<g><text x="22" y="658" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+</g>
+</svg>

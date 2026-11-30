@@ -1,0 +1,7 @@
+{
+  "name": "radar",
+  "title": "Radar",
+  "level": "flow",
+  "order": 40,
+  "blurb": "zero-token watcher for git, the PR and CI: a status segment, a line to the model, a wake-up turn; /radar."
+}

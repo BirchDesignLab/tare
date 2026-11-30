@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="479" viewBox="0 0 1040 479" role="img" aria-label="Without Tare, Claude Code shows the answer and an empty prompt. With Tare, the same moment shows the routed subagent, a handover band with Hand off, and tare's one status entry: context and cost, the subagent mix, what is kept out of the prompt.">
+<svg x="0" y="0" width="512" height="479" viewBox="0 0 512 479">
+<style>
+text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:17.5px}
+.bold{font-weight:700}
+.plain{fill:#0E1116}
+.dim{fill:#5B6068}
+.bold{fill:#000000}
+.warn{fill:#B45309}
+.info{fill:#1D4ED8}
+.on{fill:#0F766E}
+.off{fill:#5B6068}
+.accent{fill:#B45309}
+.err{fill:#B91C1C}
+.see{fill:#0F766E}
+.trim{fill:#C2410C}
+.unblock{fill:#6D28D9}
+.fleet{fill:#1D4ED8}
+.btn{fill:#B45309;font-weight:700}
+.key{fill:#5B6068}
+.cb{fill:none;stroke:#B45309;stroke-width:1.2}
+.ck{fill:none;stroke:#D5D5CD;stroke-width:1.2}
+.tt{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:14px;fill:#5B6068}
+.tt.hi{fill:#B45309;font-weight:700}
+</style>
+<rect x="0.5" y="0.5" width="511" height="478" rx="12" fill="#FAFAF7" stroke="#D5D5CD"/>
+<path d="M0.5 34V12.5A12 12 0 0 1 12.5 0.5H499.5A12 12 0 0 1 511.5 12.5V34Z" fill="#F4F4EF"/>
+<path d="M0.5 34.5H511.5" stroke="#D5D5CD"/>
+<circle cx="20" cy="17" r="5" fill="#C7C7BF"/>
+<circle cx="37" cy="17" r="5" fill="#C7C7BF"/>
+<circle cx="54" cy="17" r="5" fill="#C7C7BF"/>
+<text class="tt" x="256" y="21.5" text-anchor="middle">Without · Claude Code as it ships</text>
+<text x="14" y="62" textLength="431.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● Explore(Find the session config loader)</tspan></text>
+<text x="14" y="87" textLength="431.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  Done (5 tool uses · 14k tokens · 8s)</tspan></text>
+<text x="14" y="137" textLength="315.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● src/session/load.ts:41 reads</tspan></text>
+<text x="14" y="162" textLength="452.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">  config/session.json, then lets ACME_* env</tspan></text>
+<text x="14" y="187" textLength="199.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">  vars override it.</tspan></text>
+<text x="14" y="337" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">──────────────────────────────────────────────</tspan></text>
+<text x="14" y="362" textLength="10.5" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯</tspan></text>
+<text x="14" y="387" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">──────────────────────────────────────────────</tspan></text>
+<text x="14" y="412" textLength="178.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ? for shortcuts</tspan></text>
+</svg>
+<svg x="528" y="0" width="512" height="479" viewBox="0 0 512 479">
+<style>
+text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:17.5px}
+.bold{font-weight:700}
+.plain{fill:#0E1116}
+.dim{fill:#5B6068}
+.bold{fill:#000000}
+.warn{fill:#B45309}
+.info{fill:#1D4ED8}
+.on{fill:#0F766E}
+.off{fill:#5B6068}
+.accent{fill:#B45309}
+.err{fill:#B91C1C}
+.see{fill:#0F766E}
+.trim{fill:#C2410C}
+.unblock{fill:#6D28D9}
+.fleet{fill:#1D4ED8}
+.btn{fill:#B45309;font-weight:700}
+.key{fill:#5B6068}
+.cb{fill:none;stroke:#B45309;stroke-width:1.2}
+.ck{fill:none;stroke:#D5D5CD;stroke-width:1.2}
+.tt{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:14px;fill:#5B6068}
+.tt.hi{fill:#B45309;font-weight:700}
+</style>
+<rect x="0.5" y="0.5" width="511" height="478" rx="12" fill="#FAFAF7" stroke="#D5D5CD"/>
+<path d="M0.5 34V12.5A12 12 0 0 1 12.5 0.5H499.5A12 12 0 0 1 511.5 12.5V34Z" fill="#F4F4EF"/>
+<path d="M0.5 34.5H511.5" stroke="#D5D5CD"/>
+<circle cx="20" cy="17" r="5" fill="#C7C7BF"/>
+<circle cx="37" cy="17" r="5" fill="#C7C7BF"/>
+<circle cx="54" cy="17" r="5" fill="#C7C7BF"/>
+<text class="tt hi" x="256" y="21.5" text-anchor="middle">With Tare · the same session</text>
+<text x="14" y="62" textLength="420.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● Explore(Find the session config loader</tspan></text>
+<text x="14" y="87" textLength="189.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">  [lookup: haiku])</tspan></text>
+<text x="14" y="112" textLength="431.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  Done (5 tool uses · 14k tokens · 8s)</tspan></text>
+<text x="14" y="162" textLength="315.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● src/session/load.ts:41 reads</tspan></text>
+<text x="14" y="187" textLength="452.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">  config/session.json, then lets ACME_* env</tspan></text>
+<text x="14" y="212" textLength="199.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">  vars override it.</tspan></text>
+<rect class="cb" x="335.2" y="221" width="94.2" height="21" rx="4"/><rect class="ck" x="440.4" y="221" width="52.1" height="21" rx="4"/><text x="14" y="237" textLength="473.5" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">usage-meter: Context 152k is   </tspan><tspan class="btn">Hand off</tspan><tspan class="warn">  </tspan><tspan class="key">Hide</tspan></text>
+<text x="14" y="262" textLength="294.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">past the 150k handover line:</tspan></text>
+<text x="14" y="287" textLength="315.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">hand off or /compact before it</tspan></text>
+<text x="14" y="312" textLength="63.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">grows.</tspan></text>
+<text x="14" y="337" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">──────────────────────────────────────────────</tspan></text>
+<text x="14" y="362" textLength="10.5" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯</tspan></text>
+<text x="14" y="387" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">──────────────────────────────────────────────</tspan></text>
+<text x="14" y="412" textLength="431.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">  ⚠︎ tare: 152k ctx · $0.06/call · session</tspan></text>
+<text x="14" y="437" textLength="473.5" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">  $1.20 · Nov $38 | agents haiku 1 · 1 routed</tspan></text>
+<text x="14" y="462" textLength="315.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="warn">  | 6 off · ~4.1k tok kept out</tspan></text>
+</svg>
+</svg>

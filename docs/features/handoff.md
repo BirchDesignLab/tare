@@ -1,0 +1,90 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/handoff/banner-dark.svg"><img src="assets/handoff/banner-light.svg" alt="handoff: the session's handoff written from the prompt cache, reviewed, then a fresh start"></picture>
+
+**Write the session's handoff from the prompt cache, review it, and start fresh with its resume prompt.**
+
+Level: **flow** · on by default at that level and above · override with the `handoff` option (`auto`, `on`, `off`)
+
+<img src="assets/handoff/demo.svg" alt="Hand off is pressed on usage-meter's handover band, the Handoff pane fills with a handoff written from the cache, and Start fresh clears the session and puts the resume prompt in the prompt box." width="100%">
+
+## What you see
+
+| Surface | What it shows |
+|---|---|
+| Handoff pane | With Start fresh and Write again: `written from the cache (read 182k, wrote 9k) · 4k out · about $0.17 · 38 s` |
+| Hand off button | On usage-meter's handover alert: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
+| Toasts | When saved, or on a cold resume: `resumed cold at 210k: the first prompt writes it again, about $1.05.` |
+| Hand off instead | `Hand off instead` in usage-meter's ask before a prompt into a cold cache; writes from the transcript. |
+| Recall tool | After a compaction, searches what it summarized away: `mcp__tare__recall` with `query: "port 8443 error"` |
+
+## What it saves
+
+Measured once each, on a real session cut at 300k context ([`scripts/probes/handoff-fork/RESULTS.md`](../../scripts/probes/handoff-fork/RESULTS.md)):
+
+| Path | Cache read | Cache write | Output | Time |
+|---|---|---|---|---|
+| Fork from the warm cache | 288,808 | 13,261 | 4,551 | 41 s |
+| Resuming the same session cold, for comparison | 56,280 | 245,786 | 4 | |
+
+From the transcript, the same resumed 300k session condensed to 53k tokens of input and the handoff came back on Sonnet 5.5 in 36 s, where the first prompt would have written the whole 300k cache again. Unproven as an overall saving: that needs handing off sooner to cut the calls made at large context, measured over a month of usage-meter ledgers.
+
+## Turn it on
+
+It comes with Tare: `claude plugin install tare@tare`. It is in the flow level: `/tare level flow` turns it on with the rest of that level, or set `handoff` to `on` to have it at any level. The Hand off button and Hand off instead need the usage meter on too; without it, `/handoff` is the way in.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/handoff` | Writes the handoff: by fork while the cache is warm and this process has run a main turn, else from the transcript. |
+| `/handoff transcript` | Writes it from the condensed transcript, whatever the cache. |
+| `/handoff open` | Opens the pane on this session's last handoff again. |
+| `/handoff demo <id>` | Fires `pane`, `toast-saved` or `toast-cold` with sample data marked `(demo)`; writes no file, calls no model. |
+| `/handoff demo off` | Clears the sample. `/handoff demo` alone lists the ids. |
+
+<details><summary><b>Settings</b></summary>
+
+In `/config`, under tare. The rows show while handoff is on.
+
+| Option | Default | What it does |
+|---|---|---|
+| `handoff` | `auto` | `auto` follows the level (on from flow); `on` or `off` whatever the level |
+| `handoffDir` | `docs/handoffs` | Relative to the session's project root, or absolute. Its newest file is the sample of the format |
+| `handoffTranscriptModel` | empty | Model for the transcript path; empty is the session's |
+| `handoffRecall` | `true` | File-backed compaction and the recall tool |
+| `handoffColdOfferTokens` | `150000` | A cold resume over this context says what the rebuild costs and offers `/handoff`; 0 turns it off |
+| `cacheTtl` | `auto` | Shared with the usage meter. `auto` reads `CLAUDE_CODE_PROMPT_CACHE_TTL`, the `promptCacheTtl` setting, then what the usage meter learned, else 1h |
+
+</details>
+
+<details><summary><b>How it works</b></summary>
+
+**The fork path** (warm cache): `$.model.fork` re-sends the main thread's last request with one more user message: the format, the newest handoff in the folder as a sample, and "call no tools, reply with the file alone". The API serves the transcript from the prompt cache; nothing is added to the conversation. The reply's first line `<!-- file: MM-DD-YY-slug -->` names the file, saved to `handoffDir`; `{{HANDOFF}}` in the resume prompt becomes the saved path. A taken name gets `-2`, `-3`.
+
+**The transcript path** (cold cache, or a resumed process before its first turn, when a fork has nothing to share): `$.session.messages()` condensed (texts whole, each tool call one line, each result cut to 600 characters, the opening fifth and the latest messages kept within 360k characters) to one `$.model.complete` on the session's model, or `handoffTranscriptModel`. The input is paid at the input rate, against a full cache write at twice it.
+
+**The pane** says `Writing the handoff from the cache...` while it works, then shows the file's path, how it was written, the handoff itself, and **Start fresh**, **Write again** (rewrites the same file), Close.
+
+**From usage-meter.** With both features on, **Hand off** on the meter's handover alert starts the same write as `/handoff`, and **Hand off instead** in its cold-cache ask starts `/handoff transcript` and puts your prompt back in the box.
+
+**Start fresh** runs `/clear`, then fills the prompt box with the fenced block under the handoff's last "Resume prompt" heading. You read it and press Enter. The old transcript stays on disk; `/resume` brings it back.
+
+**Cold resume**: a resume past the cache's TTL over `handoffColdOfferTokens` gets a toast with the rebuild's price and the offer of `/handoff`, which writes from the transcript with no rebuild.
+
+**File-backed compaction**: a compaction's summary takes the handoff's sections, and the summary and the span it replaced (tool results up to 8,000 characters each) are saved to `<Claude config dir>/handoff/compactions/<session id>/<time>.md`, outside every repo. The recall tool, `mcp__tare__recall` (`query`, and `limit`: 5 when left out, at most 12), is registered only once a span is saved, or on resume of a session that has one, so it costs nothing before. It scores each saved message by the query's words (every word present and the whole phrase weigh more) and returns the best passages, oldest first, 1,500 characters each.
+
+</details>
+
+<details><summary><b>Limits</b></summary>
+
+- The fork path needs this process to have run a main turn since start or `/clear`, and a warm cache: a resumed session hands off from the transcript until its first turn ends.
+- The handoff is only as good as the session's own record: review it before Start fresh. A wrong fact is cheaper to fix in the file than in a new session.
+- Write again overwrites the file and there is no Discard: remove an unwanted file by hand.
+- The date in the file name comes from the model on the fork path (today's date in its context) and from the machine's clock and time zone on the transcript path.
+- Prices come from Tare's list prices; a model no row matches is priced as Opus 5.5 and its figure reads `est.`.
+- Desktop app: not yet checked by eye (the pane, Start fresh, Write again, the fork path); `/tare check` walks the pane and toasts with sample data. The app has its own hand-off to a new session, which overlaps.
+- VS Code draws no mod UI.
+
+</details>
+
+---
+<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
