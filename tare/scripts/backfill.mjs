@@ -3,7 +3,7 @@
 // scripts/analysis/session-costs.mjs splits them: main thread (<id>.jsonl), subagents (<id>/subagents/agent-*.jsonl)
 // and workflow agents (<id>/subagents/workflows/wf_*/agent-*.jsonl).
 // The hooks module has no Node and reads at most 4 MiB per $.fs call, so /meter backfill runs this script.
-// It imports the usage-meter feature's own ledger.ts and pricing.ts (Node 23.6+ strips their types), so a backfilled ledger
+// It imports the usage-meter feature's own ledger.ts and pricing.ts (Node strips their types; 24.22.1 or later), so a backfilled ledger
 // is built and priced exactly like a live one.
 //
 // Usage: node backfill.mjs --ledger <ledger folder> [--projects <dir>] [--skip <session id>] [--month YYYY-MM]

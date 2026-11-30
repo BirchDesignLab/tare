@@ -30,7 +30,7 @@
 //   node scripts/build/manifest.mjs --check   exit 1 naming each file that drifted, or any fragment error
 //   --root <dir>                              the folder holding tare/ (default: this repo)
 //
-// No dependencies; Node 18 or later.
+// No dependencies; Node 24.22.1 or later.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

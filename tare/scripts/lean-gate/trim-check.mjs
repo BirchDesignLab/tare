@@ -1,7 +1,7 @@
 // Checks lean-gate's trims against a description dump (tare/scripts/lean-gate/dump-descriptions.ps1): per tool, which cuts apply,
 // which miss and the sizes before and after. With --fill, writes each applying cut's span fingerprint into
 // tare/hooks/features/lean-gate/trims.ts where it is still '' (for a new cut). Why: a cut whose span changed is skipped at run time, so after
-// a CLI update this shows what stopped applying. Node 23.6+ (it imports the .ts files with type stripping).
+// a CLI update this shows what stopped applying. Node 24.22.1 or later (it imports the .ts files with type stripping).
 // Usage: node tare/scripts/lean-gate/trim-check.mjs <dump.json> [--fill] [--show <tool>]
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

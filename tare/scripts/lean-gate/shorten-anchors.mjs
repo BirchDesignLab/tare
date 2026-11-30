@@ -1,7 +1,7 @@
 // Shortens each cut's start and end anchors in tare/hooks/features/lean-gate/trims.ts to the fewest words (3 at least) that still find the
 // same span in a description dump (tare/scripts/lean-gate/dump-descriptions.ps1), so the span and its fingerprint stay as they are.
 // Why: the shipped mod should quote only a few words of the engine's text; the fingerprint does the matching.
-// Run it after adding a cut (then trim-check.mjs --fill for its span). Node 23.6+ (imports the .ts files).
+// Run it after adding a cut (then trim-check.mjs --fill for its span). Node 24.22.1 or later (imports the .ts files).
 // Usage: node tare/scripts/lean-gate/shorten-anchors.mjs <dump.json> [--write]
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

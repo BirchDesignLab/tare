@@ -91,9 +91,9 @@ export async function backfill($: Engine, args: readonly string[]): Promise<stri
   const month = args.find(arg => /^\d{4}-\d{2}$/.test(arg))
   const flags = args.filter(arg => BACKFILL_FLAGS.includes(arg))
   const version = await $.process.run(['node', '--version'], { timeoutMs: 10_000 }).catch(() => undefined)
-  if (version === undefined || version.exitCode !== 0) return 'Backfill needs Node 23.6 or later on PATH: node was not found.'
-  const [major = 0, minor = 0] = version.stdout.trim().replace(/^v/, '').split('.').map(Number)
-  if (major < 23 || (major === 23 && minor < 6)) return `Backfill needs Node 23.6 or later on PATH (found ${version.stdout.trim()}).`
+  if (version === undefined || version.exitCode !== 0) return 'Backfill needs Node 24.22.1 or later on PATH: node was not found.'
+  const [major = 0, minor = 0, patch = 0] = version.stdout.trim().replace(/^v/, '').split('.').map(Number)
+  if (major < 24 || (major === 24 && (minor < 22 || (minor === 22 && patch < 1)))) return `Backfill needs Node 24.22.1 or later on PATH (found ${version.stdout.trim()}).`
   await flush($, true)
   const ran = await $.process.run(
     [
