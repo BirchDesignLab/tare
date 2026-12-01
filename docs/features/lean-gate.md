@@ -127,7 +127,7 @@ No check moved. `claude plugin eval` reaches only the Agent tool, so the rest ra
 <details><summary><b>Limits</b></summary>
 
 - **Load order**: lean-gate judges a mod as it loads, so only mods that load after Tare are gated; one that loads before it runs whatever its state. The engine promises no order, so a mod that must stay off is better disabled in `/plugin`. Skills, agents, MCP servers and hook contexts are gated whenever they come.
-- **Fails closed** on MCP and Skill calls: a broken copy blocks them in every session. Test before changing it.
+- **Fails closed** on MCP and Skill calls, with usage-meter on or off: a check that throws, or a Skill call naming no skill, is refused. A broken copy blocks them in every session. Test before changing it.
 - A classic plugin's hooks still run (only their text is gated): turn the plugin off in `/plugin` to stop them. MCP servers still connect; only their tokens and calls are gated.
 - Trims are off by default: shorter is not free if a model leans on an example. The checks above are small; `/lean untrim` if a tool's use gets worse.
 - The token and trim figures above were measured against Claude Code 2.1.308; another CLI version words some descriptions differently. Run `tare/scripts/lean-gate/check-live.ps1` again to measure your own setup.

@@ -27,7 +27,7 @@ import {
   mergeLate,
 } from '../../hooks/features/lean-gate/policy'
 import { TRIMS, applyCuts } from '../../hooks/features/lean-gate/trims'
-import { solo } from '../solo'
+import { also, solo } from '../solo'
 import {
   ARTIFACT,
   BAND,
@@ -667,6 +667,37 @@ test('a Skill check that fails before the call refuses it', solo('lean-gate'), a
   // A malformed input makes the check itself throw: the guard refuses rather than letting the call through.
   const call = await $.tool.call({ tool: 'Skill' } as never).catch((err: unknown) => ({ thrown: String(err) }))
   expect(JSON.stringify(call)).toContain('lean-gate could not check this skill, so it refused it.')
+})
+
+// With usage-meter on, its tool.call observer registers first and is outermost: an inner hook's throw reaches its
+// `.catch`, not lean-gate's (README section 7). The gate must refuse on its own, without throwing.
+test('with usage-meter on too, a Skill check that fails still refuses the call', also(solo('lean-gate'), 'usage-meter'), async ($, on) => {
+  let runs = 0
+  on('tool.call', { tool: 'Skill' }, () => {
+    runs += 1
+    return { result: { success: true, commandName: 'x' } } as never
+  })
+  world(on)
+  await $.session.start(START)
+  const call = await $.tool.call({ tool: 'Skill' } as never).catch((err: unknown) => ({ thrown: String(err) }))
+  expect(JSON.stringify(call)).toContain('lean-gate could not check this skill, so it refused it.')
+  expect(runs).toBe(0)
+})
+
+test('with usage-meter on too, an off server is refused, an on one runs once though it fails beneath', also(solo('lean-gate'), 'usage-meter'), async ($, on) => {
+  let runs = 0
+  on('tool.call', { tool: /^mcp__/ }, () => {
+    runs += 1
+    throw new Error('beneath failed')
+  })
+  world(on)
+  await $.session.start(START)
+  const refused = await $.tool.call({ tool: 'mcp__claude_ai_Gmail__search_threads', query: 'x' }).catch((err: unknown) => ({ thrown: String(err) }))
+  expect(JSON.stringify(refused)).toContain('/lean on mcp:claude_ai_Gmail')
+  expect(runs).toBe(0)
+  await $.command.run(lean('on mcp:claude_ai_Gmail all'))
+  await $.tool.call({ tool: 'mcp__claude_ai_Gmail__search_threads', query: 'x' }).catch(() => undefined)
+  expect(runs).toBe(1)
 })
 
 test('a call that fails beneath the guard after next runs once: the catch replays, it does not call again', solo('lean-gate'), async ($, on) => {
