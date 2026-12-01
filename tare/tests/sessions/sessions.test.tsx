@@ -38,10 +38,10 @@ const peer = (o: Partial<Peer> & { sessionId: string }): Peer => ({
   ...o,
 })
 
-type World = { files: Map<string, string>; writes: string[]; opened: number }
+type World = { files: Map<string, string>; writes: string[]; opened: number; registered: string[] }
 
-const world = (on: On, files = new Map<string, string>()): World => {
-  const w: World = { files, writes: [], opened: 0 }
+const world = (on: On, files = new Map<string, string>(), commands: unknown[] = []): World => {
+  const w: World = { files, writes: [], opened: 0, registered: [] }
   mock.store(on, { welcomed: ['sessions'] })
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -49,10 +49,11 @@ const world = (on: On, files = new Map<string, string>()): World => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('session.measure', () => ({ changed: [] }))
   on('session.id', () => ({ value: 'sess-1' }))
   on('session.cwd', () => ({ value: 'C:\\git\\demo-wt' }))
   on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
-  on('command.list', () => ({ value: [] }))
+  on('command.list', () => ({ value: commands as never }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: 'C:/git/demo-wt\nfeat/x\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   const key = (path: string) => path.replace(/\\/g, '/')
   on('fs.read', (_, e) => {
@@ -69,7 +70,10 @@ const world = (on: On, files = new Map<string, string>()): World => {
     const names = [...files.keys()].filter(p => p.startsWith(dir) && !p.slice(dir.length).includes('/'))
     return { value: names.map(p => ({ name: p.slice(dir.length), kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })) }
   })
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('command.register', (_, e) => {
+    w.registered.push(e.name)
+    return { value: { command: e.name } }
+  })
   on('ui.open', () => {
     w.opened += 1
     return { value: { isPlaced: true } }
@@ -102,6 +106,7 @@ describe('peers helpers', () => {
     publish('radar', { checks: 'passed', at: 1 })
     expect(published().radar).toEqual({ checks: 'passed', at: 1 })
     expect(told).toBe(1)
+    publish('radar', undefined)
   })
 
   test('pure parts: month folder, cut, git rev-parse, the resume line', solo('sessions'), () => {
@@ -173,24 +178,26 @@ test('prompts on: the first prompt is the label, the last prompt and answer are 
   expect(own(w).lastSay).toBe(`${'all forty tests pas'}…`)
 })
 
-test('the heartbeat moves aliveAt every two minutes; a publish rides the next write; the end writes at once', solo('sessions'), async ($, on) => {
+test('the heartbeat moves aliveAt every two minutes; the end writes at once; every write is its own file', solo('sessions'), async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)
   await $.session.start(START)
   await clock.advance(2 * MINUTE)
   expect(own(w).aliveAt).toBe(NOW + 2 * MINUTE)
-  publish('handoff', { path: 'docs/handoffs/12-01-26-x.md', at: NOW })
+  await $.session.measure({ context: { tokens: 120_000, window: 200_000, percent: 60 }, rateLimits: [], changed: [] } as never)
   await clock.advance(15_000)
-  expect(own(w).pub.handoff).toEqual({ path: 'docs/handoffs/12-01-26-x.md', at: NOW })
+  expect(own(w).ctx).toBe(120_000)
   await $.session.end({ sessionId: 'sess-1', reason: 'prompt_input_exit', resume: { id: 'sess-1' } } as never)
   expect(own(w).endedAt).toBe(NOW + 2 * MINUTE + 15_000)
   expect(own(w).endReason).toBe('prompt_input_exit')
-  // Every write went to this session's own file.
+  // Ended: the heartbeat writes no more.
+  const n = w.writes.length
+  await clock.advance(2 * MINUTE)
+  expect(w.writes.length).toBe(n)
   expect(new Set(w.writes)).toEqual(new Set([OWN]))
 })
 
-test('readPeers: others only, last month too, newest aliveAt per id, a corrupt file skipped, live unless ended is asked', solo('sessions'), async ($, on) => {
-  mock.clock(on, { now: NOW })
+test('readPeers: others only, last month too, newest aliveAt per id, a corrupt file skipped, live unless ended is asked', solo('sessions'), async () => {
   const files = new Map<string, string>([
     [`${ROOT}/2026-12/a.json`, JSON.stringify(peer({ sessionId: 'a', aliveAt: NOW - MINUTE }))],
     [`${ROOT}/2026-11/a.json`, JSON.stringify(peer({ sessionId: 'a', aliveAt: NOW - 90 * MINUTE }))],
@@ -199,11 +206,31 @@ test('readPeers: others only, last month too, newest aliveAt per id, a corrupt f
     [`${ROOT}/2026-12/sess-1.json`, JSON.stringify(peer({ sessionId: 'sess-1' }))],
     [`${ROOT}/2026-10/old.json`, JSON.stringify(peer({ sessionId: 'old' }))],
   ])
-  world(on, files)
+  const listed: string[] = []
+  // The engine as readPeers sees it: the clock, the session, the env and the files.
+  const engine = {
+    clock: { now: async () => NOW },
+    session: { id: async () => 'sess-1' },
+    env: { get: async (k: string) => (k === 'USERPROFILE' ? 'C:\\Users\\dev' : undefined) },
+    fs: {
+      list: async (dir: string) => {
+        listed.push(dir)
+        return [...files.keys()].filter(p => p.startsWith(`${dir}/`)).map(p => ({ name: p.slice(dir.length + 1), kind: 'file' }))
+      },
+      read: async (path: string) => {
+        const text = files.get(path)
+        if (text === undefined) throw new Error('ENOENT')
+        return text
+      },
+    },
+  } as unknown as Parameters<typeof readPeers>[0]
   forgetPeers()
-  expect((await readPeers($)).map(p => p.sessionId)).toEqual(['a'])
-  forgetPeers()
-  const all = await readPeers($, { ended: true })
+  expect((await readPeers(engine)).map(p => p.sessionId)).toEqual(['a'])
+  expect(listed).toEqual([`${ROOT}/2026-12`, `${ROOT}/2026-11`])
+  // Kept 20 s: a second read lists nothing.
+  await readPeers(engine)
+  expect(listed).toHaveLength(2)
+  const all = await readPeers(engine, { ended: true })
   expect(all.map(p => p.sessionId).sort()).toEqual(['a', 'b'])
   expect(all.find(p => p.sessionId === 'a')?.aliveAt).toBe(NOW - MINUTE)
 })
@@ -253,17 +280,20 @@ describe('demo', () => {
   })
 })
 
-test('the command name is free: nothing else lists sessions, and a taken name falls back to lanes', solo('sessions'), async ($, on) => {
+test('the command name is free in the real catalog; a name another lists falls back to lanes', solo('sessions'), async ($, on) => {
   mock.clock(on, { now: NOW })
-  const w = world(on)
-  const registered: string[] = []
-  on('command.register', (_, e) => {
-    registered.push(e.name)
-    return { value: { command: e.name } }
-  })
-  on('command.list', () => ({ value: [{ name: 'sessions', description: 'Someone else', source: 'user' as const }] }))
+  const w = world(on, new Map(), [{ name: 'sessions', description: 'Someone else', source: 'user' }])
   await $.session.start(START)
-  expect(registered).toContain('lanes')
-  expect(registered).not.toContain('sessions')
+  expect(w.registered).toContain('lanes')
+  expect(w.registered).not.toContain('sessions')
+  expect((await $.command.run({ command: 'lanes', args: 'demo', ...CMD })).text).toBe('demo ids: /lanes demo pane | off')
   expect(w.writes).toContain(OWN)
+})
+
+test('with nothing else listing it, the command is sessions', solo('sessions'), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, new Map(), [{ name: 'sessions', description: 'Sessions', source: 'plugin', plugin: 'tare' }])
+  await $.session.start(START)
+  expect(w.registered).toContain('sessions')
+  expect(w.registered).not.toContain('lanes')
 })

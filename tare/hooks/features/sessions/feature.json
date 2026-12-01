@@ -1,0 +1,7 @@
+{
+  "name": "sessions",
+  "title": "Sessions",
+  "level": "core",
+  "order": 35,
+  "blurb": "each session keeps a small presence file; /sessions lists the live ones and how to resume the recent ones."
+}
