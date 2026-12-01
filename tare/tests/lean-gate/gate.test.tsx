@@ -355,8 +355,8 @@ test('/lean demo off clears the demo band; demo alone or an unknown id lists the
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
   await ui.unmount()
-  expect((await $.command.run(lean('demo'))).text).toBe('demo ids: band. /lean demo off clears.')
-  expect((await $.command.run(lean('demo nope'))).text).toBe('demo ids: band. /lean demo off clears.')
+  expect((await $.command.run(lean('demo'))).text).toBe('demo ids: band, audit. /lean demo off clears.')
+  expect((await $.command.run(lean('demo nope'))).text).toBe('demo ids: band, audit. /lean demo off clears.')
 })
 
 test('off here though on everywhere: refused and left out in this repo alone', solo('lean-gate'), async ($, on) => {

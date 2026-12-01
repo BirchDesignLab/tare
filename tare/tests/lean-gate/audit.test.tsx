@@ -142,7 +142,7 @@ test('/lean audit lists each loaded file biggest first with its findings and a t
   await $.session.start(START)
   const text = (await $.command.run(lean('audit'))).text ?? ''
   const rows = text.split('\n')
-  expect(rows[0]).toMatch(/^4 instruction files, about [\d.k]+ tokens a request\.$/)
+  expect(rows[0]).toMatch(/^4 instruction files, about [\d.k]+ tokens\.$/)
   expect(rows.filter(r => /^~/.test(r)).map(r => r.replace(/^~\S+\s+/, ''))).toEqual([
     'CLAUDE.md  C:/git/demo/CLAUDE.md',
     'CLAUDE.md (user)  C:/home/.claude/CLAUDE.md',
