@@ -17,10 +17,14 @@ import { fileURLToPath } from 'node:url'
 const NL = '\n'
 const CR = '\r'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SRC = path.resolve(HERE, '..', 'workflows')
+const KIT = path.resolve(HERE, '..')
+const SRC = path.join(KIT, 'workflows')
 const TASK = 'sdd-task.js'
 const WAVE = 'sdd-wave.js'
 const REVIEW = 'branch-review.js'
+// A file with a folder (scripts/...) is a script mutant: the whole kit is copied, with the plugin
+// manifest the installer reads, and the copy's own harness runs.
+const ARGS = 'scripts/sdd-args.mjs'
 const lines = (...l) => l.join(NL)
 
 // [name, file, find, replace, scenario fragment that must fail]
@@ -41,6 +45,14 @@ const MUTANTS = [
   ['the wave ignores the stamped KIT.dir', WAVE, "SDD_TASK = `${fwd(KIT.dir).replace(/\\/+$/, '')}/sdd-task.js`", "SDD_TASK = 'sdd-task.js'", 'wave: tasks run in order through the stamped'],
   ['the wave trusts the child head', WAVE, '    base = v.head', '    base = res.head', 'wave: verifyHead between tasks'],
   ['the wave accepts an unconfirmed verify read', WAVE, "  return new RegExp(`(?<![A-Za-z])EXISTS ${sha}(?![0-9a-f])`).test(String(catFile || '')) ? sha : null", '  return sha', 'wave: a bad verifyHead read'],
+  ['sdd-task names review files by task number', TASK, 'const REVIEW_FILE = wjoin(`${A.runLabel}-review.md`)', 'const REVIEW_FILE = wjoin(`task-${N}-review.md`)', 'review files: named by the run label'],
+  ['the fixer reads review files by pattern', TASK, 'and the implementer report ${A.reportPath} as you need them.${reviewFilesText()}`', 'and the implementer report ${A.reportPath} as you need them. Review files: ${A.workDir}/task-${N}-review*.md.`', 'review files: named by the run label'],
+  ['a re-review file is not listed for the next fixer', TASK, '  if (rr) state.reviewFiles.push(out)', '', 'review files: named by the run label'],
+  ['the wave names a default report by task number', WAVE, '/${runLabel}-report.md`)', '/task-${t.task}-report.md`)', 'wave: tasks run in order through the stamped'],
+  // sdd-args
+  ['sdd-args keys the work folder by plan file name only', ARGS, '`${slug}-${runsKey(repo, plan)}`', 'slug', 'build: two plans with one file name'],
+  ['sdd-args names a brief by task number only', ARGS, 'path.join(workDir, `${runLabel}-brief.md`)', 'path.join(workDir, `task-${n}-brief.md`)', 'build: two plans with one file name'],
+  ['sdd-args names a report by task number only', ARGS, 'path.join(workDir, `${runLabel}-report.md`)', 'path.join(workDir, `task-${n}-report.md`)', 'build: two plans with one file name'],
   ['the wave goes on past a parked task', WAVE, "  if (res.status !== 'complete') {", '  if (false) {', 'wave: a parked task parks'],
   ['the wave forwards fix rulings', WAVE, "if (r.source === 'checker' || r.decision === 'fix') continue", "if (r.source === 'checker') continue", 'wave: verifyHead between tasks'],
   ['the wave git read drops the no-remote rule', WAVE, '    `- ${NO_REMOTE}`,\n  ].join', "    '- omitted',\n  ].join", 'wave: verifyHead between tasks'],
@@ -73,8 +85,9 @@ if (process.argv.includes('--list')) {
 const filter = process.argv.slice(2).find((a) => !a.startsWith('--'))
 const count = (s, sub) => s.split(sub).length - 1
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'sdd-kit-mutants-'))
-function harness(dir, only) {
-  const args = [path.join(HERE, 'harness.mjs'), '--workflows-dir', dir]
+// dir: a workflows copy for the kit's harness; kitCopy: a whole-kit copy whose own harness runs.
+function harness(dir, only, kitCopy) {
+  const args = kitCopy ? [path.join(kitCopy, 'test', 'harness.mjs')] : [path.join(HERE, 'harness.mjs'), '--workflows-dir', dir]
   if (only) args.push('--only', only)
   return spawnSync(process.execPath, args, { encoding: 'utf8' })
 }
@@ -90,8 +103,13 @@ let caught = 0
 MUTANTS.forEach(([name, file, find, replace, scenario], i) => {
   if (filter && !name.includes(filter)) return
   const dir = path.join(OUT, String(i))
-  fs.cpSync(SRC, dir, { recursive: true })
-  const target = path.join(dir, file)
+  const kitCopy = file.includes('/') ? path.join(dir, 'sdd') : null
+  if (kitCopy) {
+    fs.cpSync(KIT, kitCopy, { recursive: true })
+    fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true })
+    fs.copyFileSync(path.join(KIT, '..', '.claude-plugin', 'plugin.json'), path.join(dir, '.claude-plugin', 'plugin.json'))
+  } else fs.cpSync(SRC, dir, { recursive: true })
+  const target = path.join(kitCopy || dir, file)
   const text = fs.readFileSync(target, 'utf8').split(CR).join('')
   const n = count(text, find)
   if (n !== 1) {
@@ -101,7 +119,7 @@ MUTANTS.forEach(([name, file, find, replace, scenario], i) => {
   }
   fs.writeFileSync(target, text.replace(find, () => replace))
   ran++
-  const r = harness(dir, scenario)
+  const r = harness(dir, scenario, kitCopy)
   const failed = String(r.stdout).split(NL).filter((l) => l.startsWith('FAIL '))
   if (r.status === 1 && failed.length) {
     caught++

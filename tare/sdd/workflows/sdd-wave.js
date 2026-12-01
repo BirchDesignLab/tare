@@ -158,8 +158,10 @@ function childArgs(t, base, flow) {
   for (const k of WAVE_KEYS) put(k, A[k])
   for (const k of TASK_KEYS) put(k, t[k])
   for (const k of DEFAULT_KEYS) if (!(k in out)) put(k, A[k])
-  put('reportPath', t.reportPath || `${fwd(A.workDir).replace(/\/+$/, '')}/task-${t.task}-report.md`)
-  put('runLabel', t.runLabel || `${W}-t${t.task}`)
+  // the report carries the run label, as every work file does, so two waves never share one
+  const runLabel = t.runLabel || `${W}-t${t.task}`
+  put('reportPath', t.reportPath || `${fwd(A.workDir).replace(/\/+$/, '')}/${runLabel}-report.md`)
+  put('runLabel', runLabel)
   put('base', base)
   const carries = [t.carries, flow.length ? `Earlier in this wave (sdd-wave). Carry-forward lines are obligations on this task; ruling lines are precedents from earlier tasks (ids prefixed T<n>/, not this task's items):\n${flowText(flow)}` : '']
     .filter((x) => !blank(x))

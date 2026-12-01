@@ -104,11 +104,13 @@ The task reviewer is Opus at medium effort in all three; the presets cut agent c
    node <kit>/scripts/sdd-args.mjs build --plan docs/plans/my-plan.md --task 3 --repo . --budget lean
    ```
 
-   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo>/<plan>`, outside the repo.
+   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>`, outside the repo; `<key>` hashes the repo's and the plan's absolute paths, so two plans with one file name, or two clones with one folder name, never share a folder.
 3. Launch with the printed absolute path and the file's JSON as `args`: `Workflow({ scriptPath: "<abs>/sdd-task.js", args: {...} })`.
 4. Act on `status`. `complete`: append the `ledgerLines` with `append-ledger.mjs`. `parked`: rule on each parked item yourself. `stopped`: answer it by re-running with `resumeFromRunId`, the same args and one more `answers` entry (see `CONTROLLER.md`).
 
-A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an existing args file or task brief with different content unless you pass `--force` (a fresh run) or another `--label`.
+Every work file carries the run label `<label>-t<N>` (the label defaults to the plan's file name): the args file, the brief, the report, the review and re-review files and the scratch folder. So another `--label` is a separate run in the same folder, and fixers and rulers are given the review files their own run wrote, never a pattern that could match another run's.
+
+A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an existing args file or brief of the same label with different content. Another `--label` starts a separate run beside it; `--force` replaces it for a fresh run of that label, never while that run is active.
 
 `sdd-args.mjs brief` extracts the "Task N" section of a plan up to the next heading of the same or a higher level; headings inside code fences are ignored.
 

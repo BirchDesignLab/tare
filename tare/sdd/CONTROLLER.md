@@ -17,7 +17,7 @@ One page for the session that launches the workflows. `<kit>` below is the `sdd`
 | A wave (tasks in order) | same, `--task 3,4,5 --wave w2` | `Workflow({ scriptPath: "<abs>/sdd-wave.js", args: <wave args file> })` |
 | Branch review | write by hand: `base` (merge-base), `head`, `repoDir`, `branch`, `workDir`, `scratchRoot`, `runLabel`, `planPath` | `Workflow({ scriptPath: "<abs>/branch-review.js", args })` |
 
-Add `--budget lean|standard|strict` or `--tier <name>` when the task needs it. Keep the args file: a resume needs the same args.
+Add `--budget lean|standard|strict` or `--tier <name>` when the task needs it. Keep the args file: a resume needs the same args. Each plan and repo gets its own work folder; two runs of one plan side by side need their own `--label` each (`--force` is for a fresh run of the same label, never while it runs).
 
 ## Read the result
 

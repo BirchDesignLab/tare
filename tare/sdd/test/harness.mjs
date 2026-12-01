@@ -26,7 +26,7 @@ import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledge
 import { install } from '../scripts/install.mjs'
 import { PRESETS, PROFILE_MARKER, checkProfile, kitVersion, loadProfile, stamp } from '../scripts/lib/profile.mjs'
 import { costOf, runAgents } from '../scripts/run-cost.mjs'
-import { briefTitle, build, extractBrief } from '../scripts/sdd-args.mjs'
+import { briefTitle, build, extractBrief, runsKey } from '../scripts/sdd-args.mjs'
 import { lintCall, lintRun, lintText, wrapScript } from './fleet-lint.mjs'
 
 const NL = '\n'
@@ -620,6 +620,64 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   assert.equal(r.budget, 'lean')
 })
 
+scenario('build: two plans with one file name, two clones with one folder name, and two labels never share work files', () => {
+  const kitDir = path.join(TMP, 'kit-iso')
+  install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const home = path.join(TMP, 'home-iso')
+  const fakeGit = (repo, a) => ({ 'branch --show-current': 'feat/x', 'rev-parse HEAD': sha(5), 'status --porcelain': '' })[a.join(' ')]
+  const planA = path.join(TMP, 'iso', 'a', 'plan.md')
+  const planB = path.join(TMP, 'iso', 'b', 'plan.md')
+  for (const [p, t] of [[planA, PLAN], [planB, PLAN.replace('First thing', 'Other thing')]]) {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, t)
+  }
+  const repo = path.join(TMP, 'iso', 'one', 'app')
+  const o = { kit: kitDir, sddHome: home, plan: planA, task: '1', repo }
+  const a = build(o, fakeGit).tasks[0]
+  // a second plan named plan.md in the same repo: its own folder, not a refusal
+  const b = build(Object.assign({}, o, { plan: planB }), fakeGit).tasks[0]
+  assert.notEqual(a.args.workDir, b.args.workDir)
+  assert.ok(/\/runs\/app\/plan-[0-9a-f]{8}$/.test(a.args.workDir), a.args.workDir)
+  // a second clone with the same folder name
+  const c = build(Object.assign({}, o, { repo: path.join(TMP, 'iso', 'two', 'app') }), fakeGit).tasks[0]
+  assert.notEqual(c.args.workDir, a.args.workDir)
+  // the same plan and repo again is the same run's folder (a resume)
+  assert.equal(build(o, fakeGit).tasks[0].status, 'unchanged')
+  // --label isolates a run in one work folder: the plan changed, another label runs beside the first
+  const wd = path.join(TMP, 'iso-work')
+  const lo = Object.assign({}, o, { workDir: wd, label: 'x' })
+  const x = build(lo, fakeGit).tasks[0]
+  fs.writeFileSync(planA, PLAN.replace('First thing', 'Edited thing'))
+  assert.throws(() => build(lo, fakeGit), (e) => /another --label/.test(e.message) && /--force/.test(e.message) && /label "x"/.test(e.message))
+  const y = build(Object.assign({}, lo, { label: 'y' }), fakeGit).tasks[0]
+  for (const k of ['briefPath', 'reportPath', 'runLabel']) assert.notEqual(x.args[k], y.args[k], k)
+  assert.ok(x.args.briefPath.endsWith('/x-t1-brief.md') && x.args.reportPath.endsWith('/x-t1-report.md'))
+  assert.ok(fs.readFileSync(x.briefPath, 'utf8').includes('First thing'))
+  assert.ok(fs.readFileSync(y.briefPath, 'utf8').includes('Edited thing'))
+})
+
+scenario("review files: named by the run label; fixers and rulers are pointed at this run's review files only", async () => {
+  const git = new Git()
+  const resp = responder(git, {
+    implementer: (p, g) => {
+      const c = g.commit()
+      return { status: 'DONE_WITH_CONCERNS', commits: [c], head: g.head, testSummary: 'x', concerns: [{ kind: 'correctness', text: 'unsure' }], questions: [] }
+    },
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    're-review-r1': () => ({ verdicts: [{ id: 'quality:Q1', verdict: 'NOT ADDRESSED', evidence: 'a:1' }], newFindings: [], outOfScope: [] }),
+  })
+  const { res, find } = await run(task, baseArgs({ budget: 'strict' }), resp)
+  assert.equal(res.status, 'complete')
+  const reviewFile = /[\w*.-]*review[\w*.-]*\.md/
+  // before this run's review exists, an earlier run's review files are no one's input
+  for (const l of ['ruler-concerns', 'fixer-pre']) assert.ok(!reviewFile.test(find(l).prompt), `${l}: ${(find(l).prompt.match(reviewFile) || [])[0]}`)
+  assert.ok(find('review').prompt.includes('Write your full review to C:/w/p-t7-review.md'))
+  assert.ok(find('re-review-r1').prompt.includes('re-review to C:/w/p-t7-re-review-1.md'))
+  assert.ok(find('fixer-r1').prompt.includes('C:/w/p-t7-review.md') && !find('fixer-r1').prompt.includes('re-review-1.md'))
+  assert.ok(find('fixer-r2').prompt.includes('C:/w/p-t7-review.md, C:/w/p-t7-re-review-1.md'))
+  for (const l of ['fixer-r1', 'fixer-r2']) assert.ok(!/review\*|task-7-(re-)?review/.test(find(l).prompt), l)
+})
+
 // ---------- sdd-wave ----------
 const fwdp = (p) => String(p).replace(/\\/g, '/')
 const STUB_SRC = fs.readFileSync(path.join(KIT, 'smoke', 'sdd-task-stub.js'), 'utf8')
@@ -668,7 +726,7 @@ scenario('wave: tasks run in order through the stamped absolute sdd-task path; b
   const t1head = res.tasks[0].head
   assert.equal(seen[1].args.base, t1head)
   assert.equal(seen[0].args.runLabel, 'w1-t1')
-  assert.equal(seen[0].args.reportPath, 'C:/w/task-1-report.md')
+  assert.equal(seen[0].args.reportPath, 'C:/w/w1-t1-report.md')
   const impl2 = calls.filter((c) => c.label === 'implementer')[1].prompt
   assert.ok(impl2.includes('Earlier in this wave') && impl2.includes('keep the cache key stable') && impl2.includes('T1/quality:Q1'))
   assert.equal(res.totals.agents, calls.length)
@@ -1147,7 +1205,7 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   const o = { plan, task: '1', repo, sddHome: home }
   const r = build(o, fakeGit)
   assert.equal(r.scriptPath, fwdp(path.join(repo, '.claude', 'sdd-kit', 'sdd-task.js')))
-  assert.equal(r.tasks[0].args.workDir, fwdp(path.join(home, 'runs', 'shop', 'shop-plan')))
+  assert.equal(r.tasks[0].args.workDir, fwdp(path.join(home, 'runs', 'shop', `shop-plan-${runsKey(repo, plan)}`)))
   assert.deepEqual(r.warnings, [])
   fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { budget: 'lean' })))
   assert.ok(build(o, fakeGit).warnings.some((w) => w.includes('changed since the kit was installed')))

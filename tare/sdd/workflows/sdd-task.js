@@ -389,6 +389,9 @@ const join = (...p) => p.map((s, i) => (i === 0 ? fwd(s).replace(/\/+$/, '') : f
 const REPO = fwd(A.repoDir)
 const scratch = (label) => join(A.scratchRoot, A.runLabel, label)
 const wjoin = (f) => join(A.workDir, f)
+// Review files carry the run label: another run's (another label, or an earlier fresh run) may sit
+// in the same workDir, so agents are pointed at the files this run wrote, never at a pattern.
+const REVIEW_FILE = wjoin(`${A.runLabel}-review.md`)
 
 // ---------- schemas ----------
 const STATUS = { type: 'string', enum: ['DONE', 'DONE_WITH_CONCERNS', 'BLOCKED', 'NEEDS_CONTEXT'] }
@@ -642,7 +645,9 @@ const state = {
   roundLog: [],
   preReviewProblems: [],
   controllerActions: [], // needsDeveloper items the controller must relay to the developer
+  reviewFiles: [], // the review and re-review files this run's agents wrote, in order
 }
+const reviewFilesText = () => (state.reviewFiles.length ? ` Review files of this run: ${state.reviewFiles.join(', ')}; read no other review file in ${A.workDir}.` : '')
 
 // ---------- rulings: one in force per item; controller > ruler, later > earlier ----------
 const inForce = () => [...state.rulings.values()]
@@ -826,7 +831,7 @@ async function runRuler(allItems, label, headNow, pos, postGateHead) {
   const hasCv = items.some((it) => it.kind === 'cannot verify')
   const rulerPrompt = [
     `You are the ruler for Task ${N}: ${A.title}. Rule on each item below. ${SPEC ? 'The spec is binding; the plan is not when it conflicts with the spec.' : 'The brief is binding.'}`,
-    `Read only what you need: the brief ${A.briefPath}, the implementer report ${A.reportPath}, ${SPEC_TEXT}${REQ_DOC ? `, ${reqText()}` : ''}, and the specific files an item names. Review files for this task are in ${A.workDir} (task-${N}-review*.md).`,
+    `Read only what you need: the brief ${A.briefPath}, the implementer report ${A.reportPath}, ${SPEC_TEXT}${REQ_DOC ? `, ${reqText()}` : ''}, and the specific files an item names.${reviewFilesText()}`,
     A.carries ? `Controller rulings and interfaces already in force:\n${A.carries}` : '',
     rulingsText(),
     answersFor(pos),
@@ -891,7 +896,7 @@ async function runRuler(allItems, label, headNow, pos, postGateHead) {
 async function runFixer(findings, label, roleName, roundTag, round) {
   return call(
     [
-      `You are fixing review findings on Task ${N}: ${A.title} (${roundTag}). You are a fresh agent: read the brief ${A.briefPath} (your requirements, exact values), the implementer report ${A.reportPath}, and the review files in ${A.workDir} (task-${N}-review*.md, task-${N}-re-review-*.md) as you need them.`,
+      `You are fixing review findings on Task ${N}: ${A.title} (${roundTag}). You are a fresh agent: read the brief ${A.briefPath} (your requirements, exact values) and the implementer report ${A.reportPath} as you need them.${reviewFilesText()}`,
       A.carries ? `Controller rulings and interfaces in force:\n${A.carries}` : '',
       `Global constraints (binding):\n${globalConstraints}`,
       rulingsText(),
@@ -981,8 +986,8 @@ function countsFrom(pc, prior) {
 // gateFindings: gate findings still open in a mixed round; the re-reviewer sees them but does not
 // verdict them (it does not re-run the suite); the next gate decides them.
 async function runReReview(findings, gateFindings, label, roundBase, headNow, r) {
-  const out = wjoin(`task-${N}-re-review-${r}.md`)
-  return call(
+  const out = wjoin(`${A.runLabel}-re-review-${r}.md`)
+  const rr = await call(
     [
       `You are re-reviewing fix round ${r} of Task ${N}: ${A.title}. A review produced the findings below; a fixer attempted them. Verdict each finding against the fix diff (scope below).`,
       `Brief: ${A.briefPath}. Fix report: the "Fix" sections at the end of ${A.reportPath}.`,
@@ -1002,6 +1007,8 @@ async function runReReview(findings, gateFindings, label, roundBase, headNow, r)
     ].filter(Boolean).join('\n'),
     { label, phase: 'Fix', schema: REREVIEW, ...role('reReviewer') },
   )
+  if (rr) state.reviewFiles.push(out)
+  return rr
 }
 
 // progressRange: lean only, the fix range whose progress checks this gate also runs.
@@ -1257,7 +1264,7 @@ const reviewPrompt = [
   `Critic lens: read the whole diff adversarially; assume something is wrong and try to find it. Focus: ${focusParts.join('; ')}. Report only real defects with a concrete failure path; say how it fails.`,
   'Tag every finding and every cannotVerify item with kind: spec (spec compliance: requirements, IDs, fixtures, RED evidence), kind: quality (code quality) or kind: critic (a defect the critic lens found, with its failure path). Use S1, Q1 and C1 style ids.',
   'Minor findings never start a fix round: they are deferred to the controller. Spend your effort on critical and important defects.',
-  `Write your full review to ${wjoin(`task-${N}-review.md`)}: Spec Compliance (verdict, file:line per finding, per-ID verdicts), Code Quality and Critic (Strengths; Issues by severity with file:line, failure path, how to fix), Cannot verify, Assessment. No preamble.`,
+  `Write your full review to ${REVIEW_FILE}: Spec Compliance (verdict, file:line per finding, per-ID verdicts), Code Quality and Critic (Strengths; Issues by severity with file:line, failure path, how to fix), Cannot verify, Assessment. No preamble.`,
   'verdict: pass only with no critical or important finding of any kind.',
 ].filter(Boolean).join('\n')
 
@@ -1272,6 +1279,7 @@ if (!review) {
   log('review: the reviewer returned null (skipped or died); stopping, no clean verdict without it')
   return await finish(build('stopped', { stopped: 'review', questions: state.questions.concat(['the reviewer returned no result; re-run to resume']) }))
 }
+state.reviewFiles.push(REVIEW_FILE)
 const gate0 = await gateOutcome('gate-0', gate0Raw, reviewHead, preReviewRange)
 if (gate0.stop) return gate0.stop
 
