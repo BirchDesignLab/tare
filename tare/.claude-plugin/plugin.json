@@ -11,7 +11,7 @@
     "level": {
       "type": "string",
       "title": "Level",
-      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard; flow: + radar, papercut, shadow-undo, handoff; fleet: + inbox-batcher, fleet-skills, sdd.",
+      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, fleet-skills, sdd.",
       "default": "core",
       "options": [
         "core",
@@ -58,6 +58,12 @@
       "title": "Usage meter: Rate-limit alert (%)",
       "description": "A rate-limit window or spend limit at or above this raises an alert.",
       "default": 80
+    },
+    "usageMeterForecast": {
+      "type": "boolean",
+      "title": "Usage meter: Limit forecast",
+      "description": "From readings of the 5h and 7d limits every 5 minutes, merged across live sessions: when each fills at this pace, in the status (5h 22%→15:40), in /meter, and as the limit alert when under 30 minutes away. Off shows the limits as before.",
+      "default": true
     },
     "usageMeterCacheAlertTokens": {
       "type": "number",
@@ -210,6 +216,29 @@
       "description": "Hold a subagent spawned beside a sibling of the same type and model (up to 7 s) until the first has written the shared prompt prefix, so it reads it from cache.",
       "default": true
     },
+    "sessions": {
+      "type": "string",
+      "title": "Sessions",
+      "description": "auto: on from level core. on or off: always, whatever the level. Each session keeps a small presence file; /sessions lists the live ones and how to resume the recent ones.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "sessionsPrompts": {
+      "type": "boolean",
+      "title": "Sessions: Keep prompt text",
+      "description": "Keep the first prompt, the last prompt and the last answer (cut short) in this session's presence file, in plain text under the config folder, so /sessions can name each session. Off: the branch and folder name it.",
+      "default": false
+    },
+    "sessionsSayChars": {
+      "type": "number",
+      "title": "Sessions: Prompt and answer length (characters)",
+      "description": "With prompt text kept, how much of the last prompt and the last answer the presence file keeps.",
+      "default": 160
+    },
     "radar": {
       "type": "string",
       "title": "Radar",
@@ -280,6 +309,41 @@
       "title": "Radar: Away after (minutes)",
       "description": "Idle this long, news also raises a native notification.",
       "default": 5
+    },
+    "fanout": {
+      "type": "string",
+      "title": "Fan-out",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Counts the main thread's subagents and what their reports cost the context; warns before a fan-out floods it; caps are opt-in.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "fanoutLineK": {
+      "type": "number",
+      "title": "Fan-out: Warn at this context (thousand tokens)",
+      "description": "One toast and one note to the model when the context plus the agents still out, times the median report, would pass this many thousand tokens.",
+      "default": 150
+    },
+    "fanoutReturnWarnTokens": {
+      "type": "number",
+      "title": "Fan-out: Note a report over (tokens)",
+      "description": "A subagent report over this many tokens gets a note asking for a summary plus a file path next time. 0 turns it off.",
+      "default": 6000
+    },
+    "fanoutMaxConcurrent": {
+      "type": "number",
+      "title": "Fan-out: Most subagents out at once",
+      "description": "Refuse a main-thread spawn while this many are still running. 0: no cap.",
+      "default": 0
+    },
+    "fanoutMaxPerTurn": {
+      "type": "number",
+      "title": "Fan-out: Most subagents per turn",
+      "description": "Refuse a main-thread spawn past this many in one turn. 0: no cap.",
+      "default": 0
     },
     "papercut": {
       "type": "string",
@@ -404,6 +468,29 @@
       "description": "One small JSON file per session under ~/.claude/coach/<month>/: the hints given, how often each pattern showed, and how often it came again after a hint.",
       "default": true
     },
+    "checks": {
+      "type": "string",
+      "title": "Checks",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Runs the check you set (a type checker, a linter) after each Edit or Write on a matching file; a failure's last lines reach the model in the same turn. Inert until you set checksEdit.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "checksEdit": {
+      "type": "string",
+      "title": "Checks: Check after an edit",
+      "description": "JSON: a glob (relative to the session's folder; no slash matches the file name anywhere) to a command as an argv array, {file} standing for the edited file. Example: {\"**/*.ts\": [\"npx\", \"tsc\", \"--noEmit\", \"{file}\"]}. After an Edit or Write on a matching file the command runs, with no shell; a non-zero exit adds its last 20 lines to the tool result. Empty: nothing runs.",
+      "default": ""
+    },
+    "checksEditTimeoutSeconds": {
+      "type": "number",
+      "title": "Checks: Check time limit (seconds)",
+      "description": "Each check may run this long; past it the edit stands and the model is told once per command per session. Every Edit on a matching file waits for its check, up to this long.",
+      "default": 20
+    },
     "shadowUndo": {
       "type": "string",
       "title": "Shadow undo",
@@ -445,6 +532,33 @@
       "description": "A session's own snapshots go at its end; ones a crashed session left go after this many days.",
       "default": 3
     },
+    "condense": {
+      "type": "string",
+      "title": "Condense",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Off until you set condenseMode to on: then a long passing test, lint or build run reaches the model as its first 5 and last 20 lines, the whole output saved to a file it can read.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "condenseMode": {
+      "type": "string",
+      "title": "Condense: Condense passing runs",
+      "description": "off (the default): nothing is condensed. on: a Bash or PowerShell test, lint or build run (npm/pnpm/yarn/bun test and build scripts, node --test, vitest, jest, pytest, cargo, go test, dotnet test and build, tsc, eslint, claude plugin test) that passed with no failure or warning lines reaches the model as its first 5 and last 20 lines; the whole output goes to ~/.claude/tare/condense/<session>/<n>.txt and one line tells the model where. Failing runs, everything else, and a command ending '# condense-off' are never touched.",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ]
+    },
+    "condenseMinLines": {
+      "type": "number",
+      "title": "Condense: Condense runs longer than (lines)",
+      "description": "stdout and stderr together. Runs at or under this pass whole. Values under 30 count as 30.",
+      "default": 60
+    },
     "handoff": {
       "type": "string",
       "title": "Handoff",
@@ -479,6 +593,18 @@
       "title": "Handoff: Cold-resume offer (tokens)",
       "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
       "default": 150000
+    },
+    "handoffLoopCompactions": {
+      "type": "number",
+      "title": "Handoff: Compaction loop: stop after (auto compactions)",
+      "description": "This many automatic compactions of the main thread in a row, each fewer than the calls below apart and no prompt from you between, end the turn and name /handoff transcript. Manual and subagent compactions do not count. 0 turns it off. Inert where compaction hooks never run (Team and Enterprise seats).",
+      "default": 0
+    },
+    "handoffLoopCalls": {
+      "type": "number",
+      "title": "Handoff: Compaction loop: calls apart",
+      "description": "Compactions fewer than this many tool calls apart count toward the loop.",
+      "default": 10
     },
     "inboxBatcher": {
       "type": "string",

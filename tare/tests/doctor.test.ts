@@ -142,7 +142,7 @@ const machine = (on: On, m: Machine, store: Record<string, unknown> = {}): strin
   return written
 }
 
-const NONE = levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off' })
+const NONE = levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', sessions: 'off' })
 const doctor = { command: 'tare', args: 'doctor', ...CMD }
 
 test('/tare doctor on a sound machine: every line ok, the ledger probe written in the meter folder', NONE, async ($, on) => {
@@ -164,7 +164,7 @@ test('/tare doctor on a sound machine: every line ok, the ledger probe written i
   expect(written).toEqual(['C:/Users/dev/.claude/usage-meter/.tare-doctor'])
 })
 
-test('/tare doctor on an Azure DevOps repo reports az, its extension and sign-in in place of gh', levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', radar: 'on' }), async ($, on) => {
+test('/tare doctor on an Azure DevOps repo reports az, its extension and sign-in in place of gh', levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', sessions: 'off', radar: 'on' }), async ($, on) => {
   machine(on, {
     gh: false,
     ghAuth: false,
@@ -183,7 +183,7 @@ test('/tare doctor on an Azure DevOps repo reports az, its extension and sign-in
   )
 })
 
-test('/tare doctor names what is wrong: no gh while radar is on, no git, no TTL, a read-only ledger, an old plugin enabled', levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', radar: 'on' }), async ($, on) => {
+test('/tare doctor names what is wrong: no gh while radar is on, no git, no TTL, a read-only ledger, an old plugin enabled', levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', sessions: 'off', radar: 'on' }), async ($, on) => {
   machine(on, {
     gh: false,
     ghAuth: false,
