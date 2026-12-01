@@ -71,7 +71,7 @@ Under tare in `/config`; the rows show while inbox-batcher is on.
 <details><summary><b>Limits</b></summary>
 
 - It acts only where it is on: the lane check runs in the lane's session, the hold in the manager's.
-- A digest is still one full-context turn; the saving is the wakes it merges. Messages held while a long turn runs go at that turn's end.
+- A digest is still one full-context turn; the saving is the wakes it merges. Only idle time is batched: a message that arrives while a turn runs is not held, it reaches that turn as it comes.
 - The band's countdown redraws when something changes (a new message, a delivery), not every minute; the status segment updates every 15 seconds.
 - While a usage-meter alert holds the band row, the held-messages band waits behind it; `/inbox` and the status segment still show what is held.
 - Messages from a Remote Control client or a scheduled trigger are never held, only other sessions'.
