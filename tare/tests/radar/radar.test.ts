@@ -510,6 +510,35 @@ test('no wake-up while the context is over wakeContextK; under it, the waiting n
   expect(w.submits).toHaveLength(1)
 })
 
+test("a bot's comment on the staked PR starts no turn; it rides beside the next prompt", solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  w.setPr(pr({ checks: [check('test', 'pass')], notes: [{ author: 'github-actions[bot]', at: iso(T0 + 60_000), kind: 'comment' }] }))
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toEqual([])
+  expect(w.notifies).toEqual([])
+  expect((await $.prompt.submit(PROMPT)).context?.join(' ')).toContain('github-actions[bot] commented')
+  // A person's comment beside a bot's still wakes.
+  await userTurn($, w, 't2')
+  w.setPr(
+    pr({
+      checks: [check('test', 'pass')],
+      notes: [
+        { author: 'github-actions[bot]', at: iso(T0 + 60_000), kind: 'comment' },
+        { author: 'codecov[bot]', at: iso(T0 + 11 * 60_000), kind: 'comment' },
+        { author: 'bob', at: iso(T0 + 11 * 60_000), kind: 'comment' },
+      ],
+    }),
+  )
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('codecov[bot] commented; bob commented')
+})
+
 test('/radar watch stakes the current branch, /radar watch off drops it, and /radar shows which', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   world(on, { gh: 'signed-out' })
