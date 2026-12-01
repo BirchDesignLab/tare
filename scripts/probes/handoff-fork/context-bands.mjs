@@ -6,6 +6,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import { ctxOf, priceOf, WRITE_1H, WRITE_5M } from '../../pricing/load.mjs'
+
 const arg = (name, fallback) => {
   const at = process.argv.indexOf(name)
 
@@ -14,23 +16,14 @@ const arg = (name, fallback) => {
 const since = Date.parse(arg('--since', '2026-10-01'))
 const root = arg('--root', join(homedir(), '.claude', 'projects'))
 
-// Per million: input, output, cache read; a 1h write is 2x input. The table usage-meter uses.
-const PRICES = [
-  [/fable-5-1|mythos-5-1/, [10, 50, 0.25]],
-  [/fable|mythos/, [10, 50, 1]],
-  [/opus-5-5/, [4, 20, 0.2]],
-  [/opus/, [5, 25, 0.5]],
-  [/sonnet-5-5/, [2, 10, 0.1]],
-  [/sonnet/, [3, 15, 0.3]],
-  [/haiku/, [1, 5, 0.1]],
-]
+// List prices from scripts/pricing/prices.json. A cache write with no TTL breakdown is priced as a 1h write.
 const cost = (model, u) => {
-  const [i, o, r] = PRICES.find(([re]) => re.test(model))?.[1] ?? [4, 20, 0.2]
+  const { in: i, out: o, read: r } = priceOf(model, ctxOf(u))
   const c = u.cache_creation ?? {}
   const w1h = c.ephemeral_1h_input_tokens ?? u.cache_creation_input_tokens ?? 0
   const w5m = c.ephemeral_5m_input_tokens ?? 0
 
-  return ((u.input_tokens ?? 0) * i + (u.output_tokens ?? 0) * o + (u.cache_read_input_tokens ?? 0) * r + w1h * i * 2 + w5m * i * 1.25) / 1e6
+  return ((u.input_tokens ?? 0) * i + (u.output_tokens ?? 0) * o + (u.cache_read_input_tokens ?? 0) * r + w1h * i * WRITE_1H + w5m * i * WRITE_5M) / 1e6
 }
 
 const BANDS = [[0, '<100k'], [100_000, '100-200k'], [200_000, '200-300k'], [300_000, '300k+']]

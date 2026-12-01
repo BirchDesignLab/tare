@@ -8,10 +8,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 - Docs and code comments describe the one plugin; CONTRIBUTING.md is rewritten and `tare/hooks/features/README.md` is now "How a feature is built". The handoff-fork and fork-refresh probe scripts default to the current folder's Claude Code project folder.
 - Removed the catalog's `isPorted` field and `/tare`'s "not ported yet" note: every feature has had its hooks module since 1.0.0, so neither could show.
+- The analysis scripts and the context-bands probe read prices from `scripts/pricing/prices.json` through `scripts/pricing/load.mjs`; each carried its own copy of the table, and the probe's had fallen behind (no Sonnet 5 or Haiku 5.5 rows).
 
 ### Fixed
 
 - papercut: the waste hints no longer see an Edit rescue's own retry. They counted it as a second Edit in the same response, so a rescued Edit never counted towards the lone-edit hint and ended the streak; it now counts as the one Edit the model made, as the page said. A test pins it.
+- Prices: Fable 5.2 and Mythos 5.2 have their own row. They were priced as Fable 5, so the usage meter, the handoff offer and the tiering guard's fan-out estimate read too high on them. The table was checked against the pricing page on 11-30-26, and the `fable` alias now means Fable 5.2.
+- usage-meter: the monthly report names the date the price table was taken instead of a fixed one.
 
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 

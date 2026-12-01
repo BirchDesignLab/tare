@@ -156,7 +156,9 @@ describe('route', () => {
     expect(fanOutText(3, 'opus')).toBe('3 agents × ~46k cold prefix ≈ $0.69 on opus')
     // A full id is priced by its own row; an unknown model falls back to Opus 5.5 and says so.
     expect(fanOutText(1, 'claude-sonnet-4-6')).toBe('1 agent × ~46k cold prefix ≈ $0.17 on sonnet')
-    expect(fanOutText(4, MYTHOS)).toBe('4 agents × ~46k cold prefix ≈ $2.30 on fable')
+    // Mythos 5.2 has its own row (8 per million in); Fable 5.1 keeps 10.
+    expect(fanOutText(4, MYTHOS)).toBe('4 agents × ~46k cold prefix ≈ $1.84 on fable')
+    expect(fanOutText(4, FABLE)).toBe('4 agents × ~46k cold prefix ≈ $2.30 on fable')
     expect(fanOutText(3, 'mystery-model')).toBe('3 agents × ~46k cold prefix ≈ $0.69 on mystery-model (est.: priced as Opus 5.5)')
     const script = "agent('a', { model: 'sonnet', effort: 'xhigh' })\nagent(\"b\", { model: \"opus\" })"
     expect(scanScript(script)).toEqual({ level: 'xhigh', fable: false, sites: 2, fans: false, model: 'opus' })

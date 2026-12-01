@@ -7,31 +7,15 @@
 //   node scripts/analysis/session-costs.mjs [--root <projectsDir>] [--match <regex>] [--since YYYY-MM-DD]
 //                                           [--top N] [--json <out.json>]
 // Defaults: root ~/.claude/projects, match ".", top 40.
-// Prices are per million tokens; edit PRICES when list prices change.
+// Prices are list prices per million tokens, from scripts/pricing/prices.json (scripts/pricing/load.mjs).
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 
-// Per MTok: input, output, cache read. Cache writes cost 1.25x input (5m TTL) or 2x input (1h TTL).
-// First match wins; list prices from platform.claude.com/docs/en/about-claude/pricing (10-22-26).
-// Haiku 5.5 is priced higher for prompts over 100k tokens.
-const PRICES = [
-  [/fable-5-1|mythos-5-1/, { in: 10, out: 50, read: 0.25 }],
-  [/fable|mythos/, { in: 10, out: 50, read: 1 }],
-  [/opus-5-5/, { in: 4, out: 20, read: 0.2 }],
-  [/opus/, { in: 5, out: 25, read: 0.5 }],
-  [/sonnet-5-5/, { in: 2, out: 10, read: 0.1 }],
-  [/sonnet-5\b/, { in: 2, out: 10, read: 0.2 }],
-  [/sonnet/, { in: 3, out: 15, read: 0.3 }],
-  [/haiku-5-5/, { in: 0.1, out: 0.5, read: 0.01, over100k: { in: 0.5, out: 2.5, read: 0.05 } }],
-  [/haiku/, { in: 1, out: 5, read: 0.1 }],
-]
-const priceOf = (model, ctx = 0) => {
-  const p = (PRICES.find(([re]) => re.test(model)) || PRICES[2])[1]
-  return ctx > 100000 && p.over100k ? p.over100k : p
-}
+import { costParts, ctxOf } from '../pricing/load.mjs'
+
 const family = (model) => (/haiku/.test(model) ? 'haiku' : /sonnet/.test(model) ? 'sonnet' : /opus/.test(model) ? 'opus' : /fable|mythos/.test(model) ? 'fable' : 'other')
 
 const argv = process.argv.slice(2)
@@ -51,17 +35,11 @@ const bucket = (ctx) => BUCKETS.findIndex((b) => ctx < b)
 function emptyAcc() { return { calls: 0, in: 0, cw5: 0, cw1h: 0, cr: 0, out: 0, cost: 0, peakCtx: 0, ...Object.fromEntries(COST_KEYS.map((x) => [x, 0])), hist: BUCKETS.map(() => ({ calls: 0, cost: 0 })), byModel: {} } }
 function add(acc, model, u) {
   const f = family(model)
-  const p = priceOf(model, (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0))
   const cw1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
   const cw5 = (u.cache_creation_input_tokens || 0) - cw1h
-  const parts = {
-    costIn: ((u.input_tokens || 0) * p.in) / 1e6,
-    costWrite: (cw5 * p.in * 1.25 + cw1h * p.in * 2) / 1e6,
-    costRead: ((u.cache_read_input_tokens || 0) * p.read) / 1e6,
-    costOut: ((u.output_tokens || 0) * p.out) / 1e6,
-  }
+  const parts = costParts(model, u)
   const cost = parts.costIn + parts.costWrite + parts.costRead + parts.costOut
-  const ctx = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0)
+  const ctx = ctxOf(u)
   // The first call of a transcript always writes its floor; only later calls count as rewrites.
   if (acc.calls > 0 && ctx > 50000 && (u.cache_creation_input_tokens || 0) > 0.5 * ctx) { acc.rewrites++; acc.costRewrites += cost }
   for (const a of [acc, (acc.byModel[f] ||= { calls: 0, cost: 0, out: 0 })]) { a.calls++; a.cost += cost; a.out += u.output_tokens || 0 }

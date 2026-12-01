@@ -27,35 +27,15 @@
 //   Windowing is per row timestamp; file mtime is only a cheap pre-filter (files last written before --since are skipped).
 //   Adjacent windows (--until D, --since D) partition the calls. "Rates per 1,000 calls" normalizes the waste
 //   counts so windows of different size can be compared.
-// Tokens are estimated as characters / 4. Prices: same table as session-costs.mjs (list prices, 10-22-26).
+// Tokens are estimated as characters / 4. Prices: list prices from scripts/pricing/prices.json.
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 
-const PRICES = [
-  [/fable-5-1|mythos-5-1/, { in: 10, out: 50, read: 0.25 }],
-  [/fable|mythos/, { in: 10, out: 50, read: 1 }],
-  [/opus-5-5/, { in: 4, out: 20, read: 0.2 }],
-  [/opus/, { in: 5, out: 25, read: 0.5 }],
-  [/sonnet-5-5/, { in: 2, out: 10, read: 0.1 }],
-  [/sonnet-5\b/, { in: 2, out: 10, read: 0.2 }],
-  [/sonnet/, { in: 3, out: 15, read: 0.3 }],
-  [/haiku-5-5/, { in: 0.1, out: 0.5, read: 0.01, over100k: { in: 0.5, out: 2.5, read: 0.05 } }],
-  [/haiku/, { in: 1, out: 5, read: 0.1 }],
-]
-const priceOf = (model, ctx = 0) => {
-  const p = (PRICES.find(([re]) => re.test(model)) || PRICES[2])[1]
-  return ctx > 100000 && p.over100k ? p.over100k : p
-}
-function costOf(model, u) {
-  const p = priceOf(model, ctxOf(u))
-  const cw1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
-  const cw5 = (u.cache_creation_input_tokens || 0) - cw1h
-  return ((u.input_tokens || 0) * p.in + cw5 * p.in * 1.25 + cw1h * p.in * 2 + (u.cache_read_input_tokens || 0) * p.read + (u.output_tokens || 0) * p.out) / 1e6
-}
-const ctxOf = (u) => (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0)
+import { costOf, ctxOf, priceOf, WRITE_1H, WRITE_5M } from '../pricing/load.mjs'
+
 
 const argv = process.argv.slice(2)
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt }
@@ -193,7 +173,7 @@ async function census(file) {
         compactedSinceCall = false
         const p = priceOf(model, ctx)
         const prev = calls[calls.length - 1]
-        const writeRate = (prev?.ttl1h ?? call.ttl1h) ? 2 : 1.25
+        const writeRate = (prev?.ttl1h ?? call.ttl1h) ? WRITE_1H : WRITE_5M
         // Carry: what was already in context is read again; what arrived since the last call is written once.
         for (const [cat, t] of Object.entries(carried)) bump(cat, 'cost', (t * p.read) / 1e6)
         for (const [cat, t] of Object.entries(pending)) { bump(cat, 'cost', (t * p.in * writeRate) / 1e6); carried[cat] = (carried[cat] || 0) + t }
