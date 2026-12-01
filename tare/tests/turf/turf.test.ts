@@ -316,10 +316,10 @@ test('a throw inside turf fails open: the call runs', turf({ edits: 'ask', git: 
 describe('the folder a shell command works in', () => {
   test('a leading cd, pushd or Set-Location, or git -C, names it; resolved against the session folder; Git Bash drive paths too', solo('turf'), () => {
     expect(shellDir('git stash', TREE)).toBeNull()
-    expect(shellDir('cd C:\git\other && git stash', TREE)).toBe('C:/git/other')
+    expect(shellDir('cd C:\\git\\other && git stash', TREE)).toBe('C:/git/other')
     expect(shellDir('cd /c/git/other && git add -A', TREE)).toBe('C:/git/other')
     expect(shellDir('cd "C:/git/my repo"; git reset --hard', TREE)).toBe('C:/git/my repo')
-    expect(shellDir('Set-Location -Path C:\git\other; git stash', TREE)).toBe('C:/git/other')
+    expect(shellDir('Set-Location -Path C:\\git\\other; git stash', TREE)).toBe('C:/git/other')
     expect(shellDir('pushd ../other && git stash', TREE)).toBe('C:/git/other')
     expect(shellDir('cd src && git stash', TREE)).toBe(`${TREE}/src`)
     expect(shellDir('git -C C:/git/other stash', TREE)).toBe('C:/git/other')
@@ -338,6 +338,6 @@ test('git in another folder (cd there first, or git -C) says nothing about this 
   world(on, [peer({ sessionId: 'a', label: 'build the radar' })])
   await $.session.start(START)
   expect(said(await bash($, 'cd /c/git/other && git stash'))).toBe('')
-  expect(said(await bash($, 'git -C C:\git\other reset --hard'))).toBe('')
+  expect(said(await bash($, 'git -C C:\\git\\other reset --hard'))).toBe('')
   expect(said(await bash($, 'cd src && git stash'))).toContain('build the radar')
 })
