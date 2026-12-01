@@ -14,6 +14,7 @@ Level: **flow** · on by default at that level and above · override with the `h
 | Hand off button | On usage-meter's handover alert: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
 | Toasts | When saved, or on a cold resume: `resumed cold at 210k: the first prompt writes it again, about $1.05.` |
 | Hand off instead | `Hand off instead` in usage-meter's ask before a prompt into a cold cache; writes from the transcript. |
+| Loop stop | Off by default. With `handoffLoopCompactions` set: a notification (a toast where none shows) when auto compactions repeat with little work between: `handoff: 3 automatic compactions in a row, each under 10 calls after the last, with no prompt from you: the turn is stopped. /handoff transcript writes a handoff from the transcript; start fresh from it.` |
 | Recall tool | After a compaction, searches what it summarized away: `mcp__tare__recall` with `query: "port 8443 error"`. Registered deferred after a session's first compaction (it loads through ToolSearch), so the tool list in front, and the cache built on it, stays as it was; in front from the start of a resumed session that already has saved spans |
 
 ## What it saves
@@ -52,6 +53,8 @@ In `/config`, under tare. The rows show while handoff is on.
 | `handoffTranscriptModel` | empty | Model for the transcript path; empty is the session's |
 | `handoffRecall` | `true` | File-backed compaction and the recall tool |
 | `handoffColdOfferTokens` | `150000` | A cold resume over this context says what the rebuild costs and offers `/handoff`; 0 turns it off |
+| `handoffLoopCompactions` | `0` | This many automatic main-thread compactions in a row, each under `handoffLoopCalls` calls after the last, with no prompt typed between, end the turn and name `/handoff transcript`; 0 turns it off |
+| `handoffLoopCalls` | `10` | Compactions fewer than this many tool calls apart count toward the loop |
 | `cacheTtl` | `auto` | Shared with the usage meter. `auto` reads `CLAUDE_CODE_PROMPT_CACHE_TTL`, the `promptCacheTtl` setting, then what the usage meter learned, else 1h |
 
 </details>
@@ -72,6 +75,8 @@ In `/config`, under tare. The rows show while handoff is on.
 
 **File-backed compaction**: a compaction's summary takes the handoff's sections, and the summary and the span it replaced (tool results up to 8,000 characters each) are saved to `<Claude config dir>/handoff/compactions/<session id>/<time>.md`, outside every repo. The recall tool, `mcp__tare__recall` (`query`, and `limit`: 5 when left out, at most 12), is registered only once a span is saved, or on resume of a session that has one, so it costs nothing before. It scores each saved message by the query's words (every word present and the whole phrase weigh more) and returns the best passages, oldest first, 1,500 characters each.
 
+**Compaction loop**: when the context refills as fast as it is summarized, the main thread compacts again within a few calls and keeps paying for the summary and the rebuild. Each automatic compaction of the main thread that comes fewer than `handoffLoopCalls` tool calls after the last one adds to a run; more calls start a new run, and a prompt you type, or a `/compact` of your own, ends it. Subagents' compactions and their calls do not count. At `handoffLoopCompactions` the main turn is ended (`$.turn.abort`), the run starts over, and a notification (a toast on the desktop, which has no surface for one) names `/handoff transcript`. Off by default: over a month of this machine's transcripts (`node scripts/analysis/compaction-loops.mjs --since <date>`), no session had even two automatic compactions under 10 calls apart.
+
 </details>
 
 <details><summary><b>Limits</b></summary>
@@ -81,7 +86,7 @@ In `/config`, under tare. The rows show while handoff is on.
 - Write again overwrites the file and there is no Discard: remove an unwanted file by hand.
 - The date in the file name comes from the model on the fork path (today's date in its context) and from the machine's clock and time zone on the transcript path.
 - Prices come from Tare's list prices; a model no row matches is priced as Opus 5.5 and its figure reads `est.`.
-- **On a Team or Enterprise seat**, or with managed settings, Claude Code's guard passes handoff's `session.compact` and `classic.SessionStart` hooks by: compaction is Claude Code's own (no handoff-shaped summary, no span saved for recall) and the cold-resume toast does not show. `/handoff` itself works. See [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat).
+- **On a Team or Enterprise seat**, or with managed settings, Claude Code's guard passes handoff's `session.compact` and `classic.SessionStart` hooks by: compaction is Claude Code's own (no handoff-shaped summary, no span saved for recall) the cold-resume toast does not show, and the compaction-loop stop never fires (it counts only what that hook reports). `/handoff` itself works. See [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat).
 - Desktop app: not yet checked by eye (the pane, Start fresh, Write again, the fork path); `/tare check` walks the pane and toasts with sample data. The app has its own hand-off to a new session, which overlaps.
 - VS Code draws no mod UI.
 

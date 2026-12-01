@@ -11,6 +11,7 @@ import type { Who } from '../../shared/guard'
 import { dataDir } from '../../shared/paths'
 import { slash } from '../../shared/slash'
 import { readTzOffset } from '../../shared/tz'
+import { registerLoop } from './loop'
 import { costOf, estMark, rebuildOf, tok, usd } from './price'
 import type { HandoffDraft as Draft, State } from './state'
 import {
@@ -437,6 +438,8 @@ export const register: Feature = (on, options, ctx) => {
   }).catch(($, e, next) =>
     next.called || String(e.tool) !== RECALL ? next(e) : { result: 'recall failed: the saved compactions could not be read.' },
   )
+
+  registerLoop(on, { compactions: num(options.loopCompactions, 0), calls: num(options.loopCalls, 10) }, ctx)
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
