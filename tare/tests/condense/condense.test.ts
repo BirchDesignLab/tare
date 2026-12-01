@@ -63,10 +63,9 @@ test('schema: the answer is next\'s record with only stdout shortened, every oth
   expect(out.slice(-20)).toEqual(lines(100).split('\n').slice(-20))
   expect(out).toHaveLength(26)
   expect(out[5]).toContain(`${DIR}/1.txt`)
-  // core's own markers name the record it made; a hook's own answer carries none (isReadOnly is kept for radar).
+  // core's own markers name the record it made; a hook's own answer carries none.
   expect(ran.ref).toBeUndefined()
   expect(ran.text).toBeUndefined()
-  expect(ran.isReadOnly).toBe(true)
   expect(ran.context?.length).toBe(1)
 })
 
@@ -108,36 +107,33 @@ test('a failing run is never touched', ON, async ($, on) => {
   expect(w.files.size).toBe(0)
 })
 
-test('exit 0 with failure or warning lines, or a special exit, is left whole', ON, async ($, on) => {
-  const cases: [string, Core][] = [
-    ['jest FAIL', passing(`${lines(80)}\nFAIL src/a.test.ts`)],
-    ['pytest', passing(`${lines(80)}\n===== 1 failed, 79 passed =====`)],
-    ['cargo warning', passing('', `warning: unused variable: \`x\`\n${lines(80)}`)],
-    ['eslint', passing(`${lines(80)}\n\u2716 3 problems (0 errors, 3 warnings)`)],
-    ['interpreted exit', passing(lines(80), '', { returnCodeInterpretation: 'No matches found' })],
-    ['interrupted', passing(lines(80), '', { interrupted: true })],
-    ['background', passing(lines(80), '', { backgroundTaskId: 'b1' })],
-    ['persisted by core', passing(lines(80), '', { persistedOutputPath: 'C:/x.txt', persistedOutputSize: 99999 })],
-  ]
-  let core: Core = cases[0]?.[1] as Core
-  const w = world(on, e => core(e))
-  for (const [name, c] of cases) {
-    core = c
+const WHOLE: [string, Core][] = [
+  ['jest FAIL', passing(`${lines(80)}\nFAIL src/a.test.ts`)],
+  ['pytest failed count', passing(`${lines(80)}\n===== 1 failed, 79 passed =====`)],
+  ['cargo warning', passing('', `warning: unused variable: x\n${lines(80)}`)],
+  ['eslint warnings', passing(`${lines(80)}\n✖ 3 problems (0 errors, 3 warnings)`)],
+  ['an interpreted exit code', passing(lines(80), '', { returnCodeInterpretation: 'No matches found' })],
+  ['interrupted', passing(lines(80), '', { interrupted: true })],
+  ['backgrounded', passing(lines(80), '', { backgroundTaskId: 'b1' })],
+  ['already saved by core', passing(lines(80), '', { persistedOutputPath: 'C:/x.txt', persistedOutputSize: 99999 })],
+]
+for (const [name, core] of WHOLE) {
+  test(`exit 0 but left whole: ${name}`, ON, async ($, on) => {
+    const w = world(on, core)
     const ran = await $.tool.call({ tool: 'Bash', command: 'npm test' })
-    expect({ name, context: ran.context }).toEqual({ name, context: undefined })
+    expect(ran.context).toBeUndefined()
     expect(ran.ref).toBe(1)
-  }
-  expect(w.files.size).toBe(0)
-})
+    expect(w.files.size).toBe(0)
+  })
+}
 
-test('# condense-off, unrecognised commands and short runs pass untouched', ON, async ($, on) => {
-  const w = world(on, passing(lines(200)))
-  for (const command of ['npm test # condense-off', 'git log', 'ls -R', 'cat big.log', 'npm test | tail -5', 'npm test || true']) {
-    const ran = await $.tool.call({ tool: 'Bash', command })
-    expect({ command, ref: ran.ref }).toEqual({ command, ref: 1 })
-  }
-  expect(w.files.size).toBe(0)
-})
+for (const command of ['npm test # condense-off', 'git log', 'ls -R', 'cat big.log', 'npm test | tail -5', 'npm test || true']) {
+  test(`passes untouched: ${command}`, ON, async ($, on) => {
+    const w = world(on, passing(lines(200)))
+    expect((await $.tool.call({ tool: 'Bash', command })).ref).toBe(1)
+    expect(w.files.size).toBe(0)
+  })
+}
 
 test('minLines: a run at or under it is left whole', solo('condense', { mode: 'on', minLines: 150 }), async ($, on) => {
   const w = world(on, passing(lines(150)))

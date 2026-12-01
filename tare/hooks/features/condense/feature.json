@@ -1,0 +1,7 @@
+{
+  "name": "condense",
+  "title": "Condense",
+  "level": "flow",
+  "order": 65,
+  "blurb": "off until you set condenseMode to on: then a long passing test, lint or build run reaches the model as its first 5 and last 20 lines, the whole output saved to a file it can read."
+}

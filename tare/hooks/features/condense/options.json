@@ -1,0 +1,15 @@
+{
+  "mode": {
+    "type": "string",
+    "title": "Condense passing runs",
+    "description": "off (the default): nothing is condensed. on: a Bash or PowerShell test, lint or build run (npm/pnpm/yarn/bun test and build scripts, node --test, vitest, jest, pytest, cargo, go test, dotnet test and build, tsc, eslint, claude plugin test) that passed with no failure or warning lines reaches the model as its first 5 and last 20 lines; the whole output goes to ~/.claude/tare/condense/<session>/<n>.txt and one line tells the model where. Failing runs, everything else, and a command ending '# condense-off' are never touched.",
+    "default": "off",
+    "options": ["off", "on"]
+  },
+  "minLines": {
+    "type": "number",
+    "title": "Condense runs longer than (lines)",
+    "description": "stdout and stderr together. Runs at or under this pass whole. Values under 30 count as 30.",
+    "default": 60
+  }
+}
