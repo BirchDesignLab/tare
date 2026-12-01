@@ -43,6 +43,16 @@ describe('pricing', () => {
     near(callCost(LIST_PRICES, 'mystery-model', USAGE, '5m'), 0.06004, 6)
   })
 
+  test('retired Opus 4 and 4.1 have their own price; Opus 4.5 and later keep the opus row', solo('usage-meter'), () => {
+    const at = (inP: number, outP: number, readP: number): number => (10 * inP + 2000 * inP * 1.25 + 150_000 * readP + 1000 * outP) / 1e6
+    for (const model of ['claude-opus-4-20250514', 'claude-opus-4-1-20250805', 'claude-opus-4-1', 'claude-opus-4-0', 'claude-opus-4-1@20250805']) {
+      near(callCost(LIST_PRICES, model, USAGE, '5m'), at(15, 75, 1.5), 9)
+    }
+    for (const model of ['claude-opus-4-5', 'claude-opus-4-8-20260101', 'claude-opus-5']) {
+      near(callCost(LIST_PRICES, model, USAGE, '5m'), at(5, 25, 0.5), 9)
+    }
+  })
+
   test('overrides go ahead of the list; bad JSON is ignored', solo('usage-meter'), () => {
     const table = [...parseOverrides('{"opus-5-5":{"in":1,"out":1,"read":1}}'), ...LIST_PRICES]
     near(callCost(table, 'claude-opus-5-5', USAGE, '5m'), (10 + 2500 + 150_000 + 1000) / 1e6, 9)

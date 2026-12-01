@@ -106,6 +106,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 <details><summary><b>Limits</b></summary>
 
 - The estimate and the engine's figure can differ by a few percent per session. Quote the engine's figure where it exists.
+- Fast mode is priced at the normal rate in the estimate: the usage a call reports does not say it ran in fast mode, which costs twice the normal rate on Fable 5.2, Mythos 5.2, Opus 5.5 and Opus 5. The engine's figure includes it, so with `/fast` on the two part further.
 - Rebuild causes are likely, not certain: tools and system prompt are compared as hashes; a cause the engine keeps to itself reads `unknown`.
 - The keeper can ping only its own session, and only while its process runs. A resumed session has nothing to fork until its first turn.
 - In a terminal on the 1h TTL, Claude Code's own idle compaction may act before the keeper; turn `idleCompaction` off to let the keeper hold the cache.
