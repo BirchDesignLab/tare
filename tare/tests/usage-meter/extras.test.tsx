@@ -166,6 +166,24 @@ test('the budget stop ends the turn past N calls, once, and the next unprompted 
   expect(w.aborts).toEqual(['t1', 't2'])
 })
 
+test('after a budget stop, a slash command the person types counts as going on', solo('usage-meter', { stopTurnCalls: 3 }), async ($, on) => {
+  const w = world(on)
+  const clock = mock.clock(on, { now: OCT_22 })
+  await $.session.start(START)
+  await $.prompt.submit({ text: 'run the suite', origin: { kind: 'composer' }, wait: false })
+  await $.turn.start({ text: 'run the suite', turnId: 't1' })
+  await steps($, 't1', 4)
+  await clock.advance(1)
+  expect(w.aborts).toEqual(['t1'])
+  await $.turn.complete({ answer: '', durationMs: 1000, isAborted: true, turnId: 't1', reason: 'aborted' })
+
+  await $.prompt.submit({ text: '/review', origin: { kind: 'composer' }, command: { name: 'review', args: '' }, wait: false })
+  await $.turn.start({ text: '/review', turnId: 't2' })
+  await steps($, 't2', 1)
+  await clock.advance(1)
+  expect(w.aborts).toEqual(['t1'])
+})
+
 test('the budget stop is off by default', solo('usage-meter'), async ($, on) => {
   const w = world(on)
   const clock = mock.clock(on, { now: OCT_22 })

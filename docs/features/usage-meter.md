@@ -91,7 +91,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 
 **Waste** counts polls (status reads and sleeps), tool errors, and carry (each kept tool result read again on every later call until a compaction), each priced. Backfilled ledgers have no waste record.
 
-**Budget stop** (off by default). With `usageMeterStopTurnUsd` or `usageMeterStopTurnCalls` set, once the calls since your last prompt pass it, the running turn ends, a native notification (else a toast) and a transcript line say why, and every turn that starts without a prompt from you ends too, until you send one.
+**Budget stop** (off by default). With `usageMeterStopTurnUsd` or `usageMeterStopTurnCalls` set, once the calls since your last prompt pass it, the running turn ends, a native notification (else a toast) and a transcript line say why, and every turn that starts without a prompt from you ends too, until you send one (a slash command you type counts).
 
 **Cache writes** are priced at the TTL in force: for the main thread the shared `cacheTtl`, else `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else learned from the first idle gap over 5 minutes (handoff reads the learned value too); for subagents and workflow agents `subagentPromptCacheTtl`, else 5m. A backfill prices each write from the transcript's own 1h/5m split.
 
