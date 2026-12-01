@@ -50,6 +50,10 @@ const MUTANTS = [
   ['the fixer reads review files by pattern', TASK, 'and the implementer report ${A.reportPath} as you need them.${reviewFilesText()}`', 'and the implementer report ${A.reportPath} as you need them. Review files: ${A.workDir}/task-${N}-review*.md.`', 'review files: named by the run label'],
   ['a re-review file is not listed for the next fixer', TASK, '  if (rr) state.reviewFiles.push(out)', '', 'review files: named by the run label'],
   ['the wave names a default report by task number', WAVE, '/${runLabel}-report.md`)', '/task-${t.task}-report.md`)', 'wave: tasks run in order through the stamped'],
+  ['sdd-task takes a head no agent of the task reported', TASK, '  if (own && !sameSha(head, own.base) && !own.shas.some((s) => sameSha(s, head))) {', '  if (false) {', 'foreign commit: a head no agent'],
+  ["sdd-task judges a fix round's head by the progress checker's read", TASK, 'ownShas(roundBase, fx))', 'ownShas(roundBase, pc || fx))', 'foreign commit: a head no agent'],
+  ['the wave goes on from a head no task made', WAVE, '    if (/^[0-9a-f]{7,40}$/.test(c)) {', '    if (false) {', 'wave: a head that moved after a task finished'],
+  ['branch-review takes a fix head the fixer did not report', REVIEW, '  if (own && head !== own.base && !own.shas.some(same)) {', '  if (false) {', 'review: a fix head the fixer did not report'],
   ['sdd-task ledger lines name no run', TASK, "' ')} [${A.runLabel}@${b7}]`)", "' ')}`)", 'append-ledger: each line names its run'],
   ["the wave's own ledger lines name no run", WAVE, 'const runTag = (label, b) => ` [${label}@${h7(b)}]`', "const runTag = () => ''", 'append-ledger: each line names its run'],
   // append-ledger

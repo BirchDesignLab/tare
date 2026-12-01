@@ -782,7 +782,11 @@ const sameSha = (a, b) => {
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x))
 }
 // exact: agentHead was named by the controller (implemented.head); a difference stops the run.
-async function verifyHead(agentHead, label, exact = false) {
+// own: { base, shas }, the stage's base and the shas the committing agent itself reported (its head
+// and commits). A git head that is neither the base nor one of them is a commit this task did not
+// make (another session in the same checkout): the run stops at precondition:verifyHead, and an
+// answer there re-reads HEAD once and goes on with it.
+async function verifyHead(agentHead, label, exact = false, own = null) {
   const prompt = [
     `Read-only git check in ${REPO}. Run these two commands in ${SHELL_NAME} and return the raw stdout of each, copied exactly, with no interpretation. Change nothing.`,
     `1. git -C "${REPO}" rev-parse HEAD`,
@@ -814,8 +818,21 @@ async function verifyHead(agentHead, label, exact = false) {
     })
   }
   if (a && !(a.length >= 7 && head.startsWith(a))) log(`agent-reported head ${a.slice(0, 16)}... differs from git; using git`)
+  if (own && !sameSha(head, own.base) && !own.shas.some((s) => sameSha(s, head))) {
+    const ans = preconditionAnswers('verifyHead')
+    if (!ans) {
+      throw Object.assign(new Error(`verifyHead: ${label}: git HEAD ${head} is no commit this task's agent reported`), {
+        verifyStop: `verifyHead: ${label}: git HEAD ${head} is neither the head the agent reported (${a.slice(0, 12) || 'none'}) nor one of its commits, so a commit this task did not make is on the branch: another session may have committed in ${REPO}. Check git log ${own.base}..HEAD; reset that commit away or keep it, then answer at precondition:verifyHead to re-read HEAD once and go on with it`,
+      })
+    }
+    log(`verifyHead: ${label}: git HEAD ${head.slice(0, 7)} is no commit the agent reported; re-reading it once with the controller answer`)
+    const again = gitSha(await run(`${prompt}\n\n${ans}`, `${label}-retry`))
+    if (!again) throw Object.assign(new Error(`verifyHead: ${label}-retry did not return a 40-hex sha that exists`), { verifyStop: `verifyHead: ${label}-retry did not return a 40-hex sha that exists in git; check the repository in ${REPO}, then answer at precondition:verifyHead again` })
+    return again
+  }
   return head
 }
+const ownShas = (base, w) => ({ base, shas: [w && w.head].concat(((w && w.commits) || []).map((c) => c.sha)).filter(Boolean) })
 
 // ---------- ruler ----------
 // items: [{ id, kind, text, severity?, finding?, contests? }]. Controller decisions settle their items
@@ -1159,7 +1176,7 @@ if (IMPLEMENTED) {
 
 state.commits.push(...impl.commits)
 state.questions.push(...impl.questions)
-state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED))
+state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED), IMPLEMENTED ? null : ownShas(A.base, impl))
 log(`implement: ${impl.status}, ${impl.commits.length} commit(s), head ${String(state.head).slice(0, 7)}, tests: ${impl.testSummary}`)
 
 if (impl.status === 'BLOCKED' || impl.status === 'NEEDS_CONTEXT') {
@@ -1220,7 +1237,7 @@ if (implConcerns.length) {
       state.commits.push(...fx.commits)
       if (!PROGRESS_IN_GATE) log('fix: pre-review progress checker returned null; the head still comes from git')
     }
-    state.head = await verifyHead(pc ? pc.head : fx.head, 'verify-head-pre')
+    state.head = await verifyHead(pc ? pc.head : fx.head, 'verify-head-pre', false, ownShas(preBase, fx))
     if (PROGRESS_IN_GATE) {
       if (sameSha(state.head, preBase)) state.preReviewProblems.push('the pre-review fixer made no new commit')
       preReviewRange = `${preBase}..${state.head}`
@@ -1451,7 +1468,8 @@ while (!gatePassed) {
       state.commits.push(...fx.commits)
       if (!PROGRESS_IN_GATE) progressProblems.push('progress checker returned no result; round unchecked')
     }
-    state.head = await verifyHead(pc ? pc.head : fx.head, `verify-head-r${r}`)
+    // the fixer's own report decides a foreign commit: the progress checker reads git and lists it too
+    state.head = await verifyHead(pc ? pc.head : fx.head, `verify-head-r${r}`, false, ownShas(roundBase, fx))
     // Lean: the script makes check 1 itself from the git head; the gate runs the rest.
     if (PROGRESS_IN_GATE && !noCode && !allDeclined && sameSha(state.head, roundBase)) progressProblems.push(`no new commit since the round base ${String(roundBase).slice(0, 7)}`)
 

@@ -359,6 +359,44 @@ scenario('verifyHead: a fabricated head stops at precondition:verifyHead', async
   assert.equal(b.res.stopPoint, 'precondition:verifyHead')
 })
 
+scenario('foreign commit: a head no agent of the task reported stops at precondition:verifyHead; the answer re-reads it once', async () => {
+  const git = new Git()
+  const cache = new Map()
+  const resp = responder(git, {
+    implementer: (p, g) => {
+      const c = g.commit()
+      const r = { status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] }
+      g.commit() // another session commits in the same checkout
+      return r
+    },
+  })
+  const a = await run(task, baseArgs(), resp, { cache, git })
+  assert.equal(a.res.status, 'stopped')
+  assert.equal(a.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(/another session/.test(a.res.problem) && a.res.problem.includes(git.head), a.res.problem)
+  assert.ok(!a.labels.includes('review'))
+  const b = await run(task, baseArgs({ answers: [{ at: 'precondition:verifyHead', text: 'that commit belongs to this task; go on' }] }), resp, { cache, git })
+  assert.equal(b.res.status, 'complete')
+  assert.ok(b.find('verify-head-impl-retry').prompt.includes('belongs to this task'))
+  assert.ok(b.find('review').prompt.includes(`head ${git.head}`))
+  // a fixer's round: the fixer's own report decides, not the progress checker's read of git
+  const f = await run(
+    task,
+    baseArgs(),
+    responder(new Git(), {
+      review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+      'fixer-r1': (p, g) => {
+        const c = g.commit()
+        const r = { status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] }
+        g.commit()
+        return r
+      },
+    }),
+  )
+  assert.equal(f.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(!f.labels.includes('re-review-r1'))
+})
+
 scenario('implementer that moves no head stops at implementer (git decides, not its list)', async () => {
   const git = new Git()
   const { res } = await run(task, baseArgs(), responder(git, { implementer: (p, g) => ({ status: 'DONE', commits: [{ sha: sha(99), subject: 'x' }], head: sha(99), testSummary: 'x', concerns: [], questions: [] }) }))
@@ -782,6 +820,25 @@ scenario('wave: verifyHead between tasks sets the next base from git, never the 
   assert.equal(res.carried.length, 4)
 })
 
+scenario('wave: a head that moved after a task finished stops the wave; the next base is never a commit no task made', async () => {
+  const w = await mod('sdd-wave.js')
+  const child = { default: async (agent, parallel, phase, log, a) => ({ task: a.task, status: 'complete', base: a.base, head: sha(50 + a.task), commits: [], rounds: 0, rulings: [], carryForward: [], agents: 0, ledgerLines: [] }) }
+  const git = new Git()
+  git.head = sha(42)
+  const seen = []
+  const { res } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' }), responder(git), { workflow: nest({ 'C:/k/sdd-task.js': child }, seen) })
+  assert.equal(res.status, 'stopped')
+  assert.equal(res.stop.stopPoint, 'precondition:verifyHead')
+  assert.ok(/another session/.test(res.stop.problem) && res.stop.problem.includes(sha(42)), res.stop.problem)
+  assert.equal(seen.length, 1)
+  // git agrees with the task's head: the wave goes on from it
+  git.head = sha(51)
+  const seen2 = []
+  const ok = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' }), responder(git), { workflow: nest({ 'C:/k/sdd-task.js': child }, seen2) })
+  assert.equal(ok.res.status, 'complete')
+  assert.equal(seen2[1].args.base, sha(51))
+})
+
 scenario('wave: a bad verifyHead read between tasks stops at precondition:verifyHead', async () => {
   const w = await mod('sdd-wave.js')
   const resp = responder(new Git(), { 'verify-head-t1': () => ({ revParse: `${sha(42)}\n`, catFile: 'MISSING\n' }) })
@@ -1031,6 +1088,28 @@ scenario('review: a fixer that commits nothing is caught from git, not from its 
   })
   const { find } = await run(r, reviewArgs(), resp)
   assert.ok(/\[progress-1\] IMPORTANT : progress check: no new commit/.test(find('re-reviewer').prompt))
+})
+
+scenario('review: a fix head the fixer did not report stops at precondition:verifyHead; the answer re-reads it once', async () => {
+  const r = await mod('branch-review.js')
+  const git = atHead()
+  const cache = new Map()
+  const resp = responder(git, {
+    reviewer: fixesWith(bfinding('Q1')),
+    fixer: (p, g) => {
+      const c = g.commit()
+      const res = { status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] }
+      g.commit() // another session commits in the same checkout
+      return res
+    },
+  })
+  const a = await run(r, reviewArgs(), resp, { cache, git })
+  assert.equal(a.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(/another session/.test(a.res.problem) && a.res.problem.includes(git.head), a.res.problem)
+  assert.ok(!a.labels.includes('re-reviewer'))
+  const b = await run(r, reviewArgs({ answers: [{ at: 'precondition:verifyHead', text: 'keep it' }] }), resp, { cache, git })
+  assert.ok(b.labels.includes('verify-head-fix-retry') && b.labels.includes('re-reviewer'))
+  assert.equal(b.res.reviewedSha, git.head)
 })
 
 scenario('review: roles: lean preset, profile.review.roles, then args.roles; xhigh is logged', async () => {

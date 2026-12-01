@@ -47,6 +47,6 @@ In a wave: `answers: { "<stoppedTask>": [ ... ] }`. `budget` stops: `{ at: "budg
 - "scriptPath must be a script path this tool returned, or a file you can already read": the kit is outside the session's folders (an old `~/.claude/sdd/<name>/workflows` install); re-run `install.mjs --for <repo>` and launch from the repo.
 - "hidden control characters" or CRLF: re-run `install.mjs` (it writes LF); with `--repo` it also pins LF in `.gitattributes`.
 - A thrown argument error before any agent: fix the args, start fresh (no `resumeFromRunId`).
-- `precondition:verifyHead`: git did not confirm a head. Check `git rev-parse HEAD`, fix the repo, answer it.
+- `precondition:verifyHead`: git did not confirm a head, or HEAD is a commit no agent of the task reported (another session committed in this checkout; the problem names it). Check `git rev-parse HEAD` and `git log`, reset the stray commit away or keep it, answer it: the answer re-reads HEAD once and goes on with it. From a wave: start a fresh `sdd-wave` with `base: HEAD` and `carried`.
 - Workflows disabled or failing at the runtime: run the brief by hand (one implementer subagent with the brief file, then one reviewer), same rules: no push, no PR, shas only from git.
 - Never hand-write a review artifact, never edit a running task's branch, never push from a workflow.

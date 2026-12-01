@@ -119,7 +119,7 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 `sdd-args.mjs build ... --task 3,4,5 --wave w2` writes one `<label>-w2-wave-args.json`: `base` is HEAD now, tasks run in the order given, and `--ticket` and `--carries` go to every task. Launch `sdd-wave.js` with it.
 
 - Each task runs as a nested `sdd-task` by the absolute path stamped at install. `args.sddTaskPath` overrides it and must be absolute; a relative one throws before anything runs.
-- Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
+- Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. A git head that is not the head the task finished at is a commit no task made, and the wave stops at `precondition:verifyHead`. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
 - Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
 - It stops at the first task that does not complete. Answer with `answers: { "<task>": [...] }` and the same args; earlier tasks replay from cache. After a parked task, rule on it and start a new wave with `base: head` and `carried` from the result.
 
@@ -163,7 +163,7 @@ claude plugin test tare             # /sdd: help, status, install
 - **LF only.** The runtime refuses CR as a hidden control character; the installer writes LF and `--repo` pins it in `.gitattributes`.
 - `/sdd install` only does the default install for the session's repo; `--to`, `--repo` and `--dry-run` mean running `install.mjs` by hand. It gives the installer 60 seconds.
 - Nothing pushes or talks to a code host. Every agent is told the `noRemote` commands; you merge.
-- Nothing else should edit the repo while a run is active, and the task's branch starts with a clean tree.
+- Nothing else should edit the repo while a run is active, and the task's branch starts with a clean tree. A commit another session makes in the same checkout is caught when it ends up on top: after a stage that commits, a git head that is neither the stage's base nor a commit its agent reported stops the run at `precondition:verifyHead` (sdd-task, branch-review's fix pass, and between a wave's tasks). One that lands beneath an agent's own commit is not caught.
 - Desktop app: real runs on a small test repo (a task, a two-task wave, a branch review) have completed there. `/sdd` itself has not been checked there yet; [`/tare check`](check-and-doctor.md) has a row for it.
 
 </details>

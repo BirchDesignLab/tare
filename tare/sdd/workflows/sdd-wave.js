@@ -182,7 +182,7 @@ function childArgs(t, base, flow) {
 // ---------- verifyHead ----------
 // One Haiku agent reads git; only a 40-hex sha it confirmed exists is accepted (exactly one 40-hex
 // run in revParse, tolerating a wrapped answer, and "EXISTS <that sha>" in catFile). The child head
-// is compared and logged on a difference, never used. Returns { head } or { problem }.
+// is compared, never used: a child sha that differs stops the wave. Returns { head } or { problem }.
 const SHA40_IN = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/g
 function confirmedSha(revParse, catFile) {
   const found = String(revParse || '').match(SHA40_IN) || []
@@ -222,7 +222,15 @@ async function verifyHead(childHead, label) {
     return { problem: `verifyHead: ${label} did not return a 40-hex sha that exists in git (${shown}); fix the repository in ${REPO}, then start a fresh sdd-wave with base set to git rev-parse HEAD and carried set to the returned carried` }
   }
   const c = String(childHead || '').trim().toLowerCase()
-  if (c && !(c.length >= 7 && head.startsWith(c))) log(`agent-reported head ${c.slice(0, 16)}... differs from git; using git`)
+  if (c && !(c.length >= 7 && head.startsWith(c))) {
+    // sdd-task's head comes from git, so a sha that differs means HEAD moved after the task finished:
+    // a commit no task made would join the next task's range. A head that is no sha (the smoke stub's)
+    // is only logged.
+    if (/^[0-9a-f]{7,40}$/.test(c)) {
+      return { problem: `verifyHead: ${label}: git HEAD ${head} is not ${c}, the head the task finished at, so a commit no task of this wave made is on the branch: another session may have committed in ${REPO}. Check git log ${c}..HEAD; reset that commit away or keep it, then start a fresh sdd-wave with base set to git rev-parse HEAD and carried set to the returned carried` }
+    }
+    log(`agent-reported head ${c.slice(0, 16)}... differs from git; using git`)
+  }
   return { head }
 }
 
