@@ -140,7 +140,8 @@ export const world = (
     const found = files[path] ?? FILES[path]
     if (found === undefined) throw new Error(`ENOENT: ${e.path}`)
 
-    return { value: JSON.stringify(found) }
+    // Text files (the instruction files /lean audit reads) as they are; the rest as JSON.
+    return { value: typeof found === 'string' ? found : JSON.stringify(found) }
   })
   on('settings.read', () => ({ value: {} }))
   on('tool.describe', (_, e) => ({ description: e.description }))
