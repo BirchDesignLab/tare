@@ -1,6 +1,6 @@
 # tare
 
-One plugin for Claude Code, three levels: a usage meter, guards against waste, and tools for running a fleet of sessions. No server, no telemetry. Version 1.1.3; needs Claude Code 2.1.308 or later.
+One plugin for Claude Code, three levels: a usage meter, guards against waste, and tools for running a fleet of sessions. No server, no telemetry. Version 1.2.0; needs Claude Code 2.1.308 or later.
 
 The project's front page, with the measurements and the platform notes, is the [root README](../README.md).
 
@@ -19,11 +19,11 @@ Each level holds the one before it. The default is core.
 
 | Level | Adds | What they do |
 |---|---|---|
-| core | [usage-meter](../docs/features/usage-meter.md), [lean-gate](../docs/features/lean-gate.md), [tiering-guard](../docs/features/tiering-guard.md) | cost and cache in the status entry; a hard off switch for other extensions; subagents on the model and effort you meant |
-| flow | [radar](../docs/features/radar.md), [papercut](../docs/features/papercut.md), [shadow-undo](../docs/features/shadow-undo.md), [handoff](../docs/features/handoff.md) | git, PR and CI at zero tokens; edit rescue, shell-slip guards and waste hints; snapshots before writes; handoffs written from the cache |
-| fleet | [inbox-batcher](../docs/features/inbox-batcher.md), [fleet-skills](../docs/features/fleet-skills.md), [sdd](../docs/features/sdd.md) | one digest of lane messages for a manager; the manager, lane and planner skills; subagent-driven development workflows |
+| core | [usage-meter](../docs/features/usage-meter.md), [lean-gate](../docs/features/lean-gate.md), [tiering-guard](../docs/features/tiering-guard.md), [sessions](../docs/features/sessions.md) | cost, cache and limit forecast in the status entry; a hard off switch for other extensions, and an audit of your instruction files; subagents on the model and effort you meant; a presence file per session and `/sessions` |
+| flow | [radar](../docs/features/radar.md), [turf](../docs/features/turf.md), [fanout](../docs/features/fanout.md), [papercut](../docs/features/papercut.md), [checks](../docs/features/checks.md), [shadow-undo](../docs/features/shadow-undo.md), [condense](../docs/features/condense.md), [handoff](../docs/features/handoff.md) | git, PR and CI at zero tokens, and a line when another worktree's branch changed a file you edit; a note when another live session touched a file or a git command could take its work; subagent counts and report sizes; edit rescue, shell-slip guards and waste hints; your own check after each edit, and your tests when a turn ends (inert until set); snapshots before writes; long passing runs cut to head and tail (off until set); handoffs written from the cache, with `/rule` rulings kept through compaction |
+| fleet | [inbox-batcher](../docs/features/inbox-batcher.md), [board](../docs/features/board.md), [fleet-skills](../docs/features/fleet-skills.md), [sdd](../docs/features/sdd.md) | one digest of lane messages for a manager; an append-only board of status, asks and rulings per repository; the manager, lane and planner skills; subagent-driven development workflows |
 
-All features share one status entry (usage-meter, radar, inbox-batcher, tiering-guard, lean-gate, in that order) and one band row above the prompt, the most urgent offer first.
+All features share one status entry (usage-meter, radar, inbox-batcher, tiering-guard, lean-gate, in that order; turf's `2 peers here` comes after them) and one band row above the prompt, the most urgent offer first.
 
 ## Commands
 
@@ -36,14 +36,14 @@ All features share one status entry (usage-meter, radar, inbox-batcher, tiering-
 | `/tare check clear` | starts the check over |
 | `/tare doctor` | a plain-text self-check: engine version, features, gh, git, cache TTL, ledger folder, old plugins, price table ([more](../docs/features/check-and-doctor.md)) |
 
-Each feature keeps its own command while it is on: `/meter` and `/meter-report` (usage-meter), `/lean` (lean-gate), `/tiering` (tiering-guard), `/radar`, `/snapback` (shadow-undo), `/handoff`, `/inbox` (inbox-batcher), `/sdd`. The fleet skills are `tare:lean-manager`, `tare:lean-lane-brief`, `tare:lean-lane-message`, `tare:lean-planner-brief` and `tare:lean-handoff`. tiering-guard registers the agent types `tare:haiku`, `tare:sonnet-low` to `tare:sonnet-high`, `tare:opus-low` to `tare:opus-xhigh`, and `tare:session`.
+Each feature keeps its own command while it is on: `/meter` and `/meter-report` (usage-meter), `/lean` (lean-gate), `/tiering` (tiering-guard), `/radar`, `/snapback` (shadow-undo), `/handoff` and `/rule`, `/inbox` (inbox-batcher), `/board`, `/sessions`, `/sdd`. `/lean audit` is lean-gate's. The board also gives the model two deferred tools, `mcp__tare__board_post` and `mcp__tare__board_read`. The fleet skills are `tare:lean-manager`, `tare:lean-lane-brief`, `tare:lean-lane-message`, `tare:lean-planner-brief` and `tare:lean-handoff`. tiering-guard registers the agent types `tare:haiku`, `tare:sonnet-low` to `tare:sonnet-high`, `tare:opus-low` to `tare:opus-xhigh`, and `tare:session`.
 
 ## Options
 
 Under tare in `/config`, or `claude plugin configure tare`:
 
 - **Level** (`level`): core, flow or fleet.
-- **Per-feature override**, one per feature, named by its id: `usageMeter`, `leanGate`, `tieringGuard`, `radar`, `papercut`, `shadowUndo`, `handoff`, `inboxBatcher`, `fleetSkills`, `sdd`. `auto` follows the level; `on` and `off` win over it.
+- **Per-feature override**, one per feature, named by its id: `usageMeter`, `leanGate`, `tieringGuard`, `sessions`, `radar`, `turf`, `fanout`, `papercut`, `checks`, `shadowUndo`, `condense`, `handoff`, `inboxBatcher`, `board`, `fleetSkills`, `sdd`. `auto` follows the level; `on` and `off` win over it.
 - **Main-thread cache TTL** (`cacheTtl`): one setting for usage-meter and handoff. `auto` reads `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else what usage-meter learned.
 - **Each feature's own options**, prefixed with its id (`radarGitSeconds`, `papercutHints`, `usageMeterMonthlyBudgetUsd`, ...). The rows of a feature that is off are hidden. Each feature's page lists its options and defaults.
 

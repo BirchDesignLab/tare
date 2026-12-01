@@ -77,6 +77,7 @@ Under tare in `/config`; the rows show while condense is on at the level in forc
 - Exit 0 is read from the result: Claude Code's shell tools report a non-zero exit as an error and carry no exit code. A runner that prints a failure and still exits 0 is caught only by the failure-line check.
 - Outputs too large for Claude Code to inline (it saves those to a file of its own and keeps a head and tail) are left as Claude Code made them.
 - Warnings in a passing run keep the whole output; a project that always warns gets little from condense.
+- A condensed shell result loses its read-only flag (Claude Code sets it only on its own results, never on a hook's), so radar counts that call as a write; the runs condense cuts (tests, lints, builds) are rarely held read-only in the first place.
 - Savings are unmeasured. The census of shell calls by class (test and build runs) before and after would measure it.
 
 </details>
