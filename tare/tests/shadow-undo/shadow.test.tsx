@@ -47,6 +47,14 @@ describe('restore, through the temporary index', () => {
     expect(g.calls.filter(c => c.init?.env?.GIT_INDEX_FILE === undefined).map(c => c.argv[1])).toEqual(['diff-tree'])
   })
 
+  test('a path either snapshot left out is never touched, nor anything under a left-out folder', async () => {
+    const g = recorder({ 'diff-tree': 'D\0big.bin\0A\0lib/x.ts\0M\0a.txt\0' })
+    const changes = await restore(g.run, REPO, { session: 's', current: 't', target: 'c', keep: ['big.bin', 'lib/'] })
+    expect(changes).toEqual([{ status: 'M', path: 'a.txt' }])
+    expect(g.calls.some(c => c.argv[1] === 'rm')).toBe(false)
+    expect(g.calls.find(c => c.argv[1] === 'checkout')?.init?.stdin).toBe('a.txt\0')
+  })
+
   test('nothing differs: nothing is written', async () => {
     const g = recorder({ 'diff-tree': '' })
     expect(await restore(g.run, REPO, { session: 's', current: 't', target: 't' })).toEqual([])

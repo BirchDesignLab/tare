@@ -49,7 +49,7 @@ Under tare in `/config`; the rows show while shadow-undo is on.
 | `shadowUndoTimeoutSeconds` | `20` | Each git step's time limit; past it the call runs without a snapshot |
 | `shadowUndoKeepDays` | `3` | Snapshots a crashed session left go after this many days |
 
-A snapshot that left a big untracked file out says so: in its commit message, on its pane row (`1 big untracked file left out`), and in the answer to a snap back, which names the file.
+A snapshot that left a big untracked file out says so: in its commit message, on its pane row (`1 big untracked file left out`), and in the answer to a snap back, which names the file. A snap back never touches a path that snapshot, or the tree just before the snap back, left out, even after the file shrank under the cap.
 
 </details>
 
@@ -57,7 +57,7 @@ A snapshot that left a big untracked file out says so: in its commit message, on
 
 - **Which calls.** Bash and PowerShell commands, unless every piece of the line only reads (`git status`, `grep`, `ls`, `Get-ChildItem`, `git diff $(git merge-base a b)`, nothing redirected into a file). Anything it does not know counts as a write. Agent calls, unless the type only reads (`shadowUndoReadOnlyAgents`). Edit and Write are left to `/rewind`.
 - **How.** `git status --porcelain -z --untracked-files=all` lists what changed against HEAD, with `.gitignore` respected. A temporary index (`GIT_INDEX_FILE` inside the git dir) starts from HEAD's tree and takes only those paths; `write-tree`, `commit-tree` and `update-ref` put it on `refs/gbt/snap/<session>/<n>`. Your index, HEAD, branch and stash are never written; status runs with `GIT_OPTIONAL_LOCKS=0`. A clean tree is HEAD's tree (two git calls), and a tree equal to the newest snapshot adds the call to that row (`+1 more`) instead of a new one.
-- **Snap back.** First a fresh snapshot of now, so the snap back can itself be undone. Then, for each path that differs, `git checkout <snapshot> -- <paths>` and `git rm -f -- <paths>` through the temporary index. Ignored files, unchanged paths and your index are untouched. If the tree moved while you decided, nothing is restored. A snap back from the pane is told to the model beside your next prompt.
+- **Snap back.** First a fresh snapshot of now, so the snap back can itself be undone. Then, for each path that differs, `git checkout <snapshot> -- <paths>` and `git rm -f -- <paths>` through the temporary index. Ignored files, unchanged paths, paths either snapshot left out and your index are untouched. If the tree moved while you decided, nothing is restored. A snap back from the pane is told to the model beside your next prompt.
 - **Pruned.** A session's refs and temporary index go at its end, `/clear` included; refs a crashed session left go after `shadowUndoKeepDays`. Past 100 snapshots in one session, the oldest ref goes. The commits become unreachable and leave with git's own gc.
 - **Fails open.** A snapshot that fails or passes its time limit is logged, shown once in a toast, and the call runs.
 
@@ -80,7 +80,7 @@ node tare/tests/shadow-undo/check.mjs
 
 - Only the session's own repository (the folder it started in). A command that `cd`s into another repository writes there without a snapshot.
 - The classifier reads command text: a read-only-looking command that writes through a script (`awk` with `system()`, a PowerShell method call) can slip through. In doubt it snapshots.
-- Untracked files are hashed on every snapshot that sees them, so a large untracked, unignored folder (a `node_modules` missing from `.gitignore`) costs time on every write-capable call; `shadowUndoMaxFiles` caps it. An untracked file over `shadowUndoMaxFileMB` is not hashed at all, so it cannot be restored: a snap back leaves it as it is.
+- Untracked files are hashed on every snapshot that sees them, so a large untracked, unignored folder (a `node_modules` missing from `.gitignore`) costs time on every write-capable call; `shadowUndoMaxFiles` caps it. An untracked file over `shadowUndoMaxFileMB` is not hashed at all, so it cannot be restored: a snap back to that snapshot leaves it as it is, whatever its size by then.
 - Repositories much larger than 50,000 files are unmeasured.
 - On Windows, files another program holds open are left as HEAD has them in that snapshot.
 - Restored files come back as git checks them out: line endings follow `core.autocrlf` and `.gitattributes`. The content is the same and `git diff` is empty.

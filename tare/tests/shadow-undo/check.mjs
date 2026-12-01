@@ -206,6 +206,31 @@ await check('an untracked file over the cap stays out of the snapshot, and a sna
   assert.equal(read(dir, 'big.bin').length, 4096, 'a file both snapshots left out is never touched')
 })
 
+await check('a file left out of a snapshot is never touched by a snap back to it, even after it shrinks under the cap', async () => {
+  const dir = await fresh('shrink')
+  made.push(dir)
+  write(dir, 'a.txt', 'a\n')
+  await sh(dir, 'add', '-A')
+  await sh(dir, 'commit', '-q', '-m', 'base')
+  // More big files than a snapshot names: every one of them is remembered.
+  for (let i = 1; i <= 7; i++) write(dir, `big${i}.bin`, 'x'.repeat(4096))
+  const repo = await G.repoOf(run, dir)
+  const sizeOf = async rel => fs.statSync(path.join(dir, rel)).size
+  const cap = { maxFileBytes: 1024, sizeOf }
+  const before = await G.snapshot(run, repo, { session: 's', message: 'before', now, ...cap })
+  assert.equal(before.skipped.count, 7)
+  assert.equal(before.skipped.paths.length, 7)
+  assert.match(await sh(dir, 'log', '-1', '--format=%B', before.commit), /\+2 more\)/)
+
+  write(dir, 'big7.bin', 'small now\n')
+  write(dir, 'a.txt', 'broken\n')
+  const now1 = await G.snapshot(run, repo, { session: 's', message: 'pre-undo', now, ...cap })
+  const changes = await G.restore(run, repo, { session: 's', current: now1.tree, target: before.commit, keep: G.leftOut(before.skipped) })
+  assert.deepEqual(changes.map(c => `${c.status} ${c.path}`), ['M a.txt'])
+  assert.equal(read(dir, 'a.txt'), 'a\n')
+  assert.equal(read(dir, 'big7.bin'), 'small now\n', 'a path the target left out is never touched')
+})
+
 await check('prune deletes this session\'s refs and stale ones, keeps a live session\'s, removes the temp index', async () => {
   const dir = await fresh('prune')
   made.push(dir)

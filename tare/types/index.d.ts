@@ -343,8 +343,8 @@ export type Snap = {
   /** How long the snapshot took. */
   ms: number
   /**
-   * Untracked files over the size cap (maxFileMB) the snapshot left out: how many, and the first few by name.
-   * Absent when none were (and on snapshots taken before 0.2.1).
+   * Untracked files over the size cap (maxFileMB) the snapshot left out: how many, and each by path (a snap back
+   * to it leaves them alone). Absent when none were (and on snapshots taken before 0.2.1).
    */
   skipped?: { count: number; paths: string[] }
 }

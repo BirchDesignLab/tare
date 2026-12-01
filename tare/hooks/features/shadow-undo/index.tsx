@@ -179,7 +179,8 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
   if (target === undefined) return { text: `No snapshot #${n} in this session. /snapback list shows them.`, restored: false }
 
   const now1 = await serial(() => treeOf($, r, session))
-  const changes = await G.changesBetween(run, r, now1.tree, target.tree)
+  // A path left out of #n, or of the tree now, is never touched: #n has nothing for it, or nothing could undo it.
+  const changes = G.untouched(await G.changesBetween(run, r, now1.tree, target.tree), [...G.leftOut(target.skipped), ...G.leftOut(now1.skipped)])
   if (changes.length === 0) return { text: `The work tree already matches #${n}.`, restored: false }
   const summary = changeSummary(changes)
   const stat = (await G.diffStat(run, r, now1.tree, target.tree)).split(/\r?\n/)
@@ -196,13 +197,18 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
     if (before === null || before.tree !== now1.tree) {
       return { text: `The work tree changed while you decided; nothing restored. Run /snapback ${n} again.`, restored: false }
     }
-    await G.restore(run, r, { session, current: before.tree, target: target.commit })
+    const targetOut = G.leftOut(target.skipped)
+    await G.restore(run, r, { session, current: before.tree, target: target.commit, keep: [...targetOut, ...G.leftOut(before.skipped)] })
+    const beforeExtra = G.leftOut(before.skipped).some(p => !targetOut.includes(p))
     return {
       text:
         `Snapped the work tree back to #${n}, before ${callLabel(target)}: ${summary}. ` +
         `Ignored files and the git index were not touched. #${before.n} holds the tree from before; /snapback ${before.n} returns to it.` +
         (target.skipped !== undefined && target.skipped.count > 0
           ? ` #${n} had ${G.skippedNote(target.skipped, cfg.maxFileBytes)}; those are left as they are.`
+          : '') +
+        (before.skipped !== undefined && beforeExtra
+          ? ` #${before.n} had ${G.skippedNote(before.skipped, cfg.maxFileBytes)}; those are left as they are too.`
           : ''),
       restored: true,
     }
