@@ -88,6 +88,13 @@ describe('keeper plan', () => {
     expect(plan({ now: OCT_22 + 57 * MINUTE, typedAgoMs: 5000, isUsualHour: false })).toMatchObject({ ping: true, reason: 'typing' })
   })
 
+  test('typing pings a 5m cache only in its last minute: a prompt sent sooner reads the cache itself', solo('usage-meter'), () => {
+    const typing = { ttl: '5m' as const, typedAgoMs: 5000, isUsualHour: false }
+    expect(plan({ ...typing, now: OCT_22 + MINUTE }).ping).toBe(false)
+    expect(plan({ ...typing, now: OCT_22 + 3.5 * MINUTE }).ping).toBe(false)
+    expect(plan({ ...typing, now: OCT_22 + 4.5 * MINUTE })).toMatchObject({ ping: true, reason: 'typing' })
+  })
+
   test('usual hours come from the prompt counts once there are enough', solo('usage-meter'), () => {
     expect(isUsualHour([], 3)).toBe(false)
     expect(isUsualHour([], 9)).toBe(true)

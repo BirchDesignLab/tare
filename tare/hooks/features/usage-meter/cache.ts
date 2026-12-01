@@ -187,13 +187,15 @@ export const planPing = (p: PlanInput): Plan => {
           : p.policy === 'auto' && p.ttl === '1h' && p.isUsualHour
             ? ['likely back', p.maxGapPings]
             : [undefined, 0]
-  // Typing into a session whose cache lapses within minutes: warm it before the prompt goes.
+  // Typing into a session whose cache lapses before the prompt likely goes: warm it first. Only within the keeper's
+  // own lead (5 minutes on 1h, 1 on 5m): with more left the prompt itself reads the cache, and every keystroke and
+  // tick asks again, so a long draft still gets its ping.
   const isTyping =
     p.policy === 'auto' &&
     p.ctx >= p.floor &&
     p.typedAgoMs !== undefined &&
     p.typedAgoMs < 60_000 &&
-    left < 5 * MINUTE &&
+    left < leadOf(p.ttl) &&
     (p.lastPingAt === undefined || p.now - p.lastPingAt > 2 * MINUTE)
   if (isTyping) return { ping: true, willPing: true, reason: 'typing', at: p.now }
   if (reason === undefined) {
