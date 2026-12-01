@@ -15,6 +15,11 @@
 //                   only files the session can read (its folders, nested calls too), and ~/.claude
 //                   cannot be added as one (run 10-23-26), so the kit lives in the repo, uncommitted.
 //   --to <dir>      <dir> (a folder the controller session can read)
+//   --user          once for every repo: <config dir>/workflows/ (CLAUDE_CONFIG_DIR, else ~/.claude),
+//                   no profile stamped, KIT.scope "user". Launched by name (Workflow({ name: "sdd-task" })),
+//                   so a session started before the install does not see it. sdd-args puts the repo's
+//                   profile in args.profile at each run; the manifest is <sdd home>/kit.json. Takes no
+//                   --profile, --for, --to or --repo. --workflows-dir moves the target (tests).
 //   --repo <dir>    <dir>/.claude/workflows/, plus "<.claude/workflows/** eol=lf>" in <dir>/.gitattributes
 //                   and <dir>/.superpowers/sdd/.gitignore (ignore everything), both idempotent
 // Each target gets the stamped workflows (LF endings, the profile and kit inlined as literals:
@@ -27,7 +32,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { KIT_DIR, WORKFLOW_FILES, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, readText, repoProfile, stamp } from './lib/profile.mjs'
+import { KIT_DIR, WORKFLOW_FILES, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, readText, repoProfile, stamp, userKitFile, userWorkflowsDir } from './lib/profile.mjs'
 
 const GITATTR_LINE = '.claude/workflows/** text eol=lf'
 const EXCLUDE_LINE = '/.claude/sdd-kit/'
@@ -96,6 +101,34 @@ export function install(opts) {
   return { dir: fwd(dir), files: writes.map(([f]) => fwd(f)), scriptPaths, profileFile: found ? found.file : undefined, excluded }
 }
 
+// The user-level install: the three workflows with no profile, KIT.scope "user", under
+// <config dir>/workflows/, and <sdd home>/kit.json. Returns { dir, files, names, kitFile }.
+export function userInstall(opts = {}) {
+  for (const k of ['profile', 'forRepo', 'to', 'repo']) {
+    if (opts[k]) throw Object.assign(new Error('a user install takes no profile, --for, --to or --repo: each run reads the repo profile through sdd-args'), { exitCode: 2 })
+  }
+  const dir = path.resolve(opts.workflowsDir || userWorkflowsDir())
+  const sddHome = path.resolve(opts.sddHome || defaultSddHome())
+  const version = kitVersion()
+  const kit = { version, profile: 'per-run', dir: fwd(dir), scope: 'user' }
+  const names = {}
+  const writes = []
+  for (const f of WORKFLOW_FILES) {
+    const name = f.replace(/\.js$/, '')
+    names[name] = fwd(path.join(dir, f))
+    writes.push([path.join(dir, f), stamp(readText(path.join(KIT_DIR, 'workflows', f)), null, kit)])
+  }
+  const kitFile = userKitFile(sddHome)
+  writes.push([kitFile, `${JSON.stringify({ version, scope: 'user', dir: fwd(dir), names }, null, 2)}\n`])
+  if (!opts.dryRun) {
+    for (const [file, text] of writes) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, text)
+    }
+  }
+  return { dir: fwd(dir), files: writes.map(([f]) => fwd(f)), names, kitFile: fwd(kitFile) }
+}
+
 function parse(argv) {
   const o = {}
   for (let i = 0; i < argv.length; i++) {
@@ -111,6 +144,8 @@ function parse(argv) {
     else if (a === '--sdd-home') o.sddHome = val()
     else if (a === '--for') o.forRepo = val()
     else if (a === '--dry-run') o.dryRun = true
+    else if (a === '--user') o.user = true
+    else if (a === '--workflows-dir') o.workflowsDir = val()
     else throw Object.assign(new Error(`unknown option ${a}`), { exitCode: 2 })
   }
   if (o.to && o.repo) throw Object.assign(new Error('--to and --repo are exclusive'), { exitCode: 2 })
@@ -120,6 +155,13 @@ function parse(argv) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   try {
     const opts = parse(process.argv.slice(2))
+    if (opts.user) {
+      const u = userInstall(opts)
+      console.log(`${opts.dryRun ? 'would write' : 'wrote'} ${u.files.length} file(s): the workflows under ${u.dir}, the manifest ${u.kitFile}`)
+      for (const name of Object.keys(u.names)) console.log(`${name}: Workflow({ name: "${name}", args })`)
+      console.log('A session started before this install does not list them: start a new session to launch by name.')
+      process.exit(0)
+    }
     const r = install(opts)
     if (r.profileFile) console.log(`profile: ${r.profileFile}`)
     console.log(`${opts.dryRun ? 'would write' : 'wrote'} ${r.files.length} file(s) under ${r.dir}`)

@@ -18,7 +18,9 @@
 //     tasks entry per task in the order given (base is the first task's; the wave chains the rest).
 //     --kit omitted: the kit install.mjs put in <repo>/.claude/sdd-kit for the repo's own profile,
 //     ~/.claude/sdd/profiles/<repo folder>.json; a warning when that profile changed since the
-//     install. --profile stays the per-run override.
+//     install. With no repo install, the user-level one (install.mjs --user, <sdd home>/kit.json):
+//     the launch is by name, Workflow({ name: "sdd-task", args }), and args.profile carries the repo
+//     profile whole (checked first), --profile merged over it. --profile stays the per-run override.
 //     base and branch come from git in repoDir (git rev-parse HEAD, git branch --show-current) unless
 //     given. workDir defaults to ~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>, outside the
 //     repo; <key> is 8 hex of a hash of the repo's and the plan's absolute paths, so two plans with
@@ -37,7 +39,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { PRESETS, defaultSddHome, fwd, loadProfile, localKitDir, readText, repoProfile } from './lib/profile.mjs'
+import { PRESETS, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, mergeProfile, readText, repoProfile, userKitFile } from './lib/profile.mjs'
 
 const usage = (msg) => Object.assign(new Error(msg), { exitCode: 2 })
 
@@ -92,7 +94,16 @@ export function findKit(o) {
   if (o.kit) return { kitDir: path.resolve(o.kit), warnings: [] }
   const rp = repoProfile(o.repo, sddHome)
   const kitDir = localKitDir(o.repo)
-  if (!fs.existsSync(path.join(kitDir, 'sdd-kit.json'))) throw usage(`build: ${fwd(kitDir)} has no sdd-kit.json; run install.mjs --for ${fwd(path.resolve(o.repo))} first (it stamps ${rp.file})`)
+  if (!fs.existsSync(path.join(kitDir, 'sdd-kit.json'))) {
+    // No repo install: the user-level one, launched by name, with the repo profile whole in args.profile.
+    const userKit = userKitFile(sddHome)
+    if (!fs.existsSync(userKit)) throw usage(`build: no sdd install: run /sdd install (once, for every repo), or install.mjs --for ${fwd(path.resolve(o.repo))} for this repo only; the profile is ${rp.file}`)
+    const errs = checkProfile(rp.profile)
+    if (errs.length) throw usage(`build: ${rp.file} has ${errs.length} problem(s):\n- ${errs.join('\n- ')}`)
+    const manifest = JSON.parse(readText(userKit))
+    const warnings = manifest.version === kitVersion() ? [] : [`the user install was stamped by version ${manifest.version}; tare's sdd is ${kitVersion()}: run /sdd install to restamp`]
+    return { user: true, manifest, repoProfile: rp.profile, warnings, profileFile: rp.file }
+  }
   const warnings = []
   const installed = path.join(kitDir, 'profile.json')
   if (fs.existsSync(installed) && JSON.stringify(JSON.parse(readText(installed))) !== JSON.stringify(rp.profile)) {
@@ -129,18 +140,30 @@ function writeArgs(file, text, o, label) {
 export function build(o, git = gitDefault) {
   for (const k of ['plan', 'task', 'repo']) if (!o[k]) throw usage(`build: --${k} is required`)
   const kit = findKit(o)
-  const kitDir = kit.kitDir
-  const manifestFile = path.join(kitDir, 'sdd-kit.json')
-  if (!fs.existsSync(manifestFile)) throw usage(`build: ${fwd(kitDir)} has no sdd-kit.json; pass the folder install.mjs printed`)
-  const manifest = JSON.parse(readText(manifestFile))
   const wave = o.wave
   if (wave !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(wave)) throw usage('build: --wave must be letters, digits, dot, dash and underscore, at most 40 characters')
   const scriptName = wave ? 'sdd-wave' : 'sdd-task'
-  const scriptPath = manifest.scriptPaths && manifest.scriptPaths[scriptName]
-  if (!scriptPath) throw usage(`build: sdd-kit.json names no ${scriptName} scriptPath; re-run install.mjs`)
-  const stamped = fs.existsSync(path.join(kitDir, 'profile.json')) ? JSON.parse(readText(path.join(kitDir, 'profile.json'))) : {}
+  let scriptPath
+  let name
+  let stamped
+  if (kit.user) {
+    // launched by name; the workflows carry no profile, so the run's args carry all of it
+    if (!kit.manifest.names || !kit.manifest.names[scriptName]) throw usage(`build: the user install names no ${scriptName}; run /sdd install again`)
+    name = scriptName
+    stamped = kit.repoProfile
+  } else {
+    const kitDir = kit.kitDir
+    const manifestFile = path.join(kitDir, 'sdd-kit.json')
+    if (!fs.existsSync(manifestFile)) throw usage(`build: ${fwd(kitDir)} has no sdd-kit.json; pass the folder install.mjs printed`)
+    const manifest = JSON.parse(readText(manifestFile))
+    scriptPath = manifest.scriptPaths && manifest.scriptPaths[scriptName]
+    if (!scriptPath) throw usage(`build: sdd-kit.json names no ${scriptName} scriptPath; re-run install.mjs`)
+    stamped = fs.existsSync(path.join(kitDir, 'profile.json')) ? JSON.parse(readText(path.join(kitDir, 'profile.json'))) : {}
+  }
   const override = o.profile ? loadProfile(o.profile) : null
-  const view = Object.assign({}, stamped, override || {})
+  const view = kit.user ? mergeProfile(stamped, override) : Object.assign({}, stamped, override || {})
+  // what goes in args.profile: the per-run override over a stamped kit, the whole merged profile for a user one
+  const runProfile = kit.user ? view : override || undefined
   const budget = o.budget || (o.tier && view.tiers && view.tiers[o.tier] && view.tiers[o.tier].budget) || view.budget || 'standard'
   if (!PRESETS[budget]) throw usage(`build: --budget must be one of ${Object.keys(PRESETS).join(', ')}`)
   if (o.tier && o.tier !== 'ordinary' && !(view.tiers && view.tiers[o.tier])) throw usage(`build: tier "${o.tier}" is not in the profile's tiers (${Object.keys(view.tiers || {}).join(', ') || 'none'})`)
@@ -195,16 +218,16 @@ export function build(o, git = gitDefault) {
       continue
     }
     const args = { task: Number(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')), runLabel }
-    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, globalConstraints, trailer: o.trailer, profile: override || undefined }
+    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     const argsFile = path.join(workDir, `${runLabel}-args.json`)
     const status = writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o, label)
     tasks.push({ task: args.task, title, briefPath: args.briefPath, argsFile: fwd(argsFile), args, status })
   }
-  const out = { scriptPath, budget, preset: PRESETS[budget], tasks, warnings }
+  const out = { scriptPath, name, budget, preset: PRESETS[budget], tasks, warnings }
   if (wave) {
     const args = { wave, repoDir: fwd(repo), branch, base, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')) }
-    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, globalConstraints, trailer: o.trailer, profile: override || undefined }
+    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     args.tasks = tasks.map((t) => t.args)
     const argsFile = path.join(workDir, `${label}-${wave}-wave-args.json`)
@@ -230,6 +253,9 @@ function parse(argv) {
   return o
 }
 
+// The head of a launch line: by name for a user-level install, by absolute path for a stamped one.
+const launch = (r) => (r.name ? `Workflow({ name: "${r.name}"` : `Workflow({ scriptPath: "${r.scriptPath}"`)
+
 function main(argv) {
   const [cmd, ...rest] = argv
   if (cmd === 'brief') {
@@ -243,6 +269,16 @@ function main(argv) {
     console.log(`wrote ${out}: ${brief.split('\n').length - 1} lines`)
     return
   }
+  if (cmd === 'profile') {
+    // The repo profile as one JSON object, for args.profile where no build runs (branch-review on a user install).
+    const o = parse(rest)
+    if (!o.repo) throw usage('usage: node sdd-args.mjs profile --repo <dir> [--sdd-home <dir>]')
+    const rp = repoProfile(o.repo, o.sddHome ? path.resolve(o.sddHome) : defaultSddHome())
+    const errs = checkProfile(rp.profile)
+    if (errs.length) throw usage(`profile: ${rp.file} has ${errs.length} problem(s):\n- ${errs.join('\n- ')}`)
+    console.log(JSON.stringify(rp.profile))
+    return
+  }
   if (cmd === 'build') {
     const r = build(parse(rest))
     for (const w of r.warnings) console.log(`warning: ${w}`)
@@ -250,16 +286,16 @@ function main(argv) {
     if (r.wave) {
       for (const t of r.tasks) console.log(`task ${t.task} "${t.title}": brief ${t.briefPath}`)
       console.log(`wave ${r.wave.args.wave}: args ${r.wave.argsFile} (${r.wave.status})`)
-      console.log(`  Workflow({ scriptPath: "${r.scriptPath}", args: <contents of ${r.wave.argsFile}> })`)
+      console.log(`  ${launch(r)}, args: <contents of ${r.wave.argsFile}> })`)
       return
     }
     for (const t of r.tasks) {
       console.log(`task ${t.task} "${t.title}": brief ${t.briefPath}; args ${t.argsFile} (${t.status})`)
-      console.log(`  Workflow({ scriptPath: "${r.scriptPath}", args: <contents of ${t.argsFile}> })`)
+      console.log(`  ${launch(r)}, args: <contents of ${t.argsFile}> })`)
     }
     return
   }
-  throw usage('usage: node sdd-args.mjs brief <plan.md> <N> <out.md> | build [--kit <dir>] --plan <plan.md> --task <N[,M...]> --repo <dir> [--wave <name>] [options]')
+  throw usage('usage: node sdd-args.mjs brief <plan.md> <N> <out.md> | profile --repo <dir> | build [--kit <dir>] --plan <plan.md> --task <N[,M...]> --repo <dir> [--wave <name>] [options]')
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

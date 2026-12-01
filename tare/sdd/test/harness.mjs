@@ -1346,7 +1346,7 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { budget: 'lean' })))
   assert.ok(build(o, fakeGit).warnings.some((w) => w.includes('changed since the kit was installed')))
   fs.writeFileSync(path.join(home, 'profiles', 'fresh.json'), JSON.stringify(TS))
-  assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /sdd-kit has no sdd-kit.json; run install.mjs --for .*fresh first/)
+  assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /no sdd install: run \/sdd install .*install.mjs --for .*fresh for this repo only/)
   assert.throws(() => build(Object.assign({}, o, { repo: path.join(TMP, 'repos', 'nope') }), fakeGit), /no profile for repo "nope"/)
 })
 
@@ -1388,7 +1388,7 @@ scenario('user install: stamps no profile, writes the three workflows by name an
   assert.deepEqual(Object.keys(r.names), ['sdd-task', 'sdd-wave', 'branch-review'])
   for (const f of ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']) {
     const text = fs.readFileSync(path.join(wfDir, f), 'utf8')
-    assert.ok(text.includes('const STAMPED_PROFILE = null // sdd-kit:profile') && text.includes('"scope":"user"') && !text.includes(''), f)
+    assert.ok(text.includes('const STAMPED_PROFILE = null // sdd-kit:profile') && text.includes('"scope":"user"') && !text.includes('\r'), f)
   }
   assert.deepEqual(fs.readdirSync(wfDir).sort(), ['branch-review.js', 'sdd-task.js', 'sdd-wave.js'])
   const kit = JSON.parse(fs.readFileSync(path.join(home, 'kit.json'), 'utf8'))
@@ -1424,7 +1424,7 @@ scenario('user install: sdd-args build launches by name and carries the repo pro
   assert.deepEqual(r.tasks[0].args.profile.verify, TS.verify)
   assert.equal(r.tasks[0].args.profile.name, 'store')
   // a per-run --profile merges over the repo profile; null removes a key
-  const r2 = build(Object.assign({}, o, { label: 'b', profile: JSON.stringify({ budget: 'lean', trailer: null }) }), fakeGit)
+  const r2 = build(Object.assign({}, o, { label: 'b', trailer: 'Run: b', profile: JSON.stringify({ budget: 'lean', trailer: null }) }), fakeGit)
   assert.equal(r2.tasks[0].args.profile.budget, 'lean')
   assert.ok(!('trailer' in r2.tasks[0].args.profile))
   assert.equal(build(Object.assign({}, o, { label: 'w', wave: 'w1' }), fakeGit).name, 'sdd-wave')
@@ -1439,7 +1439,7 @@ scenario('user install: sdd-args build launches by name and carries the repo pro
   const bare = path.join(TMP, 'uhome3')
   fs.mkdirSync(path.join(bare, 'profiles'), { recursive: true })
   fs.writeFileSync(path.join(bare, 'profiles', 'store2.json'), JSON.stringify(TS))
-  assert.throws(() => build({ plan, task: '1', repo: gitRepo(path.join(TMP, 'repos', 'store2')), sddHome: bare }, fakeGit), /no sdd install: run /sdd install/)
+  assert.throws(() => build({ plan, task: '1', repo: gitRepo(path.join(TMP, 'repos', 'store2')), sddHome: bare }, fakeGit), /no sdd install: run \/sdd install/)
 })
 // ---------- run ----------
 let failed = 0
