@@ -5,8 +5,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { addRuling, MAX_CHARS, MAX_RULINGS, rulingsSection, withRulings } from '../../hooks/features/handoff/rulings'
-import { published } from '../../hooks/shared/peers'
-import { solo } from '../solo'
+import { also, solo } from '../solo'
 
 const ROOT = 'C:/git/demo'
 const RULINGS = 'C:/Users/dev/.claude/tare/rulings'
@@ -14,13 +13,16 @@ const CMD = { origin: { kind: 'composer' }, presentation: { isFullscreen: false,
 const WARM: ModelUsage = { input_tokens: 354, output_tokens: 4551, cache_read_input_tokens: 288_808, cache_creation_input_tokens: 13_261 }
 const REPLY = ['<!-- file: 12-01-26-rules -->', '# Handoff 12-01-26: rules', '', '## Open', '', '1. Nothing.', '', '## Resume prompt', '', '```', 'Read {{HANDOFF}}.', '```'].join('\n')
 
-type W = { files: Map<string, string>; instructions: (string | undefined)[]; forks: string[]; id: { value: string } }
+type W = { files: Map<string, string>; instructions: (string | undefined)[]; forks: string[]; id: { value: string }; registered: string[] }
 
 const world = (on: On, commands: { name: string; source: string; plugin?: string }[] = []): W => {
-  const w: W = { files: new Map(), instructions: [], forks: [], id: { value: 'sess-1' } }
+  const w: W = { files: new Map(), instructions: [], forks: [], id: { value: 'sess-1' }, registered: [] }
   mock.store(on, { welcomed: ['handoff'] })
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('session.repo', () => ({ value: { root: ROOT, remote: null, internal: false, name: null } }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: `${ROOT}\nmaster\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('session.id', () => ({ value: w.id.value }))
   on('session.root', () => ({ value: ROOT }))
@@ -38,7 +40,10 @@ const world = (on: On, commands: { name: string; source: string; plugin?: string
   })
   on('fs.list', () => ({ value: [] }))
   on('command.list', () => ({ value: commands as never }))
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('command.register', (_, e) => {
+    w.registered.push(e.name)
+    return { value: { command: e.name } }
+  })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__tare__${e.name}` } }))
   on('tool.call', () => ({ result: 'ok' }) as never)
   on('session.compact', (_, e) => {
@@ -122,7 +127,7 @@ test('with no rulings a compaction and its next result are as before', solo('han
   expect((await read($)).context ?? []).toEqual([])
 })
 
-test('a handoff carries the rulings in the fork prompt and the saved file, and is published for the sessions pane', solo('handoff'), async ($, on) => {
+test('a handoff carries the rulings in the fork prompt and the saved file', solo('handoff'), async ($, on) => {
   const { w, clock } = await begin($, on)
   await rule($, 'No new deps.')
   await $.turn.complete({ answer: 'ok', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -130,9 +135,18 @@ test('a handoff carries the rulings in the fork prompt and the saved file, and i
   await $.command.run({ command: 'handoff', args: '', ...CMD })
   await clock.advance(1)
   expect(w.forks[0]).toContain('## Rulings\n\n1. No new deps.')
-  const saved = w.files.get(`${ROOT}/docs/handoffs/12-01-26-rules.md`) ?? ''
-  expect(saved).toContain('## Rulings\n\n1. No new deps.\n\n## Open')
-  expect(published().handoff).toEqual({ path: `${ROOT}/docs/handoffs/12-01-26-rules.md`, at: Date.UTC(2026, 11, 1, 12, 1) + 1 })
+  expect(w.files.get(`${ROOT}/docs/handoffs/12-01-26-rules.md`) ?? '').toContain('## Rulings\n\n1. No new deps.\n\n## Open')
+})
+
+test('a saved handoff is published: the sessions presence file carries its path and time', also(solo('handoff'), 'sessions'), async ($, on) => {
+  const { w, clock } = await begin($, on)
+  await $.turn.complete({ answer: 'ok', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.advance(60_000)
+  await $.command.run({ command: 'handoff', args: '', ...CMD })
+  await clock.advance(20_000)
+  const own = JSON.parse(w.files.get('C:/Users/dev/.claude/tare/sessions/2026-12/sess-1.json') ?? '{}') as { pub?: { handoff?: { path: string; at: number } } }
+  expect(own.pub?.handoff?.path).toBe(`${ROOT}/docs/handoffs/12-01-26-rules.md`)
+  expect(typeof own.pub?.handoff?.at).toBe('number')
 })
 
 test('/clear: the rulings follow into the new conversation, and its first tool result restates them', solo('handoff'), async ($, on) => {
@@ -146,16 +160,13 @@ test('/clear: the rulings follow into the new conversation, and its first tool r
 })
 
 test('rule is free: registered as rule; taken by another plugin: registered as ruling', solo('handoff'), async ($, on) => {
-  const registered: string[] = []
-  const w = world(on, [{ name: 'rule', source: 'plugin', plugin: 'other' }])
-  void w
-  on('command.register', (_, e) => {
-    registered.push(e.name)
-    return { value: { command: e.name } }
-  })
-  mock.clock(on, { now: Date.UTC(2026, 11, 1, 12, 0) })
-  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  expect(registered).toContain('ruling')
-  expect(registered).not.toContain('rule')
+  const { w } = await begin($, on, [{ name: 'rule', source: 'plugin', plugin: 'other' }])
+  expect(w.registered).toContain('ruling')
+  expect(w.registered).not.toContain('rule')
   expect(await rule($, 'No new deps.', 'ruling')).toBe('ruling 1 recorded. /ruling list shows them.')
+})
+
+test('free: registered as rule', solo('handoff'), async ($, on) => {
+  const { w } = await begin($, on, [{ name: 'rule', source: 'plugin', plugin: 'tare' }])
+  expect(w.registered).toContain('rule')
 })
