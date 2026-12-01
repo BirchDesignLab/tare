@@ -40,6 +40,7 @@ export type Config = {
   budget: number
   handoverTokens: number
   alertPercent: number
+  forecast: boolean
   cacheTtl: 'auto' | CacheTtl
   cacheAlertTokens: number
   priceOverrides: string
@@ -65,6 +66,7 @@ export const configOf = (options: PluginOptions): Config => {
     budget: num(options.monthlyBudgetUsd, 0),
     handoverTokens: num(options.handoverTokens, 150_000),
     alertPercent: num(options.alertPercent, 80),
+    forecast: options.forecast !== false,
     cacheTtl: ttl === '5m' || ttl === '1h' ? ttl : 'auto',
     cacheAlertTokens: num(options.cacheAlertTokens, 100_000),
     priceOverrides: str(options.priceOverrides),

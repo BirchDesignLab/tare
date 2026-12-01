@@ -53,5 +53,17 @@
     "title": "Away after (minutes)",
     "description": "Idle this long, news also raises a native notification.",
     "default": 5
+  },
+  "overlap": {
+    "type": "boolean",
+    "title": "Warn on overlapping worktrees",
+    "description": "Every 10 minutes, read which files the repo's other worktrees changed against the base; the first Edit or Write here on one of them gets one line naming the branch and worktree. File names only, not hunks.",
+    "default": true
+  },
+  "overlapBase": {
+    "type": "string",
+    "title": "Overlap base branch",
+    "description": "What the other worktrees' branches are compared against. Empty: origin/HEAD, else main, else master.",
+    "default": ""
   }
 }

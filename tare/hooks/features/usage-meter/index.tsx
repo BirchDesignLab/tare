@@ -26,6 +26,7 @@ import { ask, backfill, startBackfill, writeReport } from './commands'
 import { demo } from './demos'
 import { ensureLedger, flush, markDirty, readSettingsTtl, refreshMonth } from './disk'
 import { emptyTally } from './extras'
+import { withTrail } from './forecast'
 import { keeperTick, setHold } from './keeper'
 import { withAgent, withEngine } from './ledger'
 import { BREAKERS, MONTH_MS, PANE, S, TICK_MS, WASTE_PANE, configOf, isPerson, localHour, ttlOf } from './live'
@@ -199,9 +200,10 @@ export const register: Feature = (on, options, ctx) => {
 
   on('session.measure', {}, async ($, e, next) => {
     try {
-      await update($, ledgerAtom, l => (l === null ? l : withEngine(l, e)))
-      markDirty($)
       const now = await $.clock.now()
+      // The forecast's readings of the limit windows go in with the engine's figures.
+      await update($, ledgerAtom, l => (l === null ? l : S.cfg.forecast ? withTrail(withEngine(l, e), e.rateLimits, now) : withEngine(l, e)))
+      markDirty($)
       await showStatus($, now)
       await evaluateAlerts($, now)
     } catch (err) {

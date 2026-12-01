@@ -57,4 +57,6 @@ Waiting on the developer: issue links, or none
 
 Edit the row; do not append history. History is the handoff files and git.
 
+When `mcp__tare__board_post` is listed (Tare's board is on), many sessions post their state there instead: `kind: status` with the one-line state and the handoff path, `done` when the track ends. The board never loses a post to a concurrent write; `/board export STATUS.md` writes a readable copy. Keep STATUS.md only where the developer wants a committed file.
+
 Several sessions share this file, each on its own branch. Edit only your own track's row, read the file again right before you edit it, and leave the other rows as you found them: a row you did not write is another session's record.

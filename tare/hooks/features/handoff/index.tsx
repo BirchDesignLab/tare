@@ -11,6 +11,9 @@ import type { Who } from '../../shared/guard'
 import { dataDir } from '../../shared/paths'
 import { slash } from '../../shared/slash'
 import { readTzOffset } from '../../shared/tz'
+import { publish } from '../../shared/peers'
+import { registerLoop } from './loop'
+import { handoffBlock, readRulings, registerRulings, withRulings } from './rulings'
 import { costOf, estMark, rebuildOf, tok, usd } from './price'
 import type { HandoffDraft as Draft, State } from './state'
 import {
@@ -162,7 +165,8 @@ async function writeHandoff($: Engine, mode: 'auto' | 'transcript', over?: strin
     const offset = tzOffset ?? (await readTzOffset($, t0).catch(() => 0))
     tzOffset = offset
     const today = dateOf(t0, offset)
-    const o = { dir: dirRel, today, ...(sample === undefined ? {} : { sample }) }
+    const rules = await readRulings($)
+    const o = { dir: dirRel, today, rulings: handoffBlock(rules), ...(sample === undefined ? {} : { sample }) }
     let written: Written | 'no-snapshot' | string = useFork ? await viaFork($, forkPrompt(o)) : 'no-snapshot'
     if (written === 'no-snapshot') {
       await update($, busyAtom, () => 'Writing the handoff from the transcript...')
@@ -178,9 +182,10 @@ async function writeHandoff($: Engine, mode: 'auto' | 'transcript', over?: strin
     // Write again keeps the file it replaces; a new handoff takes a free name.
     const path = over ?? `${dir}/${freeName(name, (await listed($, dir)).map(e => e.name))}`
     const rel = path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path
-    const text = fillPath(body, rel)
+    const text = fillPath(withRulings(body, rules), rel)
     await $.fs.write(path, text)
     const now = await $.clock.now()
+    publish('handoff', { path, at: now })
     const u = written.usage
     const cost = costOf(written.model, u, ttl)
     const draft: Draft = {
@@ -437,6 +442,9 @@ export const register: Feature = (on, options, ctx) => {
   }).catch(($, e, next) =>
     next.called || String(e.tool) !== RECALL ? next(e) : { result: 'recall failed: the saved compactions could not be read.' },
   )
+
+  registerLoop(on, { compactions: num(options.loopCompactions, 0), calls: num(options.loopCalls, 10) }, ctx)
+  registerRulings(on, ctx)
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)

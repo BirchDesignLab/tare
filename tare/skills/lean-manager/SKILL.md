@@ -47,6 +47,8 @@ The lean target is a context of about 150k tokens: a fresh session whose state l
 3. Answer in one message: a ruling, an approval, or the next brief. Rulings go to their home (ADR, issue comment starting "Ruling:", plan Rulings section) before a handoff cites them.
 4. Tell the developer in one line what was sent and what needs their merge.
 
+**The board.** When `mcp__tare__board_post` is listed (Tare's board is on), post each ruling there too (`kind: ruling`), and read the board (`mcp__tare__board_read`, `sinceMinutes` since your last read) at each lane message instead of re-reading a shared status file. A lane posts `status`, `ask` and `done`; its push request still comes as a lane message.
+
 ## Rules
 
 - **Every sha comes from `git rev-parse` in the same command that uses it.** Never typed from memory, never a short sha padded out. Base is `git merge-base origin/<default branch> HEAD` (the default branch is what `git symbolic-ref --short refs/remotes/origin/HEAD` prints: `main`, `master`, ...), head is `HEAD`.

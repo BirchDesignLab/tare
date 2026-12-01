@@ -68,6 +68,15 @@ export type Answers = {
   isFresh: boolean
 }
 
+/** One thing /lean audit found in an instruction file: a dead path or command, or a line said again. */
+export type AuditFinding = { kind: 'path' | 'command' | 'duplicate'; line: number; text: string }
+
+/** One instruction file loaded into every request, as /lean audit read it. */
+export type AuditFile = { path: string; label: string; chars: number; findings: AuditFinding[] }
+
+/** /lean audit's result: files biggest first, their characters in all, and what it could not check. */
+export type AuditView = { files: AuditFile[]; chars: number; notes: string[]; isDemo?: boolean }
+
 /** The keys this feature adds to tare's $.state, inlined into PluginState['tare'] by scripts/build/manifest.mjs. */
 export interface State {
   view: GateView | null
@@ -81,4 +90,6 @@ export interface State {
   /** Groups turned on or off since the last prompt, to be told beside the next. */
   pending: { key: string; isOn: boolean }[]
   answers: Answers | null
+  /** The last /lean audit (or its demo), for its pane. */
+  leanGateAudit: AuditView | null
 }

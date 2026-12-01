@@ -22,5 +22,17 @@
     "title": "Cold-resume offer (tokens)",
     "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
     "default": 150000
+  },
+  "loopCompactions": {
+    "type": "number",
+    "title": "Compaction loop: stop after (auto compactions)",
+    "description": "This many automatic compactions of the main thread in a row, each fewer than the calls below apart and no prompt from you between, end the turn and name /handoff transcript. Manual and subagent compactions do not count. 0 turns it off. Inert where compaction hooks never run (Team and Enterprise seats).",
+    "default": 0
+  },
+  "loopCalls": {
+    "type": "number",
+    "title": "Compaction loop: calls apart",
+    "description": "Compactions fewer than this many tool calls apart count toward the loop.",
+    "default": 10
   }
 }

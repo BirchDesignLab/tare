@@ -14,6 +14,7 @@ Level: **core** · on by default at that level and above · override with the `l
 | Status segment | Its part of Tare's one status entry: `9 off · ~6.1k tok kept out` |
 | Toast, once | What it hid: `lean-gate hid Gmail (MCP), Slack (MCP), caveman (plugin) and 2 more: off until you turn it on.` |
 | `/lean` pane | Each group, biggest first, with state, size and four buttons, from `On here` to `Off everywhere`. |
+| `/lean audit` pane | Each instruction file loaded into every request, biggest first, with its findings beneath and a total. |
 | A refused call | The model learns how to ask: `lean-gate switched Gmail (MCP) off for this session.` |
 
 ## What it saves
@@ -44,7 +45,8 @@ It comes with Tare; there is nothing separate to install. It is in the core leve
 | `/lean trim [<tool>] [all]` | Swaps in a shorter description for Artifact, PowerShell, Agent, Workflow, ScheduleWakeup, or all five. |
 | `/lean untrim [<tool>] [all]` | Puts the engine's text back. |
 | `/lean list` | Every group, its state, its key and size. |
-| `/lean demo band` | Shows the session-open band with sample figures marked `(demo)`; `/lean demo off` clears it. |
+| `/lean audit` | Audits the instruction files (below). Reads them, changes none, costs no tokens. |
+| `/lean demo band` | Shows the session-open band with sample figures marked `(demo)`; `/lean demo off` clears it. `/lean demo audit` opens the audit pane with sample files. |
 
 A group can be named by part of its key or label (`/lean on gmail`); `skill:<name>` and `agent:<name>` turn on one item.
 
@@ -121,6 +123,19 @@ No check moved. `claude plugin eval` reaches only the Agent tool, so the rest ra
 
 - Each trim is a list of cuts: a span of the engine's text, named by its first and last words and a fingerprint, and what stands in its place. A cut whose span changed (another CLI version, a desktop session that words a paragraph differently) is left out and the engine's text stays, so a rule the engine adds is never cut unseen.
 - The engine's descriptions are Claude Code's text, so this repository does not hold them: [`trims.ts`](../../tare/hooks/features/lean-gate/trims.ts) keeps three words at each end of a cut, the fingerprint and lean-gate's replacement. `tare/scripts/lean-gate/dump-descriptions.ps1` makes a dump and `tare/scripts/lean-gate/trim-check.mjs <dump>` shows which cuts still apply after a CLI update.
+
+</details>
+
+<details><summary><b>Instruction audit</b></summary>
+
+`/lean audit` reads the files the CLI puts in every request: your own `CLAUDE.md` in the config folder; the project root's `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`; and the project's memory index `MEMORY.md` with the files it links. Per file it shows about how many tokens it costs (characters over four) and:
+
+- **missing path**: a path named in it that is not on disk (relative paths are tried against the file's folder and the project root);
+- **no package.json script**: `npm run <name>` (also pnpm, yarn, bun) where the root `package.json` has no such script;
+- **unknown command**: a `` `/name` `` the session has no command for (built-in commands count as known);
+- **repeats**: a line of six words or more said again, in the same file or another, reported on the later copy.
+
+It reports only what it is sure of. Not checked: paths inside code fences (often examples), URLs, globs, paths under `~` or with a variable or a `<placeholder>`, POSIX absolute paths, bare file names outside links, and lines about files still to be made (create, write, output). In your own `CLAUDE.md` relative paths and commands are not checked, since they depend on the project. Linked memory files load only when read, so they count in the total but not in every request. It cannot see `CLAUDE.md` files in parent folders or nested below the root, `@` imports, or commands a CLI version adds that its command list leaves out.
 
 </details>
 

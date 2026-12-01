@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"
@@ -11,7 +11,7 @@
     "level": {
       "type": "string",
       "title": "Level",
-      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard; flow: + radar, papercut, shadow-undo, handoff; fleet: + inbox-batcher, fleet-skills, sdd.",
+      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, board, fleet-skills, sdd.",
       "default": "core",
       "options": [
         "core",
@@ -58,6 +58,12 @@
       "title": "Usage meter: Rate-limit alert (%)",
       "description": "A rate-limit window or spend limit at or above this raises an alert.",
       "default": 80
+    },
+    "usageMeterForecast": {
+      "type": "boolean",
+      "title": "Usage meter: Limit forecast",
+      "description": "From readings of the 5h and 7d limits every 5 minutes, merged across live sessions: when each fills at this pace, in the status (5h 22%→15:40), in /meter, and as the limit alert when under 30 minutes away. Off shows the limits as before.",
+      "default": true
     },
     "usageMeterCacheAlertTokens": {
       "type": "number",
@@ -210,6 +216,29 @@
       "description": "Hold a subagent spawned beside a sibling of the same type and model (up to 7 s) until the first has written the shared prompt prefix, so it reads it from cache.",
       "default": true
     },
+    "sessions": {
+      "type": "string",
+      "title": "Sessions",
+      "description": "auto: on from level core. on or off: always, whatever the level. Each session keeps a small presence file; /sessions lists the live ones and how to resume the recent ones.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "sessionsPrompts": {
+      "type": "boolean",
+      "title": "Sessions: Keep prompt text",
+      "description": "Keep the first prompt, the last prompt and the last answer (cut short) in this session's presence file, in plain text under the config folder, so /sessions can name each session. Off: the branch and folder name it.",
+      "default": false
+    },
+    "sessionsSayChars": {
+      "type": "number",
+      "title": "Sessions: Prompt and answer length (characters)",
+      "description": "With prompt text kept, how much of the last prompt and the last answer the presence file keeps.",
+      "default": 160
+    },
     "radar": {
       "type": "string",
       "title": "Radar",
@@ -280,6 +309,92 @@
       "title": "Radar: Away after (minutes)",
       "description": "Idle this long, news also raises a native notification.",
       "default": 5
+    },
+    "radarOverlap": {
+      "type": "boolean",
+      "title": "Radar: Warn on overlapping worktrees",
+      "description": "Every 10 minutes, read which files the repo's other worktrees changed against the base; the first Edit or Write here on one of them gets one line naming the branch and worktree. File names only, not hunks.",
+      "default": true
+    },
+    "radarOverlapBase": {
+      "type": "string",
+      "title": "Radar: Overlap base branch",
+      "description": "What the other worktrees' branches are compared against. Empty: origin/HEAD, else main, else master.",
+      "default": ""
+    },
+    "turf": {
+      "type": "string",
+      "title": "Turf",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Notes when a live session in the same work tree touched the file you edit, or when a git command can take its work; asks only if set.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "turfEdits": {
+      "type": "string",
+      "title": "Turf: A path a peer touched",
+      "description": "Before an Edit, Write, NotebookEdit or a writing shell command on a path a live session in this work tree touched recently. note (the default): the call runs and its result carries one line naming the peer. ask: you are asked first; with nobody to ask the call is refused once (a shell command ending '# turf-ok' runs). off: no check.",
+      "default": "note",
+      "options": [
+        "note",
+        "ask",
+        "off"
+      ]
+    },
+    "turfGit": {
+      "type": "string",
+      "title": "Turf: A git command that can take a peer's work",
+      "description": "git stash, reset --hard, clean -f, checkout -- <path>, restore, pull --rebase, rebase, add -A, commit -a, switching branch, while a live session works in this tree. note (the default): it runs and its result says what it may take from the peer. ask: you are asked first; with nobody to ask it is refused (add '# turf-ok' to run it). off: no check.",
+      "default": "note",
+      "options": [
+        "note",
+        "ask",
+        "off"
+      ]
+    },
+    "turfMinutes": {
+      "type": "number",
+      "title": "Turf: Recent means within (minutes)",
+      "description": "A peer's touch older than this is not news.",
+      "default": 15
+    },
+    "fanout": {
+      "type": "string",
+      "title": "Fan-out",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Counts the main thread's subagents and what their reports cost the context; warns before a fan-out floods it; caps are opt-in.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "fanoutLineK": {
+      "type": "number",
+      "title": "Fan-out: Warn at this context (thousand tokens)",
+      "description": "One toast and one note to the model when the context plus the agents still out, times the median report, would pass this many thousand tokens.",
+      "default": 150
+    },
+    "fanoutReturnWarnTokens": {
+      "type": "number",
+      "title": "Fan-out: Note a report over (tokens)",
+      "description": "A subagent report over this many tokens gets a note asking for a summary plus a file path next time. 0 turns it off.",
+      "default": 6000
+    },
+    "fanoutMaxConcurrent": {
+      "type": "number",
+      "title": "Fan-out: Most subagents out at once",
+      "description": "Refuse a main-thread spawn while this many are still running. 0: no cap.",
+      "default": 0
+    },
+    "fanoutMaxPerTurn": {
+      "type": "number",
+      "title": "Fan-out: Most subagents per turn",
+      "description": "Refuse a main-thread spawn past this many in one turn. 0: no cap.",
+      "default": 0
     },
     "papercut": {
       "type": "string",
@@ -404,6 +519,47 @@
       "description": "One small JSON file per session under ~/.claude/coach/<month>/: the hints given, how often each pattern showed, and how often it came again after a hint.",
       "default": true
     },
+    "checks": {
+      "type": "string",
+      "title": "Checks",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Runs the check you set (a type checker, a linter) after each Edit or Write on a matching file; a failure's last lines reach the model in the same turn. With checksDone set, runs your test command when a turn that edited ends, and a failure starts a follow-up turn (tokens you did not type, capped by checksDoneRetries). Inert until you set one.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "checksEdit": {
+      "type": "string",
+      "title": "Checks: Check after an edit",
+      "description": "JSON: a glob (relative to the session's folder; no slash matches the file name anywhere) to a command as an argv array, {file} standing for the edited file. Example: {\"**/*.ts\": [\"npx\", \"tsc\", \"--noEmit\", \"{file}\"]}. After an Edit or Write on a matching file the command runs, with no shell; a non-zero exit adds its last 20 lines to the tool result. Empty: nothing runs.",
+      "default": ""
+    },
+    "checksEditTimeoutSeconds": {
+      "type": "number",
+      "title": "Checks: Check time limit (seconds)",
+      "description": "Each check may run this long; past it the edit stands and the model is told once per command per session. Every Edit on a matching file waits for its check, up to this long.",
+      "default": 20
+    },
+    "checksDone": {
+      "type": "string",
+      "title": "Checks: Check when a turn is done",
+      "description": "JSON: a command as an argv array, for example [\"npm\", \"test\"]. When a turn that edited a file ends with an answer, it runs in the session's folder, with no shell. A pass is a toast. A failure starts a follow-up turn carrying its last 40 lines: that turn costs tokens you did not type, at most checksDoneRetries of them per prompt you type. Empty: nothing runs.",
+      "default": ""
+    },
+    "checksDoneTimeoutSeconds": {
+      "type": "number",
+      "title": "Checks: Done check time limit (seconds)",
+      "description": "The done check may run this long; past it you are told once per session and no turn starts.",
+      "default": 120
+    },
+    "checksDoneRetries": {
+      "type": "number",
+      "title": "Checks: Done check follow-up turns",
+      "description": "At most this many follow-up turns per prompt you type (0 to 5), each costing tokens you did not type; then a toast says the check still fails. 0: a failure is only a toast.",
+      "default": 1
+    },
     "shadowUndo": {
       "type": "string",
       "title": "Shadow undo",
@@ -445,6 +601,33 @@
       "description": "A session's own snapshots go at its end; ones a crashed session left go after this many days.",
       "default": 3
     },
+    "condense": {
+      "type": "string",
+      "title": "Condense",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Off until you set condenseMode to on: then a long passing test, lint or build run reaches the model as its first 5 and last 20 lines, the whole output saved to a file it can read.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "condenseMode": {
+      "type": "string",
+      "title": "Condense: Condense passing runs",
+      "description": "off (the default): nothing is condensed. on: a Bash or PowerShell test, lint or build run (npm/pnpm/yarn/bun test and build scripts, node --test, vitest, jest, pytest, cargo, go test, dotnet test and build, tsc, eslint, claude plugin test) that passed with no failure or warning lines reaches the model as its first 5 and last 20 lines; the whole output goes to ~/.claude/tare/condense/<session>/<n>.txt and one line tells the model where. Failing runs, everything else, and a command ending '# condense-off' are never touched.",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ]
+    },
+    "condenseMinLines": {
+      "type": "number",
+      "title": "Condense: Condense runs longer than (lines)",
+      "description": "stdout and stderr together. Runs at or under this pass whole. Values under 30 count as 30.",
+      "default": 60
+    },
     "handoff": {
       "type": "string",
       "title": "Handoff",
@@ -480,6 +663,18 @@
       "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
       "default": 150000
     },
+    "handoffLoopCompactions": {
+      "type": "number",
+      "title": "Handoff: Compaction loop: stop after (auto compactions)",
+      "description": "This many automatic compactions of the main thread in a row, each fewer than the calls below apart and no prompt from you between, end the turn and name /handoff transcript. Manual and subagent compactions do not count. 0 turns it off. Inert where compaction hooks never run (Team and Enterprise seats).",
+      "default": 0
+    },
+    "handoffLoopCalls": {
+      "type": "number",
+      "title": "Handoff: Compaction loop: calls apart",
+      "description": "Compactions fewer than this many tool calls apart count toward the loop.",
+      "default": 10
+    },
     "inboxBatcher": {
       "type": "string",
       "title": "Inbox batcher",
@@ -508,6 +703,23 @@
       "title": "Inbox batcher: Check lane messages",
       "description": "Check a lane's stop message (LANE, BRANCH, HEAD, ASK, OPTIONS) before it leaves; add git's branch and head and name what is missing.",
       "default": true
+    },
+    "board": {
+      "type": "string",
+      "title": "Board",
+      "description": "auto: on from level fleet. on or off: always, whatever the level. An append-only board per repository: each session posts status, asks and rulings to its own file; /board and two deferred tools read them merged.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "boardFiles": {
+      "type": "string",
+      "title": "Board: Files the board replaces",
+      "description": "Globs, separated by commas (relative to the session's folder; no slash matches the file name anywhere), e.g. STATUS.md. An Edit or Write to a matching file is refused with one line telling the model to post to the board instead. Empty: nothing is refused.",
+      "default": ""
     },
     "fleetSkills": {
       "type": "string",

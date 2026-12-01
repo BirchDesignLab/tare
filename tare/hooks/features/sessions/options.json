@@ -1,0 +1,14 @@
+{
+  "prompts": {
+    "type": "boolean",
+    "title": "Keep prompt text",
+    "description": "Keep the first prompt, the last prompt and the last answer (cut short) in this session's presence file, in plain text under the config folder, so /sessions can name each session. Off: the branch and folder name it.",
+    "default": false
+  },
+  "sayChars": {
+    "type": "number",
+    "title": "Prompt and answer length (characters)",
+    "description": "With prompt text kept, how much of the last prompt and the last answer the presence file keeps.",
+    "default": 160
+  }
+}

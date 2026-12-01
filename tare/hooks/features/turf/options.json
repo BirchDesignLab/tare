@@ -1,0 +1,22 @@
+{
+  "edits": {
+    "type": "string",
+    "title": "A path a peer touched",
+    "description": "Before an Edit, Write, NotebookEdit or a writing shell command on a path a live session in this work tree touched recently. note (the default): the call runs and its result carries one line naming the peer. ask: you are asked first; with nobody to ask the call is refused once (a shell command ending '# turf-ok' runs). off: no check.",
+    "default": "note",
+    "options": ["note", "ask", "off"]
+  },
+  "git": {
+    "type": "string",
+    "title": "A git command that can take a peer's work",
+    "description": "git stash, reset --hard, clean -f, checkout -- <path>, restore, pull --rebase, rebase, add -A, commit -a, switching branch, while a live session works in this tree. note (the default): it runs and its result says what it may take from the peer. ask: you are asked first; with nobody to ask it is refused (add '# turf-ok' to run it). off: no check.",
+    "default": "note",
+    "options": ["note", "ask", "off"]
+  },
+  "minutes": {
+    "type": "number",
+    "title": "Recent means within (minutes)",
+    "description": "A peer's touch older than this is not news.",
+    "default": 15
+  }
+}

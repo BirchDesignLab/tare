@@ -6,6 +6,7 @@ import { status } from '../../shared/status'
 import { evaluateAlerts } from './band'
 import { keeperOf } from './cache'
 import { readHold } from './disk'
+import { statusEtas } from './forecast'
 import { statusText, ttlMs } from './format'
 import { cacheAtOf, keeperTick } from './keeper'
 import { monthKey } from './ledger'
@@ -33,6 +34,7 @@ export async function showStatus($: Engine, now: number): Promise<void> {
       isWorking: S.isWorking,
       isKept: keeperOf(l).nextAt !== undefined || (await read($, holdAtom))?.hold === 'warm',
       ...(t === undefined || cacheAtOf(l) === undefined ? {} : { cacheLeftMs: (cacheAtOf(l) ?? 0) + ttlMs(t) - now }),
+      ...(S.cfg.forecast ? { etas: statusEtas(l, month, now, S.tzOffset) } : {}),
     }),
   )
 }

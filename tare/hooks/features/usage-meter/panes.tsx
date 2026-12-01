@@ -6,6 +6,7 @@ import type { RenderInput } from 'claude-code'
 import { guard, log } from '../../shared/guard'
 import { writeReport } from './commands'
 import { refreshMonth } from './disk'
+import { forecastSection } from './forecast'
 import type { Section } from './format'
 import { paneRows, paneSections, wasteSections } from './format'
 import { holdAny } from './keeper'
@@ -23,10 +24,14 @@ const wasteViewAtom = atom({ plugin: 'tare', key: 'wasteView' } as const, null a
 export async function currentSections($: Engine): Promise<Section[]> {
   const now = await $.clock.now()
   const t = ttl()
+  const ledger = await read($, ledgerAtom)
+  const month = await read($, monthAtom)
+  const forecast = S.cfg.forecast && ledger !== null ? forecastSection({ ledger, month, now, tzOffset: S.tzOffset }) : undefined
 
   return paneSections({
-    ledger: await read($, ledgerAtom),
-    month: await read($, monthAtom),
+    ledger,
+    month,
+    ...(forecast === undefined ? {} : { forecast }),
     monthKey: monthKey(now, S.tzOffset),
     now,
     tzOffset: S.tzOffset,

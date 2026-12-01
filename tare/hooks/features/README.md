@@ -7,11 +7,17 @@ tare is one plugin with one hooks module (`tare/hooks/register.tsx`). Each featu
 | `usage-meter`   | core  |                                                 |
 | `lean-gate`     | core  |                                                 |
 | `tiering-guard` | core  | the nine tiered agent types, registered in code |
-| `radar`         | flow  |                                                 |
+| `sessions`      | core  | the presence files; `shared/peers.ts` reads them for other features |
+| `radar`         | flow  | branch overlap (`overlap.ts`), the PR and CI published to sessions |
+| `turf`          | flow  | needs `sessions`; publishes what this session touched |
+| `fanout`        | flow  | a ledger of report sizes                        |
 | `papercut`      | flow  | the waste hints (`hints.ts`)                    |
+| `checks`        | flow  | the edit check and the done gate (`done.ts`)    |
 | `shadow-undo`   | flow  |                                                 |
-| `handoff`       | flow  |                                                 |
+| `condense`      | flow  | the runner table (`patterns.ts`); off until `condenseMode` is `on` |
+| `handoff`       | flow  | rulings (`/rule`) and the compaction-loop breaker |
 | `inbox-batcher` | fleet |                                                 |
+| `board`         | fleet | two deferred tools, `board_post` and `board_read` |
 | `fleet-skills`  | fleet | the skills under `tare/skills/`                 |
 | `sdd`           | fleet | the workflows under `tare/sdd/`                 |
 | `_probe`        | manual | a placeholder the tests turn on                 |
@@ -79,9 +85,9 @@ i. **Names of other plugins.** Code that asks who owns a call says `next.origin.
 
 j. **One per plugin.** Besides the status entry, the band above the prompt is one row per plugin, and tare ranks it (`shared/band.ts`). A feature that draws a band does not hook `AbovePrompt`: it sets `"band": <priority>` in its feature.json and exports `export async function band($, e): Promise<tree | undefined>` from its index (undefined: nothing to show). The generator writes the entry module's one `AbovePrompt` hook, which asks the offers of the features that are on, highest priority first, and draws the first that is not undefined; dismissed, the next one draws. Priorities: usage-meter 30, inbox-batcher 20, lean-gate 10. Rows are never stacked. A toast replaces only its own plugin's toast, so features' toasts replace each other's (the migration's line rides in the welcome toast for that reason).
 
-k. **Tools and agent types are named for the plugin.** `$.tool.register` names are `mcp__tare__<name>` (handoff's recall tool); agent types are `tare:<name>`. tiering-guard registers its nine types with `$.agent.register(spec)` in its session.start (spec = the agent file's frontmatter fields plus `prompt` = its body), never as `tare/agents/*.md`: those would load whatever the level. Its older `tiering-guard:<tier>` names are still recognised as tiered.
+k. **Tools and agent types are named for the plugin.** `$.tool.register` names are `mcp__tare__<name>` (handoff's recall tool; board's `board_post` and `board_read`, registered deferred); agent types are `tare:<name>`. tiering-guard registers its nine types with `$.agent.register(spec)` in its session.start (spec = the agent file's frontmatter fields plus `prompt` = its body), never as `tare/agents/*.md`: those would load whatever the level. Its older `tiering-guard:<tier>` names are still recognised as tiered.
 
-l. **Commands** are `meter`, `lean`, `tiering`, `radar`, `snapback`, `handoff`, `inbox`, `sdd`; `tare` and `probe` are taken.
+l. **Commands** are `meter`, `lean`, `tiering`, `sessions`, `radar`, `snapback`, `handoff`, `rule`, `inbox`, `board`, `sdd`; `tare` and `probe` are taken. Where another plugin already lists `sessions`, `rule` or `board`, the command is `lanes`, `ruling` or `tareboard`.
 
 ## 4. state.d.ts
 

@@ -52,6 +52,7 @@ import {
   withKey,
 } from './policy'
 import type { CommandRow, HookOwner, LateLoad, Provider, Where } from './policy'
+import { demoAudit, registerAuditPane, runAudit } from './auditpane'
 import { fleetOffNote, isFleetSkillHidden } from './fleet'
 import { TRIMS, applyCuts } from './trims'
 
@@ -536,13 +537,13 @@ async function start($: Engine): Promise<void> {
   await $.command.register({
     name: 'lean',
     description: 'Lean gate: what this session may use (MCP servers, skills, agents, mods)',
-    argumentHint: '[on | off | defer | front <group> [all] | trim | untrim [<tool>] [all] | list]',
+    argumentHint: '[on | off | defer | front <group> [all] | trim | untrim [<tool>] [all] | list | audit]',
   })
   await survey($)
   await refreshView($)
 }
 
-export const DEMO_IDS = ['band'] as const
+export const DEMO_IDS = ['band', 'audit'] as const
 // Sample figures for the demo band: drawn by the real band code through the real summary().
 const DEMO_VIEW: GateView = {
   repoRoot: null,
@@ -568,6 +569,7 @@ async function demo($: Engine, id: string): Promise<string> {
 
     return 'demo: the session-open band is up (Hide or /lean demo off clears it).'
   }
+  if (id === 'audit') return demoAudit($)
 
   return `demo ids: ${DEMO_IDS.join(', ')}. /lean demo off clears.`
 }
@@ -1066,6 +1068,8 @@ export const register: Feature = (on, _options, featureCtx) => {
     await ensureLoaded($)
     const [typed = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
     if (typed === 'demo') return { text: await demo($, raw) }
+    // The instruction-file audit: reads files, changes none, costs no tokens.
+    if (typed === 'audit') return { text: await runAudit($).catch((err: unknown) => `audit failed: ${String(err)}`) }
     // `defer` and `front` read better for a built-in tool; they are `off` and `on`.
     const sub = typed === 'defer' || typed === 'untrim' ? 'off' : typed === 'front' || typed === 'trim' ? 'on' : typed
     if (typed === 'trim' || typed === 'untrim') {
@@ -1090,6 +1094,8 @@ export const register: Feature = (on, _options, featureCtx) => {
     return { text: await openPane($) }
   })
 
+
+  registerAuditPane(on)
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)

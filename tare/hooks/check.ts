@@ -4,10 +4,12 @@
 // Demo surfaces come from the features' own demo modules (their exported DEMO_IDS): a feature that adds a demo adds a
 // row here without an edit. `open` rows run a feature's real command; `look` rows say where to look.
 
+import { DEMO_IDS as boardDemos } from './features/board/index'
 import { DEMO_IDS as handoffDemos } from './features/handoff/index'
 import { DEMO_IDS as inboxDemos } from './features/inbox-batcher/index'
 import { DEMO_IDS as leanDemos } from './features/lean-gate/index'
 import { DEMO_IDS as radarDemos } from './features/radar/demo'
+import { DEMO_IDS as sessionsDemos } from './features/sessions/index'
 import { DEMO_IDS as shadowDemos } from './features/shadow-undo/demo'
 import { DEMO_IDS as tieringDemos } from './features/tiering-guard/index'
 import { DEMO_IDS as meterDemos } from './features/usage-meter/demos'
@@ -34,6 +36,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'usage-meter/band-handover': 'Handover band, Hand off',
   'usage-meter/band-cache': 'Cache band, Keep warm and Let it go',
   'usage-meter/band-limit': 'Rate-limit band',
+  'usage-meter/band-forecast': 'Rate-limit band from the forecast (fill under 30 minutes)',
   'usage-meter/band-budget': 'Over-budget band',
   'usage-meter/ask-price': 'Price tag before a rebuild',
   'usage-meter/ask-cold': 'Cold-send ask, Hand off instead',
@@ -41,7 +44,9 @@ const LABELS: Readonly<Record<string, string>> = {
   'usage-meter/receipt': 'Turn receipt line',
   'usage-meter/notify': 'Budget-stop notice (notification, else toast)',
   'lean-gate/band': 'Session-open band, Manage and Hide',
+  'lean-gate/audit': 'Instruction audit pane (sample files)',
   'tiering-guard/dialog': 'Effort dialog with the price line',
+  'sessions/pane': 'Sessions pane, Live and Recent with resume lines',
   'radar/status': 'Status entry with a PR and CI',
   'radar/notify': 'Native notification (says whether it showed)',
   'shadow-undo/pane': 'Snapshot list pane',
@@ -51,6 +56,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'handoff/toast-cold': 'Cold-resume toast',
   'inbox-batcher/band': 'Held-messages band, Deliver now',
   'inbox-batcher/status': 'Manager status entry',
+  'board/pane': 'Board pane, newest first, a button per kind',
 }
 
 const demos = (feature: string, command: string, ids: readonly string[]): Check[] =>
@@ -82,20 +88,35 @@ export const CHECKS: readonly Check[] = [
   look('lean-gate', 'lean', 'status', 'Status segment', "the footer: N off · ~Xk tok kept out, last in tare's entry"),
   ...demos('lean-gate', 'lean', leanDemos),
   open('lean-gate', 'lean', 'pane', '/lean pane and its buttons'),
+  open('lean-gate', 'lean', 'audit-pane', '/lean audit pane, your files', 'audit'),
 
   look('tiering-guard', 'tiering', 'status', 'Status segment and routed tag', 'ask Claude to dispatch an Explore agent with no model: the entry gains agents haiku 1, the agent row a [lookup: haiku] tag'),
   ...demos('tiering-guard', 'tiering', tieringDemos),
 
+  ...demos('sessions', 'sessions', sessionsDemos),
+  open('sessions', 'sessions', 'open', '/sessions pane with this session and its peers'),
+
   ...demos('radar', 'radar', radarDemos),
   open('radar', 'radar', 'answer', '/radar answer'),
 
+  look('turf', 'tare', 'note', 'Path note', 'with a second session live in the same work tree, edit a file there, then ask Claude here to edit it: the result carries one turf: line naming the session and how long ago; the entry shows 1 peer here'),
+
+  look('fanout', 'tare', 'note', 'Report-size note', 'ask Claude to dispatch an agent that returns a report over 6,000 tokens: its result carries one fanout line asking for a summary plus a file path'),
+
   look('papercut', 'tare', 'hint', 'Waste hint line', 'ask Claude to run sleep 1 three times in a row: the third result carries one papercut hint line'),
 
+  look('checks', 'tare', 'note', 'Failure note on an edit', 'set checksEdit to {"*.txt": ["node", "-e", "process.exit(1)"]} and ask Claude to edit a .txt file: the result carries a checks: note, exit 1'),
+
   ...demos('shadow-undo', 'snapback', shadowDemos),
+
+  look('condense', 'tare', 'result', 'Condensed passing run', 'set condenseMode to on, then ask Claude to run claude plugin test tare: the result keeps 5 + 20 lines with a "lines left out" line between, and names the file under tare/condense/ that holds the whole output'),
 
   ...demos('handoff', 'handoff', handoffDemos),
 
   ...demos('inbox-batcher', 'inbox', inboxDemos),
+
+  ...demos('board', 'board', boardDemos),
+  open('board', 'board', 'open', "/board pane with this repository's posts"),
 
   look('fleet-skills', 'tare', 'skills', 'Skills listed', 'type /tare:lean- : five lean-* skills in the typeahead while fleet-skills is on, none while off'),
   open('sdd', 'sdd', 'help', '/sdd help'),

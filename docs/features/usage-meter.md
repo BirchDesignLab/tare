@@ -10,9 +10,9 @@ Level: **core** · on by default at that level and above · override with the `u
 
 | Surface | What it shows |
 |---|---|
-| Status segment | Its part of Tare's one status entry: `44k ctx · $0.02/call · session $0.31 · Nov $12 · cache 41m` |
+| Status segment | Its part of Tare's one status entry: `44k ctx · $0.02/call · session $0.31 · Nov $12 · 5h 22%→15:40 · cache 41m` |
 | Band above the prompt | Alerts that need action: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
-| `/meter` pane | This session, the month, each live session: `api · 120k ctx · warm 38m · next call $0.06 now, $0.30 cold` |
+| `/meter` pane | This session, the limits forecast, the month, each live session: `api · 120k ctx · warm 38m · next call $0.06 now, $0.30 cold` |
 | Turn receipt | A dim line after each turn, never sent to the model: `usage-meter: 5 calls · $0.12 · 1 poll` |
 | Asks | A price before a cache rewrite: `/mcp may rewrite 160k cached tokens, about $0.80. Run it now?` |
 
@@ -46,6 +46,7 @@ In `/config`, under tare. The rows show while the usage meter is on.
 | `usageMeterMonthlyBudgetUsd` | `0` | List-price budget for the month; 0 shows no budget and no pace alert |
 | `usageMeterHandoverTokens` | `150000` | Main-thread context that raises the handover alert |
 | `usageMeterAlertPercent` | `80` | A rate-limit window or spend limit at or above this raises an alert |
+| `usageMeterForecast` | `true` | When the 5h and 7d limits fill at this pace: in the status, `/meter` and the limit alert. Off shows the limits as before |
 | `cacheTtl` | `auto` | Shared with handoff. Main-thread cache TTL: `auto` reads the settings, then learns; or `5m`, `1h` |
 | `usageMeterCacheAlertTokens` | `100000` | Warn about an expiring cache only above this context; also the floor for the keeper and price tags |
 | `usageMeterKeeper` | `by hand` | `by hand` pings only on Keep warm; `auto` also pings on its own (see How it works); `off` never |
@@ -67,16 +68,18 @@ In `/config`, under tare. The rows show while the usage meter is on.
 
 **Spend** is the list-price equivalent, with the cost the engine reports kept beside it. A resumed session adds the engine's figure from its earlier processes (the engine counts each process from zero). A model no price row matches is priced as Opus 5.5; the first call on such a model says so once in a toast, so its figures read as estimates. `usageMeterPriceOverrides` sets a real price.
 
-**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits, and the cache's minutes left once the context is over 20k. Claude Code reports rate limits only on Pro, Max and Ultra plans, or behind a gateway spend limit; elsewhere the segment leaves them out and the `/meter` pane says why. Until a session's first measure, the segment shows the limits another session last saw.
+**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits (with the forecast's fill time, `5h 22%→15:40`, when there is one), and the cache's minutes left once the context is over 20k. Claude Code reports rate limits only on Pro, Max and Ultra plans, or behind a gateway spend limit; elsewhere the segment leaves them out and the `/meter` pane says why. Until a session's first measure, the segment shows the limits another session last saw.
 
 **The band** shows only when something needs action, one toast per crossing, and Hide dismisses a row until it crosses again:
 - context past the handover line, with **Hand off** when the handoff feature is on (it runs handoff directly);
 - a big cache about to expire, with the rebuild cost or when the keeper pings, and **Keep warm** / **Let it go**;
-- a rate limit at `usageMeterAlertPercent` or more;
+- a rate limit at `usageMeterAlertPercent` or more, or one the forecast fills within 30 minutes (`5h limit at 66%, full about 15:40 at this pace, resets 17:00.`);
 - the month on pace over budget;
 - Fable, or effort xhigh or max, on the main thread.
 
 Tare draws one band row at a time, and the meter's alerts rank first: while one is up, inbox-batcher's and lean-gate's rows wait.
+
+**The forecast** (`usageMeterForecast`, on by default). Each session's ledger keeps a reading of the 5h and 7d windows at most every 5 minutes (the newest 24 each, from `session.measure`) and its spend in 5-minute buckets (the newest 12). The percent is the account's, so the readings of every live session's ledger merge into one set: more samples, never a sum. A window shows a fill time only when the last hour holds 3 readings over 10 minutes or more in the current window, the least-squares slope is rising, and the window fills before it resets; otherwise the limit shows as before. `/meter` adds a Limits forecast section: each window with its fill time and pace, or why there is none, and each live session's share of the last hour's spend (`last hour $4.00: api@main 75% · demo (this) 25%`). Off, no reading or bucket is written and every surface is as it was.
 
 **The switchboard** in `/meter` lists every live session on this machine: context, warm minutes left or cold, the next call's price now and cold, idle time, the keeper's plan, with **Keep warm** and **Let go** per row. Holds are files in `<ledger folder>/keeper/<session id>.json`, so any session can set them; each session's keeper obeys its own and clears it at your next prompt there.
 
@@ -99,7 +102,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 
 **`/meter report`** covers spend, tokens, average context, cache hit, subagent and workflow share, commits and lines from `git log`, PRs from `gh`, and spend per commit and per merged PR.
 
-**Demo ids**: `band-handover`, `band-cache`, `band-limit`, `band-budget`, `ask-price`, `ask-cold`, `toast-rebuild`, `receipt`, `notify`. A demo changes nothing real: no ledger, hold or budget write, no ping, no command run.
+**Demo ids**: `band-handover`, `band-cache`, `band-limit`, `band-forecast`, `band-budget`, `ask-price`, `ask-cold`, `toast-rebuild`, `receipt`, `notify`. A demo changes nothing real: no ledger, hold or budget write, no ping, no command run.
 
 </details>
 
@@ -113,6 +116,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 - In a terminal on the 1h TTL, Claude Code's own idle compaction may act before the keeper; turn `idleCompaction` off to let the keeper hold the cache.
 - The budget stop ends the main turn and its running tools; a background subagent or shell started earlier may keep spending (counted, not stopped). A reload restarts its count.
 - A receipt counts calls made while the turn ran, so a background agent's calls land in whichever turn is running. Keeper pings and `/meter ask` are left out.
+- The forecast exists only where Claude Code reports limits (Pro, Max and Ultra); elsewhere it shows nothing. The engine measures after calls, so a quiet account gathers readings only from sessions that are working; ledgers from before the forecast, or written with it off, add none. Its fill times are not yet checked against when windows actually filled. An alert raised by the forecast can come and go as the pace moves around 30 minutes.
 - `/meter ask` sees only the ledgers, not transcripts: it answers what, when and where, not which prompt.
 - A long status entry is cut from the right at 200 characters, where the VS Code panel cuts it too; the meter's segment leads, so it is the last to go. A narrow VS Code panel also stops at two rows.
 - In a terminal the pane opens inline above the prompt; focus it (click, or ctrl+x tab) and scroll with the arrows.

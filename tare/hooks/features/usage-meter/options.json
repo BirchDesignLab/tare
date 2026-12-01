@@ -17,6 +17,12 @@
     "description": "A rate-limit window or spend limit at or above this raises an alert.",
     "default": 80
   },
+  "forecast": {
+    "type": "boolean",
+    "title": "Limit forecast",
+    "description": "From readings of the 5h and 7d limits every 5 minutes, merged across live sessions: when each fills at this pace, in the status (5h 22%→15:40), in /meter, and as the limit alert when under 30 minutes away. Off shows the limits as before.",
+    "default": true
+  },
   "cacheAlertTokens": {
     "type": "number",
     "title": "Cache alert floor (tokens)",

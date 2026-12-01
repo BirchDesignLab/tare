@@ -29,16 +29,17 @@ const fileLine = (today: string): string =>
   `<!-- file: ${today}-<slug> -->\nwhere <slug> is two or three lowercase words joined by hyphens naming the work.`
 
 /** The one user message a fork answers over the session's own cached transcript. */
-export const forkPrompt = (o: { dir: string; today: string; sample?: Sample }): string =>
+export const forkPrompt = (o: { dir: string; today: string; sample?: Sample; rulings?: string }): string =>
   [
     `Write this session's handoff now: the Markdown file a fresh session starts from, saved under ${o.dir}/. Call no tools. Reply with the file alone, no preamble, its first line:`,
     fileLine(o.today),
     '',
     format(o.dir, o.sample, 'this conversation'),
+    ...(o.rulings ? ['', o.rulings] : []),
   ].join('\n')
 
 /** A cold cache or no snapshot to fork: the same ask over a condensed transcript, as one completion. */
-export const transcriptPrompt = (o: { dir: string; today: string; sample?: Sample; transcript: string }): string =>
+export const transcriptPrompt = (o: { dir: string; today: string; sample?: Sample; rulings?: string; transcript: string }): string =>
   [
     '<transcript>',
     o.transcript,
@@ -48,6 +49,7 @@ export const transcriptPrompt = (o: { dir: string; today: string; sample?: Sampl
     fileLine(o.today),
     '',
     format(o.dir, o.sample, 'the transcript'),
+    ...(o.rulings ? ['', o.rulings] : []),
   ].join('\n')
 
 export const TRANSCRIPT_SYSTEM = "You write a coding session's handoff from its transcript, for the next session to start from."

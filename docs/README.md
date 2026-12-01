@@ -8,9 +8,9 @@ One page per feature: what it does, what you see, its command, options and limit
 
 | Level | Pages |
 |---|---|
-| core | [usage-meter](features/usage-meter.md), [lean-gate](features/lean-gate.md), [tiering-guard](features/tiering-guard.md) |
-| flow | [radar](features/radar.md), [papercut](features/papercut.md), [shadow-undo](features/shadow-undo.md), [handoff](features/handoff.md) |
-| fleet | [inbox-batcher](features/inbox-batcher.md), [fleet-skills](features/fleet-skills.md), [sdd](features/sdd.md) |
+| core | [usage-meter](features/usage-meter.md), [lean-gate](features/lean-gate.md), [tiering-guard](features/tiering-guard.md), [sessions](features/sessions.md) |
+| flow | [radar](features/radar.md), [turf](features/turf.md), [fanout](features/fanout.md), [papercut](features/papercut.md), [checks](features/checks.md), [shadow-undo](features/shadow-undo.md), [condense](features/condense.md), [handoff](features/handoff.md) |
+| fleet | [inbox-batcher](features/inbox-batcher.md), [board](features/board.md), [fleet-skills](features/fleet-skills.md), [sdd](features/sdd.md) |
 
 [check-and-doctor.md](features/check-and-doctor.md) covers `/tare check` and `/tare doctor`. Feature icons are in [features/assets/](features/assets).
 

@@ -104,6 +104,12 @@ export type Hold = { hold: 'warm' | 'let-go' | null; at: number }
 
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
+/** One reading of a 5h or 7d window for the forecast: at most one per window every 5 minutes, the newest 24 each. */
+export type TrailSample = { kind: string; at: number; pct: number }
+
+/** List-price spend in the 5-minute bucket that starts at `at`: the newest 12, an hour. */
+export type BurnBucket = { at: number; cost: number }
+
 export type Ledger = {
   v: 1
   /** `backfill`: built from the transcripts by `/meter backfill`; absent: recorded live. */
@@ -150,6 +156,9 @@ export type Ledger = {
   /** Absent on ledgers written before 1.2.0 and on backfilled ones. */
   waste?: Waste
   keeper?: Keeper
+  /** The forecast's readings and spend: absent on older ledgers and while the forecast is off. */
+  trail?: TrailSample[]
+  burn?: BurnBucket[]
 }
 
 /** `actions`: the cache alert's Keep warm and Let it go, the handover's Hand off (with Hide), in place of Hide. */
@@ -179,6 +188,9 @@ export type LiveRow = {
   keeperReason?: string
   keeperNextAt?: number
   work?: { agents: number; shells: number }
+  /** The session's forecast readings and spend, merged with this session's. */
+  trail?: TrailSample[]
+  burn?: BurnBucket[]
 }
 
 /** `/meter waste`: the month's waste from every live-recorded ledger, this session's added live. */
@@ -279,6 +291,15 @@ export type Answers = {
   isFresh: boolean
 }
 
+/** One thing /lean audit found in an instruction file: a dead path or command, or a line said again. */
+export type AuditFinding = { kind: 'path' | 'command' | 'duplicate'; line: number; text: string }
+
+/** One instruction file loaded into every request, as /lean audit read it. */
+export type AuditFile = { path: string; label: string; chars: number; findings: AuditFinding[] }
+
+/** /lean audit's result: files biggest first, their characters in all, and what it could not check. */
+export type AuditView = { files: AuditFile[]; chars: number; notes: string[]; isDemo?: boolean }
+
 // ---- tiering-guard
 // tiering-guard's $.state values: this session's subagent model mix, which the status segment shows.
 
@@ -291,6 +312,31 @@ export type Mix = {
   routed?: number
   /** Dispatches refused (no model under refuse, Fable, effort). */
   refused: number
+}
+
+// ---- sessions
+// sessions' $.state values: the rows the /sessions pane draws, read from the presence files when it opens.
+
+/** One row of the pane. */
+export type SessionsRow = {
+  /** The session id. */
+  id: string
+  /** label (or folder) · branch · ctx · idle · CI, or for a recent one: what, branch, when it went. */
+  line: string
+  /** The last answer, while prompt text is kept. */
+  say?: string
+  /** A recent session: `cd <cwd>; claude --resume <id>`. */
+  resume?: string
+  /** The handoff it published, if any. */
+  handoff?: string
+}
+
+/** The pane's two sections. */
+export type SessionsView = {
+  /** When it was read (ms). */
+  at: number
+  live: SessionsRow[]
+  recent: SessionsRow[]
 }
 
 // ---- radar
@@ -419,6 +465,34 @@ export type InboxBatcherDemo = {
   status: Held[] | null
 }
 
+// ---- board
+// board's $.state values: the posts the /board pane draws, read from the board files when it opens.
+
+/** One post, one line of a session's `<session id>.jsonl`. */
+export type BoardPost = {
+  /** When it was posted (ms). */
+  at: number
+  sessionId: string
+  /** The session's label from its presence file, else its folder name. */
+  label: string
+  branch?: string
+  kind: 'status' | 'ask' | 'ruling' | 'done' | 'note'
+  /** 2,000 characters at most. */
+  text: string
+}
+
+/** What the pane shows. */
+export type BoardView = {
+  /** When it was read (ms). */
+  at: number
+  /** The repository's folder name, for the title. */
+  repo: string
+  /** A kind, or '' for all. */
+  filter: string
+  /** Oldest first, as merged; the pane draws them newest first. */
+  posts: BoardPost[]
+}
+
 // ---- _probe
 // The probe's $.state values: how often /probe ran this session.
 
@@ -452,11 +526,19 @@ declare module 'claude-code' {
       /** Groups turned on or off since the last prompt, to be told beside the next. */
       pending: { key: string; isOn: boolean }[]
       answers: Answers | null
+      /** The last /lean audit (or its demo), for its pane. */
+      leanGateAudit: AuditView | null
       // tiering-guard
       mix: Mix
+      // sessions
+      sessionsView: SessionsView | null
+      /** /sessions demo pane: sample rows the pane shows in place of the real ones. */
+      sessionsDemo: SessionsView | null
       // radar
       told: Told
       stake: Stake
+      /** Files (repo-relative, lower case) whose overlap with another worktree this session was already told of. */
+      radarOverlapTold: string[]
       // shadow-undo
       snaps: Snap[]
       preview: Preview | null
@@ -472,6 +554,10 @@ declare module 'claude-code' {
       manager: boolean
       inboxBatcherHeld: Held[]
       inboxBatcherDemo: InboxBatcherDemo
+      // board
+      boardView: BoardView | null
+      /** /board demo pane: sample posts the pane shows in place of the real ones. */
+      boardDemo: BoardView | null
       // _probe
       /** /probe runs this session. */
       probeCount: number

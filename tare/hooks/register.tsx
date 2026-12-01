@@ -28,11 +28,17 @@ import { HELP, VERSION, levelByHand, overviewText, parseArgs, setLevel } from '.
 import { band as usageMeterBand, register as usageMeterFeature } from './features/usage-meter/index'
 import { band as leanGateBand, register as leanGateFeature } from './features/lean-gate/index'
 import { register as tieringGuardFeature } from './features/tiering-guard/index'
+import { register as sessionsFeature } from './features/sessions/index'
 import { register as radarFeature } from './features/radar/index'
+import { register as turfFeature } from './features/turf/index'
+import { register as fanoutFeature } from './features/fanout/index'
 import { register as papercutFeature } from './features/papercut/index'
+import { register as checksFeature } from './features/checks/index'
 import { register as shadowUndoFeature } from './features/shadow-undo/index'
+import { register as condenseFeature } from './features/condense/index'
 import { register as handoffFeature } from './features/handoff/index'
 import { band as inboxBatcherBand, register as inboxBatcherFeature } from './features/inbox-batcher/index'
+import { register as boardFeature } from './features/board/index'
 import { register as fleetSkillsFeature } from './features/fleet-skills/index'
 import { register as sddFeature } from './features/sdd/index'
 import { register as probeFeature } from './features/_probe/index'
@@ -211,9 +217,24 @@ export const register: Register = (on, options) => {
     fail('tiering-guard', err)
   }
   try {
+    if (wants('sessions')) sessionsFeature(on, own('sessions'), ctx('sessions'))
+  } catch (err) {
+    fail('sessions', err)
+  }
+  try {
     if (wants('radar')) radarFeature(on, own('radar'), ctx('radar'))
   } catch (err) {
     fail('radar', err)
+  }
+  try {
+    if (wants('turf')) turfFeature(on, own('turf'), ctx('turf'))
+  } catch (err) {
+    fail('turf', err)
+  }
+  try {
+    if (wants('fanout')) fanoutFeature(on, own('fanout'), ctx('fanout'))
+  } catch (err) {
+    fail('fanout', err)
   }
   try {
     if (wants('papercut')) papercutFeature(on, own('papercut'), ctx('papercut'))
@@ -221,9 +242,19 @@ export const register: Register = (on, options) => {
     fail('papercut', err)
   }
   try {
+    if (wants('checks')) checksFeature(on, own('checks'), ctx('checks'))
+  } catch (err) {
+    fail('checks', err)
+  }
+  try {
     if (wants('shadow-undo')) shadowUndoFeature(on, own('shadow-undo'), ctx('shadow-undo'))
   } catch (err) {
     fail('shadow-undo', err)
+  }
+  try {
+    if (wants('condense')) condenseFeature(on, own('condense'), ctx('condense'))
+  } catch (err) {
+    fail('condense', err)
   }
   try {
     if (wants('handoff')) handoffFeature(on, own('handoff'), ctx('handoff'))
@@ -234,6 +265,11 @@ export const register: Register = (on, options) => {
     if (wants('inbox-batcher')) inboxBatcherFeature(on, own('inbox-batcher'), ctx('inbox-batcher'))
   } catch (err) {
     fail('inbox-batcher', err)
+  }
+  try {
+    if (wants('board')) boardFeature(on, own('board'), ctx('board'))
+  } catch (err) {
+    fail('board', err)
   }
   try {
     if (wants('fleet-skills')) fleetSkillsFeature(on, own('fleet-skills'), ctx('fleet-skills'))

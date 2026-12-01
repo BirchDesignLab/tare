@@ -108,7 +108,7 @@ test('/meter demo alone and an unknown id answer the list of ids', solo('usage-m
   world(on)
   mock.clock(on, { now: OCT_22 })
   await $.session.start(START)
-  const list = 'demo ids: band-handover, band-cache, band-limit, band-budget, ask-price, ask-cold, toast-rebuild, receipt, notify; off clears.'
+  const list = 'demo ids: band-handover, band-cache, band-limit, band-forecast, band-budget, ask-price, ask-cold, toast-rebuild, receipt, notify; off clears.'
   expect(await meter($, 'demo')).toBe(list)
   expect(await meter($, 'demo nope')).toBe(list)
 })
@@ -154,6 +154,8 @@ test('band-limit and band-budget: one demo row at a time; Hide and demo off clea
   await meter($, 'demo band-limit')
   const ui = await $.ui.mount(BAND)
   expect((await ui.find({ type: 'Text', text: /limit at/ }))?.text).toMatch(/^usage-meter: 5h limit at 86%, resets \d\d:\d\d\. \(demo\)$/)
+  await meter($, 'demo band-forecast')
+  expect((await ui.find({ type: 'Text', text: /limit at/ }))?.text).toMatch(/^usage-meter: 5h limit at 64%, full about \d\d:\d\d at this pace, resets \d\d:\d\d\. \(demo\)$/)
   await meter($, 'demo band-budget')
   expect(await ui.find({ type: 'Text', text: /limit at/ })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /on pace/ }))?.text).toBe(

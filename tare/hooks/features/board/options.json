@@ -1,0 +1,8 @@
+{
+  "files": {
+    "type": "string",
+    "title": "Files the board replaces",
+    "description": "Globs, separated by commas (relative to the session's folder; no slash matches the file name anywhere), e.g. STATUS.md. An Edit or Write to a matching file is refused with one line telling the model to post to the board instead. Empty: nothing is refused.",
+    "default": ""
+  }
+}

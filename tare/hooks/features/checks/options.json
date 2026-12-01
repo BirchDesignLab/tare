@@ -1,0 +1,32 @@
+{
+  "edit": {
+    "type": "string",
+    "title": "Check after an edit",
+    "description": "JSON: a glob (relative to the session's folder; no slash matches the file name anywhere) to a command as an argv array, {file} standing for the edited file. Example: {\"**/*.ts\": [\"npx\", \"tsc\", \"--noEmit\", \"{file}\"]}. After an Edit or Write on a matching file the command runs, with no shell; a non-zero exit adds its last 20 lines to the tool result. Empty: nothing runs.",
+    "default": ""
+  },
+  "editTimeoutSeconds": {
+    "type": "number",
+    "title": "Check time limit (seconds)",
+    "description": "Each check may run this long; past it the edit stands and the model is told once per command per session. Every Edit on a matching file waits for its check, up to this long.",
+    "default": 20
+  },
+  "done": {
+    "type": "string",
+    "title": "Check when a turn is done",
+    "description": "JSON: a command as an argv array, for example [\"npm\", \"test\"]. When a turn that edited a file ends with an answer, it runs in the session's folder, with no shell. A pass is a toast. A failure starts a follow-up turn carrying its last 40 lines: that turn costs tokens you did not type, at most checksDoneRetries of them per prompt you type. Empty: nothing runs.",
+    "default": ""
+  },
+  "doneTimeoutSeconds": {
+    "type": "number",
+    "title": "Done check time limit (seconds)",
+    "description": "The done check may run this long; past it you are told once per session and no turn starts.",
+    "default": 120
+  },
+  "doneRetries": {
+    "type": "number",
+    "title": "Done check follow-up turns",
+    "description": "At most this many follow-up turns per prompt you type (0 to 5), each costing tokens you did not type; then a toast says the check still fails. 0: a failure is only a toast.",
+    "default": 1
+  }
+}

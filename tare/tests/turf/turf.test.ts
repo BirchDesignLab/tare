@@ -1,0 +1,314 @@
+// turf's tests: tare with turf on (and sessions beside it, which carries turf's fields to the presence file).
+
+import type { On } from 'claude-code'
+import { describe, expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import { classifyGit } from '../../hooks/features/turf/git'
+import { namesPath, relPath, touch } from '../../hooks/features/turf/policy'
+import { forgetPeers } from '../../hooks/shared/peers'
+import type { Peer } from '../../hooks/shared/peers'
+import { also, solo } from '../solo'
+
+const MINUTE = 60_000
+const NOW = Date.UTC(2026, 11, 1, 18, 0)
+const ROOT = 'C:/Users/dev/.claude/tare/sessions'
+const OWN = `${ROOT}/2026-12/sess-1.json`
+const TREE = 'C:/git/demo-wt'
+const START = { cwd: 'C:\\git\\demo-wt', surface: 'desktop', isInteractive: true } as const
+const FILE = 'C:\\git\\demo-wt\\src\\a.ts'
+
+const turf = (opts: Parameters<typeof solo>[1] = {}) => also(solo('turf', opts), 'sessions')
+
+const peer = (o: Partial<Peer> & { sessionId: string }): Peer => ({
+  v: 1,
+  startedAt: NOW - 60 * MINUTE,
+  aliveAt: NOW - MINUTE,
+  cwd: TREE,
+  tree: TREE,
+  repo: 'C:/git/demo',
+  branch: 'lane-a',
+  label: '',
+  lastPrompt: '',
+  lastPromptAt: 0,
+  lastSay: '',
+  turn: 'running',
+  turnAt: NOW - MINUTE,
+  pub: {},
+  ...o,
+})
+
+/** A peer in this tree that touched src/a.ts `ago` ms before NOW. */
+const toucher = (ago: number, o: Partial<Peer> = {}): Peer => peer({ sessionId: 'a', pub: { turf: { touched: { 'src/a.ts': NOW - ago }, hits: 0 } }, ...o })
+
+type World = {
+  files: Map<string, string>
+  ran: string[]
+  asked: string[]
+  toasts: string[]
+  status: (string | undefined)[]
+  /** Tools the engine refuses. */
+  refuse: Set<string>
+  /** session.id throws once set (the engine failing under turf). */
+  boom: boolean
+}
+
+/** `answer`: the person's pick, or null for nobody to ask. */
+const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => null): World => {
+  forgetPeers()
+  const w: World = { files: new Map(), ran: [], asked: [], toasts: [], status: [], refuse: new Set(), boom: false }
+  for (const p of peers) w.files.set(`${ROOT}/2026-12/${p.sessionId}.json`, JSON.stringify(p))
+  mock.store(on, { welcomed: ['sessions', 'turf'] })
+  mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.id', () => {
+    if (w.boom) throw new Error('boom')
+    return { value: 'sess-1' }
+  })
+  on('session.cwd', () => ({ value: START.cwd }))
+  on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
+  on('command.list', () => ({ value: [] as never }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: `${TREE}\nfeat/x\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const key = (path: string) => path.replace(/\\/g, '/')
+  on('fs.read', (_, e) => {
+    const text = w.files.get(key(e.path))
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
+  })
+  on('fs.write', (_, e) => {
+    w.files.set(key(e.path), e.text)
+    return { value: undefined }
+  })
+  on('fs.list', (_, e) => {
+    const dir = `${key(e.path)}/`
+    const names = [...w.files.keys()].filter(p => p.startsWith(dir) && !p.slice(dir.length).includes('/'))
+    return { value: names.map(p => ({ name: p.slice(dir.length), kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })) }
+  })
+  on('ui.status', (_, e) => {
+    w.status.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.toast', (_, e) => {
+    w.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.log', () => ({ value: undefined }))
+  on('tool.call', (_, e) => {
+    if (e.tool === 'AskUserQuestion') {
+      const question = e.questions[0]?.question ?? ''
+      w.asked.push(question)
+      const pick = answer()
+      return pick === null ? { deny: 'nobody to ask' } : { result: { questions: e.questions, answers: { [question]: pick } } }
+    }
+    if (w.refuse.has(e.tool)) return { deny: 'refused' }
+    w.ran.push(e.tool === 'Bash' ? `Bash ${e.command}` : e.tool)
+    return { result: {}, text: 'ok' } as never
+  })
+  return w
+}
+
+type Out = { deny?: string; context?: readonly string[] }
+const edit = async ($: Engine, file = FILE): Promise<Out> => (await $.tool.call({ tool: 'Edit', file_path: file, old_string: 'a', new_string: 'b' } as never)) as Out
+const bash = async ($: Engine, command: string): Promise<Out> => (await $.tool.call({ tool: 'Bash', command } as never)) as Out
+const said = (o: Out): string => (o.context ?? []).filter(l => l.startsWith('turf')).join('\n')
+const own = (w: World): Peer => JSON.parse(w.files.get(OWN) ?? 'null') as Peer
+
+describe('pure parts', () => {
+  test('the git commands that can take a peer’s work, and the ones that cannot', solo('turf'), () => {
+    const risky = [
+      'git stash',
+      'git stash push -m wip',
+      'git stash pop',
+      'git reset --hard HEAD~1',
+      'git clean -fd',
+      'git clean --force',
+      'git checkout -- src/a.ts',
+      'git checkout .',
+      'git restore src/a.ts',
+      'git pull --rebase',
+      'git rebase main',
+      'git add -A',
+      'git add .',
+      'git add -u',
+      'git commit -am "wip"',
+      'git commit --all -m x',
+      'git switch main',
+      'git checkout main',
+      'cd sub && git -C .. stash',
+      'git --no-pager reset --hard',
+    ]
+    for (const c of risky) expect(classifyGit(c), c).not.toBeNull()
+    const safe = [
+      'git stash list',
+      'git stash show -p',
+      'git reset HEAD src/a.ts',
+      'git clean -n',
+      'git pull',
+      'git add src/a.ts',
+      'git commit -m "x"',
+      'git status',
+      'git log --oneline',
+      'git diff',
+      'git checkout',
+      'git rebase --abort',
+      'echo git stash',
+      'git commit -m "git stash"',
+    ]
+    for (const c of safe) expect(classifyGit(c), c).toBeNull()
+  })
+
+  test('paths: relative to the tree, newest 300 kept, named in a command as a whole path', solo('turf'), () => {
+    expect(relPath(TREE, 'C:\\Git\\demo-wt\\src\\a.ts')).toBe('src/a.ts')
+    expect(relPath(TREE, 'C:/git/demo-wt2/src/a.ts')).toBeUndefined()
+    expect(relPath(TREE, 'D:/elsewhere/a.ts')).toBeUndefined()
+    let m: Record<string, number> = {}
+    for (let i = 0; i < 305; i++) m = touch(m, `f${i}`, i)
+    m = touch(m, 'f10', 999)
+    expect(Object.keys(m)).toHaveLength(300)
+    expect(m.f0).toBeUndefined()
+    expect(m.f10).toBe(999)
+    expect(Object.keys(m).at(-1)).toBe('f10')
+    expect(namesPath('sed -i s/a/b/ src/a.ts', 'src/a.ts')).toBe(true)
+    expect(namesPath('rm "src\\a.ts"', 'src/a.ts')).toBe(true)
+    expect(namesPath('rm src/a.tsx', 'src/a.ts')).toBe(false)
+    expect(namesPath('rm lib/src/a.ts', 'src/a.ts')).toBe(false)
+  })
+})
+
+test('publish reaches the presence file: an Edit puts the path and its time under pub.turf', turf(), async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  await $.session.start(START)
+  expect((await edit($)).deny).toBeUndefined()
+  await $.tool.call({ tool: 'Write', file_path: 'C:/git/demo-wt/README.md', content: 'x' } as never)
+  // Outside the tree: not recorded.
+  await edit($, 'C:/elsewhere/b.ts')
+  await clock.advance(15_000)
+  expect(own(w).pub.turf).toEqual({ touched: { 'src/a.ts': NOW, 'README.md': NOW }, hits: 0 })
+})
+
+test('a failed or refused write is not recorded; shell writes are checked, not recorded', turf(), async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.refuse.add('Edit')
+  await $.session.start(START)
+  await edit($)
+  await bash($, 'echo x > src/b.ts')
+  await clock.advance(15_000)
+  expect(own(w).pub.turf).toBeUndefined()
+})
+
+test('sessions off: turf is inert and says so once', solo('turf'), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(3 * MINUTE)])
+  await $.session.start(START)
+  expect(said(await edit($))).toBe('')
+  expect(said(await bash($, 'git stash'))).toBe('')
+  expect(w.toasts.filter(t => t.includes('turf'))).toHaveLength(1)
+  expect(w.toasts.find(t => t.includes('turf'))).toContain('sessions')
+})
+
+test('a live peer in this tree touched the path: one note naming it, once per path per turn', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(3 * MINUTE)])
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  const first = said(await edit($))
+  expect(first).toContain('lane-a')
+  expect(first).toContain('src/a.ts')
+  expect(first).toContain('3m ago')
+  expect(first).toContain('re-read')
+  expect(said(await edit($))).toBe('')
+  await $.turn.start({ text: 'again', turnId: 't2' })
+  expect(said(await edit($))).toContain('lane-a')
+  expect(w.ran.filter(t => t === 'Edit')).toHaveLength(3)
+  expect(w.status.at(-1)).toBe('1 peer here')
+})
+
+test('no note for a peer in another worktree, a stale touch, or an ended peer', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [
+    toucher(3 * MINUTE, { sessionId: 'b', tree: 'C:/git/demo' }),
+    toucher(20 * MINUTE, { sessionId: 'c' }),
+    toucher(3 * MINUTE, { sessionId: 'd', endedAt: NOW - MINUTE }),
+  ])
+  await $.session.start(START)
+  expect(said(await edit($))).toBe('')
+})
+
+test('edits off: no note', turf({ edits: 'off' }), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [toucher(3 * MINUTE)])
+  await $.session.start(START)
+  expect(said(await edit($))).toBe('')
+})
+
+test('a shell command naming a peer’s path gets the note; a read-only one does not', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [toucher(3 * MINUTE)])
+  await $.session.start(START)
+  expect(said(await bash($, 'cat src/a.ts'))).toBe('')
+  expect(said(await bash($, 'sed -i s/a/b/ src/a.ts'))).toContain('src/a.ts')
+})
+
+test('git: a command that can take a peer’s work gets a note while a peer is live in this tree; a safe one none', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [peer({ sessionId: 'a', label: 'build the radar' })])
+  await $.session.start(START)
+  expect(said(await bash($, 'git stash list'))).toBe('')
+  const note = said(await bash($, 'git stash'))
+  expect(note).toContain('build the radar')
+  expect(note).toContain('stash')
+  expect(said(await bash($, 'git stash'))).toBe('')
+  expect(w.ran).toEqual(['Bash git stash list', 'Bash git stash', 'Bash git stash'])
+})
+
+test('git: no note when the only live peer works in another tree', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [peer({ sessionId: 'a', tree: 'C:/git/demo' })])
+  await $.session.start(START)
+  expect(said(await bash($, 'git reset --hard'))).toBe('')
+})
+
+test('git ask: the person picks; nobody to ask refuses naming the peer and # turf-ok, which lets one through', turf({ git: 'ask' }), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  let pick: string | null = "Don't run"
+  const w = world(on, [peer({ sessionId: 'a' })], () => pick)
+  await $.session.start(START)
+  expect((await bash($, 'git reset --hard')).deny).toContain("Don't run")
+  pick = null
+  const refused = (await bash($, 'git reset --hard')).deny ?? ''
+  expect(refused).toContain('lane-a')
+  expect(refused).toContain('# turf-ok')
+  expect((await bash($, 'git reset --hard # turf-ok')).deny).toBeUndefined()
+  pick = 'Run'
+  expect((await bash($, 'git clean -fd')).deny).toBeUndefined()
+  expect(w.asked).toHaveLength(3)
+  expect(w.ran).toEqual(['Bash git reset --hard # turf-ok', 'Bash git clean -fd'])
+})
+
+test('edits ask: Skip refuses; nobody to ask refuses once, the retry on that path runs', turf({ edits: 'ask' }), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  let pick: string | null = 'Skip'
+  const w = world(on, [toucher(3 * MINUTE)], () => pick)
+  await $.session.start(START)
+  expect((await edit($)).deny).toContain('Skip')
+  pick = null
+  const refused = (await edit($)).deny ?? ''
+  expect(refused).toContain('lane-a')
+  expect(refused).toContain('src/a.ts')
+  expect((await edit($)).deny).toBeUndefined()
+  expect(w.ran.filter(t => t === 'Edit')).toHaveLength(1)
+})
+
+test('a throw inside turf fails open: the call runs', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(3 * MINUTE)])
+  await $.session.start(START)
+  w.boom = true
+  forgetPeers()
+  expect((await edit($)).deny).toBeUndefined()
+  expect((await bash($, 'git stash')).deny).toBeUndefined()
+  expect(w.ran).toEqual(['Edit', 'Bash git stash'])
+})

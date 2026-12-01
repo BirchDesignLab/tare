@@ -4,6 +4,32 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.2.0] 2026-12-01: sessions, turf, fan-out, checks, condense and a board
+
+Six features and five additions to existing ones. Each has tests. What is on by default: sessions (core), turf, fanout's notes, the usage-meter forecast and radar's overlap line. What does nothing until you set it: checks (needs `checksEdit` or `checksDone`), condense (`condenseMode`), fanout's caps (0), handoff's loop breaker (`handoffLoopCompactions` 0), board's refused files (`boardFiles` empty), and the `## Rulings` section (until you run `/rule`).
+
+### Added
+
+- sessions (core): each session keeps a small presence file under `<Claude config dir>/tare/sessions/`; `/sessions` lists the live ones and how to resume the recent ones. Prompt text is kept in the file only with `sessionsPrompts` on, which is off by default.
+- turf (flow, needs sessions): a note on the result of an edit or a writing shell command when another live session in the same work tree touched that path recently, and when a git command can take its work (`git stash`, `reset --hard` and the like); a `2 peers here` status segment. `turfEdits` and `turfGit` are `note` by default; `ask` asks, or refuses when nobody can be asked; `# turf-ok` skips the check.
+- fanout (flow): counts the main thread's subagents and what their reports cost the context; a toast and a line on the next Agent result before a fan-out passes `fanoutLineK`, a note on a report over `fanoutReturnWarnTokens`, a ledger of report sizes. `fanoutMaxConcurrent` and `fanoutMaxPerTurn` cap spawns and are 0 (no cap).
+- checks (flow): runs the check you set in `checksEdit` after each Edit or Write on a matching file; a failure's last 20 lines reach the model in the same turn. With `checksDone` set, a done gate runs your test command when a turn that edited ends, and a failure starts follow-up turns, at most `checksDoneRetries` (1) per prompt you type; those turns cost tokens you did not type. Inert until a setting is set, whatever the level.
+- condense (flow): a long passing test, lint or build run reaches the model as its first 5 and last 20 lines, with the whole output saved to a file it can read. Off until `condenseMode` is `on`; `# condense-off` on a command keeps that run whole.
+- board (fleet): an append-only board per repository. Each session posts status, asks and rulings to its own file; `/board` and two deferred tools, `mcp__tare__board_post` and `mcp__tare__board_read`, read them merged; `/board export <path>` writes Markdown. `boardFiles` refuses an Edit or Write to the shared status files you list.
+- usage-meter: a limit forecast. The status segment, `/meter` and the limit alert say when the 5h and 7d windows fill at this pace (`5h 22%→15:40`), and `/meter` shows each live session's share of the last hour's spend. `usageMeterForecast` turns it off.
+- handoff: `/rule <text>` records a ruling that compaction, both handoff writers and `/clear` carry word for word in a `## Rulings` section. A saved handoff's path is published to the sessions pane.
+- handoff: a loop breaker. `handoffLoopCompactions` automatic compactions in a row, each under `handoffLoopCalls` calls after the last with no prompt typed between, end the turn and name `/handoff transcript`. Off by default (0).
+- lean-gate: `/lean audit` weighs the instruction files loaded into every request and names dead paths, unknown `npm run` scripts and commands, and repeated lines. It changes nothing and costs no tokens.
+- radar: the first Edit or Write on a file another worktree's branch also changed gets one line naming the branch (file names only, not hunks). `radarOverlap` (on) and `radarOverlapBase` set it; `/radar` counts the shared files. radar publishes its PR and CI to the sessions pane.
+- scripts: `scripts/analysis/compaction-loops.mjs` counts sessions with repeated automatic compactions inside a few calls (the number behind the loop breaker's default); `scripts/analysis/lookup-turns.mjs` prices main-thread turns that only looked things up, on the model used and on Sonnet and Haiku.
+
+### Changed
+
+- `/tare check` gains a row for each new surface: the sessions and board panes, the `/lean audit` pane, the forecast band, and turf, fanout, checks and condense notes.
+- fleet-skills: `lean-manager` and `lean-handoff` say to post rulings and status to the board when its tools are listed.
+- docs: the new features have their own pages; the README, the plugin's page, SECURITY.md and the feature guide list them.
+- condense's page notes a known limit: a condensed shell result loses its read-only flag (Claude Code sets it only on its own results, never on a hook's), so radar counts that call as a write; the runs condense cuts (tests, lints, builds) are rarely held read-only in the first place.
+
 ## [1.1.3] 2026-12-01: in step with the current engine
 
 From a check of the plugin against Claude Code's current docs. Nothing here uses an engine API newer than 2.1.311.
