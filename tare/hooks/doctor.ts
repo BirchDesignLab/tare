@@ -129,6 +129,19 @@ export const oldPluginsFinding = (installed: readonly string[], enabled: Readonl
 
 export const pricesFinding = (asOf: string): Finding => ({ level: 'ok', what: 'prices', text: `list prices as of ${asOf} (scripts/pricing/prices.json)` })
 
+/**
+ * A pointer, not a probe. Where Claude Code's built-in guard (cc-plugin-sec-default) loads, on a Team or Enterprise
+ * /login or a machine with managed settings or managed-mcp.json, a user-installed mod's hooks on some events never run
+ * (code.claude.com/docs/en/plugins/mods/admin, "Know which hooks of a user's mod don't run"). The engine gives a mod no
+ * reliable way to tell: no API names the guard or the seat, and $.session.identity() is refused to a user-tier caller
+ * by privacy as well as by the guard. /plugin shows the engine's own note, so the doctor says where to read what stops.
+ */
+export const seatFinding = (): Finding => ({
+  level: 'ok',
+  what: 'work seat',
+  text: 'on a Team or Enterprise login, or with managed settings, some of tare\'s hooks do not run, and tare cannot tell from here (/plugin notes it): see "On a Team or Enterprise seat" in tare\'s README',
+})
+
 const MARK = { ok: 'ok  ', warn: 'warn', fail: 'FAIL' } as const
 
 export const doctorText = (version: string, findings: readonly Finding[]): string => {
@@ -212,5 +225,6 @@ export async function runDoctor($: Probe, input: DoctorInput): Promise<string> {
   const enabled = enabledRaw !== null && typeof enabledRaw === 'object' ? (enabledRaw as Record<string, unknown>) : undefined
   findings.push(oldPluginsFinding(installed, enabled))
   findings.push(pricesFinding(PRICES_AS_OF))
+  findings.push(seatFinding())
   return doctorText(input.version, findings)
 }

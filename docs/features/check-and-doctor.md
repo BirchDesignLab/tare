@@ -63,6 +63,7 @@ Results are kept in Tare's store by check and by surface (terminal or desktop, f
 | ledger | usage-meter's ledger folder (`usageMeterLedgerDir`, else `<Claude config dir>/usage-meter`) is writable |
 | old plugins | The separately installed plugins Tare replaces: still enabled, their hooks run beside Tare's |
 | prices | The date of the list-price table the cost figures use |
+| work seat | Always `ok`: a pointer, not a probe. On a Team or Enterprise login, or with managed settings, some of Tare's hooks do not run, and a mod cannot tell; it points to [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat) |
 
 </details>
 

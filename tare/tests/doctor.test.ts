@@ -159,6 +159,7 @@ test('/tare doctor on a sound machine: every line ok, the ledger probe written i
     '  ok   ledger: C:/Users/dev/.claude/usage-meter is writable',
     '  ok   old plugins: none of generic-build-tools installed',
     `  ok   prices: list prices as of ${PRICES_AS_OF} (scripts/pricing/prices.json)`,
+    '  ok   work seat: on a Team or Enterprise login, or with managed settings, some of tare\'s hooks do not run, and tare cannot tell from here (/plugin notes it): see "On a Team or Enterprise seat" in tare\'s README',
   ])
   expect(written).toEqual(['C:/Users/dev/.claude/usage-meter/.tare-doctor'])
 })
