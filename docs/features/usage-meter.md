@@ -81,7 +81,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 **The switchboard** in `/meter` lists every live session on this machine: context, warm minutes left or cold, the next call's price now and cold, idle time, the keeper's plan, with **Keep warm** and **Let go** per row. Holds are files in `<ledger folder>/keeper/<session id>.json`, so any session can set them; each session's keeper obeys its own and clears it at your next prompt there.
 
 **The keeper** pings with `$.model.fork`: one tool-less question over the session's own transcript, answered with one word that never enters the conversation. The cache serves it, and the read restarts the cache's TTL clock. Each ping is priced in the ledger.
-- `by hand` (default): pings only after **Keep warm**, five minutes before a 1h cache lapses (one minute before a 5m one), at most 12 pings a gap.
+- `by hand` (default): pings only after **Keep warm**, five minutes before a 1h cache lapses (one minute before a 5m one), at most 12 pings per Keep warm. A turn you did not type (a plugin wake-up, a digest) does not reset that count; pressing Keep warm again does.
 - `auto`: also pings, between turns and on contexts over `usageMeterCacheAlertTokens`, when something says you are coming back: background work this session started is still running, you are typing, or (1h only) it is one of your usual hours, learned from when you prompt (at most `usageMeterKeeperGapPings` a gap).
 - Always: at most 24 pings a session a day; a ping that finds no cache stops the keeper for that gap.
 

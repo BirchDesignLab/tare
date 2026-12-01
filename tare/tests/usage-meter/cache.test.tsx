@@ -70,6 +70,18 @@ describe('keeper plan', () => {
     expect(plan({ ...byHand, hold: 'warm', now: OCT_22 + 55.5 * MINUTE }).ping).toBe(true)
   })
 
+  test('a Keep warm gets 12 pings once: a real call ending the gap does not hand it 12 more', solo('usage-meter'), () => {
+    const due = { policy: 'by hand' as const, hold: 'warm' as const, now: OCT_22 + 55.5 * MINUTE }
+    // Eleven sent on this hold, the gap count back at zero after a call nobody typed: one left.
+    expect(plan({ ...due, gapPings: 0, holdPings: 11 }).ping).toBe(true)
+    expect(plan({ ...due, gapPings: 0, holdPings: 12 })).toEqual({ ping: false, willPing: false, reason: 'kept warm: 12 pings on this Keep warm' })
+    // The gap count no longer caps a hold, and a hold with no count yet starts at none.
+    expect(plan({ ...due, gapPings: 12, holdPings: 3 }).ping).toBe(true)
+    expect(plan({ ...due, gapPings: 12 }).ping).toBe(true)
+    // Work running under auto is still capped by the gap.
+    expect(plan({ now: OCT_22 + 55.5 * MINUTE, work: { agents: 1, shells: 0 }, gapPings: 12, isUsualHour: false }).reason).toBe('work running: 12 pings this gap')
+  })
+
   test('a 5m cache is pinged only while work runs; typing near the lapse pings at once', solo('usage-meter'), () => {
     expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE }).reason).toBe('no work running')
     expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE, work: { agents: 0, shells: 1 } }).ping).toBe(true)
@@ -268,6 +280,36 @@ test('Keep warm (a hold file) is what makes the by-hand keeper ping', solo('usag
   files.set(HOLD_PATH, JSON.stringify({ hold: 'warm', at: OCT_22 + MINUTE } satisfies Hold))
   await clock.advance(56 * MINUTE)
   expect(forks).toBe(1)
+})
+
+// A turn nobody typed (a plugin's wake-up, a digest) is a real call: it ends the idle gap, but the person is not
+// back, so the hold stays and its pings keep counting. On a 5m cache so the test walks minutes, not hours.
+const FIVE_MINUTE_CACHE = { options: { ...solo('usage-meter').options, cacheTtl: '5m' } }
+
+test('a call nobody typed ends the gap but not the count of pings on a Keep warm', FIVE_MINUTE_CACHE, async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD, WARM])
+  let forks = 0
+  on('model.fork', () => {
+    forks += 1
+
+    return { value: { isAnswered: true, text: 'ok', usage: WARM } }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  files.set(HOLD_PATH, JSON.stringify({ hold: 'warm', at: OCT_22 + 10_000 } satisfies Hold))
+  await clock.advance(4.5 * MINUTE)
+  expect(forks).toBe(1)
+  await step($, 't2')
+  await clock.advance(4.5 * MINUTE)
+  expect(forks).toBe(2)
+  const keeper = ledgerOf(files).keeper
+  expect(keeper?.gapPings).toBe(1)
+  expect(keeper?.holdPings).toBe(2)
+  expect(keeper?.holdAt).toBe(OCT_22 + 10_000)
 })
 
 test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', solo('usage-meter', { keeper: 'auto' }), async ($, on) => {

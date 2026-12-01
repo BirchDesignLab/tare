@@ -63,6 +63,9 @@ export type Keeper = {
   saved: number
   /** Pings in this idle gap; the gap ends at the next real main call. */
   gapPings: number
+  /** Pings sent on the Keep warm set at `holdAt`: capped per hold, and not reset by a real call. */
+  holdPings?: number
+  holdAt?: number
   /** Pings on `day` (local), capped per day. */
   dayPings: number
   day?: string
