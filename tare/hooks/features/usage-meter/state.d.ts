@@ -87,6 +87,12 @@ export type Hold = { hold: 'warm' | 'let-go' | null; at: number }
 
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
+/** One reading of a 5h or 7d window for the forecast: at most one per window every 5 minutes, the newest 24 each. */
+export type TrailSample = { kind: string; at: number; pct: number }
+
+/** List-price spend in the 5-minute bucket that starts at `at`: the newest 12, an hour. */
+export type BurnBucket = { at: number; cost: number }
+
 export type Ledger = {
   v: 1
   /** `backfill`: built from the transcripts by `/meter backfill`; absent: recorded live. */
@@ -133,6 +139,9 @@ export type Ledger = {
   /** Absent on ledgers written before 1.2.0 and on backfilled ones. */
   waste?: Waste
   keeper?: Keeper
+  /** The forecast's readings and spend: absent on older ledgers and while the forecast is off. */
+  trail?: TrailSample[]
+  burn?: BurnBucket[]
 }
 
 /** `actions`: the cache alert's Keep warm and Let it go, the handover's Hand off (with Hide), in place of Hide. */
@@ -162,6 +171,9 @@ export type LiveRow = {
   keeperReason?: string
   keeperNextAt?: number
   work?: { agents: number; shells: number }
+  /** The session's forecast readings and spend, merged with this session's. */
+  trail?: TrailSample[]
+  burn?: BurnBucket[]
 }
 
 /** `/meter waste`: the month's waste from every live-recorded ledger, this session's added live. */

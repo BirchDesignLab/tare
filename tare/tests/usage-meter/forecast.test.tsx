@@ -153,41 +153,70 @@ const world = (on: On, files: Map<string, string>, statuses: string[], toasts: s
   })
   on('ui.log', () => ({ value: undefined }))
   on('ui.panes', () => ({ value: [] }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.step', async function* (_, e) {
+    const usage = { input_tokens: 10, output_tokens: 1000, cache_read_input_tokens: 150_000, cache_creation_input_tokens: 2000, model: 'claude-opus-5-5' }
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn' as const, usage }
+  })
 }
 
-// 50, 58, 66 over ten minutes: full about 21 minutes later, under 30, though 66% is under the 80% alert line.
-const measures = async ($: { session: { measure: (input: never) => Promise<unknown> } }, clock: { advance: (ms: number) => Promise<void> }) => {
-  for (const [i, pct] of [50, 58, 66].entries()) {
-    if (i > 0) await clock.advance(5 * MIN)
-    const input = { context: { window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: pct, resetsAt: iso(T0 + 180 * MIN) }], changed: ['rateLimits'] }
-    await $.session.measure(input as never)
-  }
+// One main call, so the ledger has something to write.
+const call = async ($: { turn: { start: (i: never) => Promise<unknown>; step: (i: never) => AsyncGenerator<unknown, unknown> } }) => {
+  await $.turn.start({ text: 'hi', turnId: 't1' } as never)
+  const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 1 } as never)
+  let read = await stream.next()
+  while (read.done !== true) read = await stream.next()
+}
+const LEDGER = 'C:\\Users\\dev\\.claude\\usage-meter\\2026-12\\sess-1.json'
+
+// A resumed session's ledger on disk, so one measure makes the third reading without ten minutes of clock.
+const seed = (files: Map<string, string>, trail?: TrailSample[]) => {
+  const l = { ...fresh(), sessionId: 'sess-1', path: LEDGER, totals: { calls: 1, in: 0, cw: 0, cr: 0, out: 0, cost: 0, ctxSum: 0, peakCtx: 0 } }
+  files.set(LEDGER, JSON.stringify(trail === undefined ? l : { ...l, trail }))
 }
 
-test('measures build the trail; the status and the limit alert show a fill under 30 minutes out', solo('usage-meter'), async ($, on) => {
+// 50, 58, then 66 now: full about 21 minutes later, under 30, though 66% is under the 80% alert line.
+const measure66 = async ($: { session: { measure: (input: never) => Promise<unknown> } }) => {
+  const input = { context: { window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 66, resetsAt: iso(T0 + 180 * MIN) }], changed: ['rateLimits'] }
+  await $.session.measure(input as never)
+}
+
+test('a measure adds a reading; the status and the limit alert show a fill under 30 minutes out', solo('usage-meter'), async ($, on) => {
   const files = new Map<string, string>()
   const statuses: string[] = []
   const toasts: string[] = []
   const clock = mock.clock(on, { now: T0 })
   world(on, files, statuses, toasts)
+  seed(files, [at(-10, 50), at(-5, 58)])
   await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await call($ as never)
+  await measure66($ as never)
   await clock.settle()
-  await measures($, clock)
-  await clock.settle()
-  expect(statuses.at(-1)).toMatch(/5h 66%→\d\d:\d\d$/)
+  expect(statuses.at(-1)).toMatch(/ · 5h 66%→\d\d:\d\d$/)
   expect(toasts.filter(t => t.startsWith('5h limit at 66%, full about '))).toHaveLength(1)
+  await clock.advance(15_000)
+  const l = JSON.parse(files.get(LEDGER) ?? '{}') as Ledger
+  expect(l.trail?.map(s => s.pct)).toEqual([50, 58, 66])
+  expect(l.burn?.length).toBe(1)
 })
 
-test('forecast off: no trail is kept and the status and alerts are as before', solo('usage-meter', { forecast: false }), async ($, on) => {
+test('forecast off: no reading or spend is kept and the status and alerts are as before', solo('usage-meter', { forecast: false }), async ($, on) => {
   const files = new Map<string, string>()
   const statuses: string[] = []
   const toasts: string[] = []
   const clock = mock.clock(on, { now: T0 })
   world(on, files, statuses, toasts)
+  seed(files)
   await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await call($ as never)
+  await measure66($ as never)
   await clock.settle()
-  await measures($, clock)
-  await clock.settle()
-  expect(statuses.at(-1)).toBe('session $0.00 · 5h 66%')
+  expect(statuses.at(-1)).toMatch(/ · 5h 66%$/)
   expect(toasts.filter(t => t.includes('limit at'))).toEqual([])
+  await clock.advance(15_000)
+  const l = JSON.parse(files.get(LEDGER) ?? '{}') as Ledger
+  expect(l.totals.calls).toBe(2)
+  expect(l.trail).toBeUndefined()
+  expect(l.burn).toBeUndefined()
 })
+

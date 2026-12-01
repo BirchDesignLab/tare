@@ -245,6 +245,8 @@ export const liveRow = (l: Ledger): LiveRow => ({
         ...(l.keeper.reason === undefined ? {} : { keeperReason: l.keeper.reason }),
         ...(l.keeper.nextAt === undefined ? {} : { keeperNextAt: l.keeper.nextAt }),
       }),
+  ...(l.trail === undefined ? {} : { trail: l.trail }),
+  ...(l.burn === undefined ? {} : { burn: l.burn }),
 })
 
 const addTo = (map: Record<string, number>, key: string, n: number): void => {

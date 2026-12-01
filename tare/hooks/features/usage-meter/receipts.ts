@@ -11,6 +11,7 @@ import { addTally, chargeCarry, isAvoidable, isPoll, keeperOf, missCost, missOf,
 import type { Shape } from './cache'
 import { emptyTally, overBudget, receiptText } from './extras'
 import type { TurnTally } from './extras'
+import { withBurn } from './forecast'
 import { tok, ttlMs, usd } from './format'
 import { cacheAtOf, learnTtl } from './keeper'
 import { applyStep, dayKey } from './ledger'
@@ -112,10 +113,12 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
   noteUnpriced($, model)
   const cost = callCost(S.prices, model, usage, kind === 'main' ? ttl() : agentTtl())
   const sense = kind === 'main' ? senseMain(held, model, effort, usage, toolUses, cost, now) : undefined
+  // With the forecast on, the call's cost also lands in its 5-minute bucket (each live session's share of the hour).
+  const burned = (l: Ledger): Ledger => (S.cfg.forecast ? withBurn(l, now, cost) : l)
   await update($, ledgerAtom, l =>
     l === null || l.sessionId !== held.sessionId
       ? l
-      : withSense(applyStep(l, {
+      : burned(withSense(applyStep(l, {
           at: now,
           day: dayKey(now, S.tzOffset),
           kind,
@@ -126,7 +129,7 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
           ...(effort === undefined ? {} : { effort }),
         }),
         sense,
-      ),
+      )),
   )
   if (sense?.cause !== undefined && isAvoidable(sense.cause) && sense.missCost >= 0.5) {
     rebuildToast($, sense.cause, usage.cache_creation_input_tokens, sense.missCost)

@@ -9,6 +9,7 @@ import { log } from '../../shared/guard'
 import { startHandoff } from '../handoff/index'
 import { keeperOf } from './cache'
 import { demoPress, isDemo } from './demos'
+import { SOON_MS, etasFor } from './forecast'
 import { clockTime, dur, mainContext, monthName, nextCallCost, rateLabel, tok, ttlMs, usd } from './format'
 import { cacheAtOf, holdOwn } from './keeper'
 import { monthCost, monthKey, pace } from './ledger'
@@ -40,10 +41,11 @@ export const cacheExpiringAlert = (left: number, ctx: number, extra: number): Al
   actions: ['keep-warm', 'let-go'],
 })
 
-export const rateAlert = (r: { kind: string; percentUsed: number; resetsAt?: string }, now: number): Alert => ({
+/** `eta`: the forecast's fill time, given when it is under 30 minutes away. */
+export const rateAlert = (r: { kind: string; percentUsed: number; resetsAt?: string }, now: number, eta?: number): Alert => ({
   id: `rate-${r.kind}`,
   level: 'warn',
-  text: `${rateLabel(r.kind)} limit at ${Math.round(r.percentUsed)}%${r.resetsAt === undefined ? '' : `, resets ${clockTime(r.resetsAt, now, S.tzOffset)}`}.`,
+  text: `${rateLabel(r.kind)} limit at ${Math.round(r.percentUsed)}%${eta === undefined ? '' : `, full about ${clockTime(new Date(eta).toISOString(), now, S.tzOffset)} at this pace`}${r.resetsAt === undefined ? '' : `, resets ${clockTime(r.resetsAt, now, S.tzOffset)}`}.`,
 })
 
 export const paceAlert = (month: string, projected: number, budget: number, spent: number): Alert => ({
@@ -85,8 +87,14 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
       )
     }
   }
-  for (const r of l.engine.rateLimits) if (r.percentUsed >= S.cfg.alertPercent) alerts.push(rateAlert(r, now))
   const month = await read($, monthAtom)
+  // A window the forecast fills within 30 minutes raises its alert below the alert line too.
+  const etas = S.cfg.forecast ? etasFor(l, month, now) : {}
+  for (const r of l.engine.rateLimits) {
+    const eta = etas[r.kind]
+    const soon = eta !== undefined && eta - now < SOON_MS ? eta : undefined
+    if (r.percentUsed >= S.cfg.alertPercent || soon !== undefined) alerts.push(rateAlert(r, now, soon))
+  }
   const thisMonth = monthKey(now, S.tzOffset)
   if (S.cfg.budget > 0 && month !== null && month.month === thisMonth) {
     const spent = month.cost + monthCost(l, thisMonth)

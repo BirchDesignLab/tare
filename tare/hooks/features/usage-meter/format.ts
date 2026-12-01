@@ -87,6 +87,8 @@ export type Glance = {
   cacheLeftMs?: number
   /** The keeper plans a ping before the cache lapses. */
   isKept?: boolean
+  /** The forecast's fill time per window kind (`15:40`), shown as `5h 22%→15:40`. */
+  etas?: Readonly<Record<string, string>>
 }
 
 /** The status entry: `182k ctx · $0.07/call · session $4.10 · Oct $312 of $500 · 5h 41% · cache 3m`. */
@@ -106,7 +108,7 @@ export const statusText = (g: Glance): string => {
   // session's own: none off a subscription, where another session's figures would be someone else's or stale.
   const isMeasured = l.engine.ctxWindow !== undefined
   const limits = isMeasured || l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
-  for (const r of limits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}`)
+  for (const r of limits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}${g.etas?.[r.kind] === undefined ? '' : `→${g.etas[r.kind]}`}`)
   if (!g.isWorking && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
     parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}${g.isKept === true ? ' kept' : ''}` : 'cache cold')
   }
@@ -157,6 +159,8 @@ export type PaneInput = {
   /** This session's hold, and the other live sessions' by id. */
   hold?: Hold | null
   holds?: Record<string, Hold>
+  /** The limit forecast's section (forecast.ts), drawn before the live sessions. */
+  forecast?: Section
 }
 
 /** A switchboard row: one session, with Keep warm and Let go when its keeper can ping. */
@@ -460,6 +464,7 @@ const monthSection = (l: Ledger | null, m: MonthView | null, p: PaneInput): Sect
 
 export const paneSections = (p: PaneInput): Section[] => [
   ...(p.ledger === null ? [] : [sessionSection(p.ledger, p)]),
+  ...(p.forecast === undefined ? [] : [p.forecast]),
   liveSection(p.ledger, p.month, p),
   monthSection(p.ledger, p.month, p),
 ]

@@ -22,7 +22,7 @@ import type { Alert, State } from './state'
 // Keyed `usageMeterDemo`: every feature that has a demo prefixes its key with its id.
 const demoAtom = atom({ plugin: 'tare', key: 'usageMeterDemo' } as const, null as State['usageMeterDemo'])
 
-export const DEMO_IDS = ['band-handover', 'band-cache', 'band-limit', 'band-budget', 'ask-price', 'ask-cold', 'toast-rebuild', 'receipt', 'notify'] as const
+export const DEMO_IDS = ['band-handover', 'band-cache', 'band-limit', 'band-forecast', 'band-budget', 'ask-price', 'ask-cold', 'toast-rebuild', 'receipt', 'notify'] as const
 const DEMO_MODEL = 'claude-opus-5-5'
 const DEMO_CTX = 300_000
 
@@ -57,9 +57,11 @@ const demoAlert = (id: string, now: number): Alert | undefined => {
         ? cacheExpiringAlert(7 * MINUTE, DEMO_CTX, rebuildCost(S.prices, DEMO_MODEL, DEMO_CTX, t))
         : id === 'band-limit'
           ? rateAlert({ kind: 'five_hour', percentUsed: Math.max(86, S.cfg.alertPercent), resetsAt: new Date(now + 2 * 60 * MINUTE).toISOString() }, now)
-          : id === 'band-budget'
-            ? paceAlert(monthKey(now, S.tzOffset), budget * 1.36, budget, budget * 0.76)
-            : undefined
+          : id === 'band-forecast'
+            ? rateAlert({ kind: 'five_hour', percentUsed: 64, resetsAt: new Date(now + 2 * 60 * MINUTE).toISOString() }, now, now + 24 * MINUTE)
+            : id === 'band-budget'
+              ? paceAlert(monthKey(now, S.tzOffset), budget * 1.36, budget, budget * 0.76)
+              : undefined
 
   return base === undefined ? undefined : { ...base, id: `demo-${base.id}`, text: `${base.text}${DEMO_TAG}` }
 }
