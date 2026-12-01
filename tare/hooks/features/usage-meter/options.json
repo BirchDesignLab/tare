@@ -49,7 +49,7 @@
   "priceTags": {
     "type": "boolean",
     "title": "Price tags before cache breakers",
-    "description": "/model, /fast, /effort, /mcp and /reload-plugins on a warm cache over the cache alert floor ask first, with the price.",
+    "description": "On a warm cache over the cache alert floor, /fast, /model (not in a terminal, which asks itself), /effort (not on a 5.5 model, which keeps the cache), /mcp and /reload-plugins (which may rewrite it) ask first, with the price.",
     "default": true
   },
   "receipts": {
