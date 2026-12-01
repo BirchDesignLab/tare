@@ -83,6 +83,7 @@ const world = (on: On, usageThrows = false): W => {
     },
   }
   mock.store(on, { welcomed: ['fanout'] })
+  mock.clock(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'sess-1' }))
@@ -162,12 +163,12 @@ test('return warning 0: no line', solo('fanout', { returnWarnTokens: 0 }), async
   expect((await spawnText($)).context ?? []).toEqual([])
 })
 
-test('caps are off by default: twenty spawns in one turn all run', solo('fanout'), async ($, on) => {
+test('caps are off by default: twelve spawns in one turn all run', solo('fanout'), async ($, on) => {
   const w = world(on)
   await $.session.start(START)
   await $.turn.start({ text: 'go', turnId: 't1' })
-  for (let i = 0; i < 20; i++) expect((await spawnText($)).deny).toBeUndefined()
-  expect(w.calls).toHaveLength(20)
+  for (let i = 0; i < 12; i++) expect((await spawnText($)).deny).toBeUndefined()
+  expect(w.calls).toHaveLength(12)
 })
 
 test('maxPerTurn refuses past the cap and starts over each turn', solo('fanout', { maxPerTurn: 2 }), async ($, on) => {

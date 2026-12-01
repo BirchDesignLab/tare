@@ -1,0 +1,26 @@
+{
+  "lineK": {
+    "type": "number",
+    "title": "Warn at this context (thousand tokens)",
+    "description": "One toast and one note to the model when the context plus the agents still out, times the median report, would pass this many thousand tokens.",
+    "default": 150
+  },
+  "returnWarnTokens": {
+    "type": "number",
+    "title": "Note a report over (tokens)",
+    "description": "A subagent report over this many tokens gets a note asking for a summary plus a file path next time. 0 turns it off.",
+    "default": 6000
+  },
+  "maxConcurrent": {
+    "type": "number",
+    "title": "Most subagents out at once",
+    "description": "Refuse a main-thread spawn while this many are still running. 0: no cap.",
+    "default": 0
+  },
+  "maxPerTurn": {
+    "type": "number",
+    "title": "Most subagents per turn",
+    "description": "Refuse a main-thread spawn past this many in one turn. 0: no cap.",
+    "default": 0
+  }
+}

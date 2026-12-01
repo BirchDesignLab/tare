@@ -1,0 +1,7 @@
+{
+  "name": "fanout",
+  "title": "Fan-out",
+  "level": "flow",
+  "order": 46,
+  "blurb": "counts the main thread's subagents and what their reports cost the context; warns before a fan-out floods it; caps are opt-in."
+}
