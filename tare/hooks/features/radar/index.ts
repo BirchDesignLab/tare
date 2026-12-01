@@ -858,12 +858,16 @@ export const register: Feature = (on, options, ctx) => {
 
   on('tool.call', {}, async ($, e, next) => {
     if (e.tool === 'Bash' || e.tool === 'PowerShell') {
-      const ask = cfg.answer && !cwdUnsure && e.run_in_background !== true ? (matchAsk(e.command) ?? (prov === 'azure' ? matchAzAsk(e.command) : null)) : null
+      // A subagent's call runs: it may sit in a worktree of its own, which radar's copy does not describe.
+      const ask =
+        cfg.answer && !cwdUnsure && e.run_in_background !== true && e.agentId === undefined
+          ? (matchAsk(e.command) ?? (prov === 'azure' ? matchAzAsk(e.command) : null))
+          : null
       if (ask !== null) {
         try {
           const answered = await answerAsk($, ask)
           if (answered !== null) {
-            const lines = e.agentId === undefined ? await takeLines($) : []
+            const lines = await takeLines($)
             return { ...answered, context: [...answered.context, ...lines] }
           }
         } catch (err) {

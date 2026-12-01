@@ -563,6 +563,21 @@ test("the model's own git status and gh pr checks are answered in place", solo('
   expect(w.engineCalls).toEqual(['git status | head -3', 'cd ../other', 'git status'])
 })
 
+test("a subagent's git status and gh pr checks run: it may be in a worktree of its own", solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.tool.call({ tool: 'Bash', command: 'git status', agentId: 'agent-1' })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr checks', agentId: 'agent-1' })
+  expect(w.engineCalls).toEqual(['git status', 'gh pr checks'])
+  // The main conversation is still answered in place (a second on, so the read is newer than those calls).
+  await clock.advance(1_000)
+  await $.tool.call({ tool: 'Bash', command: 'git status' })
+  expect(w.engineCalls).toHaveLength(2)
+})
+
 test('git status after a write is never answered from a read that started before it', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = world(on, { gh: 'signed-out' })
