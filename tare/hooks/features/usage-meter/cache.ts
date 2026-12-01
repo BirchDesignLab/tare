@@ -134,6 +134,8 @@ export type PlanInput = {
   work: { agents: number; shells: number }
   hold: Hold['hold']
   gapPings: number
+  /** Pings sent on the Keep warm in force. A real call does not reset it: only a new Keep warm does. */
+  holdPings?: number
   dayPings: number
   maxGapPings: number
   isUsualHour: boolean
@@ -156,7 +158,9 @@ export type Plan = {
 const DAY_CAP = 24
 /** The gap count that stops the keeper until the next real call. */
 export const STOPPED = 99
-// Pings while something says the session will be back: one an hour for up to 12 hours.
+// Pings while something says the session will be back: one an hour for up to 12 hours. A Keep warm gets these 12
+// once, not once per idle gap: a call nobody typed (a wake-up, a digest) ends the gap but is not the person coming
+// back, and must not hand an abandoned session another 12.
 const HELD_CAP = 12
 
 const leadOf = (ttl: CacheTtl): number => (ttl === '1h' ? 5 * MINUTE : 60_000)
@@ -197,7 +201,9 @@ export const planPing = (p: PlanInput): Plan => {
   }
   // A ping that found no cache, or nothing to fork, stops the keeper until the next real call.
   if (p.gapPings >= STOPPED) return none('stopped for this gap')
-  if (p.gapPings >= cap) return none(`${reason}: ${cap} pings this gap`)
+  if (p.hold === 'warm') {
+    if ((p.holdPings ?? 0) >= cap) return none(`${reason}: ${cap} pings on this Keep warm`)
+  } else if (p.gapPings >= cap) return none(`${reason}: ${cap} pings this gap`)
   const at = p.cacheAt + ttlMsOf(p.ttl) - leadOf(p.ttl)
 
   return { ping: p.now >= at, willPing: true, reason, at }

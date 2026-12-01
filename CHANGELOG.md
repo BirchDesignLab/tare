@@ -18,6 +18,7 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 - usage-meter: the monthly report names the date the price table was taken instead of a fixed one.
 - lean-gate: `/lean on`, `off`, `defer`, `front` and `trim` change the stored list as it stands, not the copy the session loaded at its start. A session open since before another session's `/lean` change wrote its old list back and undid it for every later session.
 - handoff: the recall tool is registered deferred after a session's first compaction. Registered in front, it changed the tool list mid-session, so the cached system and tools prefix was written again once in every session that compacted.
+- usage-meter: a Keep warm gets its 12 pings once. They were counted per idle gap, and any main-thread call ended the gap, so a turn nobody typed (a radar wake-up, an inbox digest) handed a session nobody came back to another 12, up to the daily cap, every day.
 
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 

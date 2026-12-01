@@ -72,6 +72,7 @@ export async function keeperTick($: Engine, now: number): Promise<void> {
   const k = keeperOf(l)
   const day = dayKey(now, S.tzOffset)
   const hours = ((await $.store.get('hours')) as number[] | undefined) ?? []
+  const hold = await read($, holdAtom)
   const plan: Plan = planPing({
     now,
     policy: S.cfg.keeper,
@@ -81,8 +82,10 @@ export async function keeperTick($: Engine, now: number): Promise<void> {
     floor: S.cfg.cacheAlertTokens,
     isWorking: S.isWorking || S.isPinging,
     work: workNow(now),
-    hold: (await read($, holdAtom))?.hold ?? null,
+    hold: hold?.hold ?? null,
     gapPings: k.gapPings,
+    // Counted for the hold in force: a Keep warm pressed again is a new hold with its own pings.
+    holdPings: hold !== null && k.holdAt === hold.at ? (k.holdPings ?? 0) : 0,
     dayPings: k.day === day ? k.dayPings : 0,
     maxGapPings: S.cfg.keeperGapPings,
     isUsualHour: isUsualHour(hours, localHour(now)),
@@ -155,10 +158,12 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
         Math.round(cost * 1e6),
       ])
     }
+    const hold = reason === 'kept warm' ? await read($, holdAtom) : null
     await updateKeeper($, sessionId, k => ({
       ...k,
       pings: k.pings + 1,
       pingCost: k.pingCost + cost,
+      ...(hold === null ? {} : { holdAt: hold.at, holdPings: (k.holdAt === hold.at ? (k.holdPings ?? 0) : 0) + 1 }),
       // A ping that found no cache wrote it again: no more this gap.
       gapPings: isRefreshed ? k.gapPings + 1 : STOPPED,
       dayPings: (k.day === day ? k.dayPings : 0) + 1,
