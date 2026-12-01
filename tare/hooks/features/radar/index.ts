@@ -114,7 +114,8 @@ let ended = false
 let git: Git | null = null
 let gitRaw = ''
 let gitAt = 0
-let gitBusy = false
+/** The git read under way, if any. */
+let gitRun: Promise<void> | null = null
 let nextGit = 0
 
 let remote: Remote | null = null
@@ -188,28 +189,35 @@ const notifyNews = async ($: EngineInterface, text: string): Promise<UiNotifyRes
   return sent
 }
 
+/** A git read; one already running is waited for, not skipped, so a caller never goes on with the copy before it. */
 const pollGit = async ($: EngineInterface): Promise<void> => {
-  if (gitBusy) return
-  gitBusy = true
+  if (gitRun !== null) return gitRun
+  gitRun = readGit($)
   try {
-    const ran = await $.process.run([...GIT_ARGV], { timeoutMs: 10_000 })
-    const now = await $.clock.now()
-    if (ran.exitCode !== 0) {
-      git = null
-      nextGit = now + NOT_REPO_MS
-    } else {
-      const was = git
-      git = parseGit(ran.stdout)
-      gitRaw = ran.stdout
-      gitAt = now
-      if (baselineGit === '') baselineGit = gitKey(git)
-      // A new head or branch: read the remote side soon, it is another PR or run set.
-      if (was !== null && (was.oid !== git.oid || was.branch !== git.branch || was.upstream !== git.upstream)) nextHost = now
-    }
-    await showStatus($)
+    await gitRun
   } finally {
-    gitBusy = false
+    gitRun = null
   }
+}
+
+const readGit = async ($: EngineInterface): Promise<void> => {
+  // gitAt is when the read started: a write after that may be missing from it.
+  const started = await $.clock.now()
+  const ran = await $.process.run([...GIT_ARGV], { timeoutMs: 10_000 })
+  const now = await $.clock.now()
+  if (ran.exitCode !== 0) {
+    git = null
+    nextGit = now + NOT_REPO_MS
+  } else {
+    const was = git
+    git = parseGit(ran.stdout)
+    gitRaw = ran.stdout
+    gitAt = started
+    if (baselineGit === '') baselineGit = gitKey(git)
+    // A new head or branch: read the remote side soon, it is another PR or run set.
+    if (was !== null && (was.oid !== git.oid || was.branch !== git.branch || was.upstream !== git.upstream)) nextHost = now
+  }
+  await showStatus($)
 }
 
 const viaGh = (argv: readonly string[]): string[] => [...ghCmd, ...argv.slice(1)]
@@ -563,7 +571,8 @@ const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
   let now = await $.clock.now()
   if (ask.kind === 'git') {
     if (now - gitAt > GIT_FRESH_MS || gitAt <= lastWriteAt) await pollGit($)
-    if (git === null) return null
+    // A read that started before the session's last write may miss it: the real command runs.
+    if (git === null || gitAt <= lastWriteAt) return null
     now = await $.clock.now()
     const how = ask.format === 'long' ? ' in short form (`git status --long` runs git itself)' : ''
     return {

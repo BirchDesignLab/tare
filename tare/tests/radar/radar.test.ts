@@ -200,6 +200,8 @@ type World = {
   setOp: (op: Record<string, unknown>) => void
   /** The context tokens `session.usage` reports; undefined: no handler (the call fails). */
   setTokens: (tokens: number) => void
+  /** git runs from now on print what was set when they started but finish only once the returned release is called. */
+  holdGit: () => () => void
 }
 
 const START = { cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true } as const
@@ -233,6 +235,18 @@ const world = (
     setRuns: () => undefined,
     setOp: () => undefined,
     setTokens: () => undefined,
+    holdGit: () => () => undefined,
+  }
+  let gate: Promise<void> | null = null
+  w.holdGit = () => {
+    let release = (): void => undefined
+    gate = new Promise(r => {
+      release = () => {
+        gate = null
+        r()
+      }
+    })
+    return () => release()
   }
   let current: Pr | null = null
   let gitOut = GIT_OUT
@@ -291,7 +305,10 @@ const world = (
     w.argvs.push(argv)
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const fail = (stderr: string) => ({ value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
-    if (argv[0] === 'git') return ok(gitOut)
+    if (argv[0] === 'git') {
+      const out = gitOut
+      return gate === null ? ok(out) : gate.then(() => ok(out))
+    }
     if (opts.gh === 'missing') throw new Error('spawn gh ENOENT')
     if (argv[1] === 'api') return opts.gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
@@ -544,6 +561,25 @@ test("the model's own git status and gh pr checks are answered in place", solo('
   await $.tool.call({ tool: 'Bash', command: 'cd ../other' })
   await $.tool.call({ tool: 'Bash', command: 'git status' })
   expect(w.engineCalls).toEqual(['git status | head -3', 'cd ../other', 'git status'])
+})
+
+test('git status after a write is never answered from a read that started before it', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'signed-out' })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  // An idle poll starts and hangs on the old tree.
+  const release = w.holdGit()
+  await clock.advance(60_000)
+  await clock.advance(1_000)
+  // The model writes; the tree is now on main.
+  await $.tool.call({ tool: 'Bash', command: 'git checkout main' })
+  w.setGit(GIT_OUT.replace('# branch.head feat/x', '# branch.head main'))
+  const asked = $.tool.call({ tool: 'Bash', command: 'git status -sb' })
+  release()
+  const st = await asked
+  const out = (st.result as { stdout: string }).stdout
+  expect(out).toMatch(/^(engine|## main)/)
 })
 
 test('without gh, or signed out, radar watches git only', solo('radar'), async ($, on) => {
