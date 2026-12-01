@@ -67,7 +67,7 @@ In `/config`, under tare. The rows show while the usage meter is on.
 
 **Spend** is the list-price equivalent, with the cost the engine reports kept beside it. A resumed session adds the engine's figure from its earlier processes (the engine counts each process from zero). A model no price row matches is priced as Opus 5.5; the first call on such a model says so once in a toast, so its figures read as estimates. `usageMeterPriceOverrides` sets a real price.
 
-**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits, and the cache's minutes left once the context is over 20k.
+**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits, and the cache's minutes left once the context is over 20k. Claude Code reports rate limits only on Pro, Max and Ultra plans, or behind a gateway spend limit; elsewhere the segment leaves them out and the `/meter` pane says why. Until a session's first measure, the segment shows the limits another session last saw.
 
 **The band** shows only when something needs action, one toast per crossing, and Hide dismisses a row until it crosses again:
 - context past the handover line, with **Hand off** when the handoff feature is on (it runs handoff directly);

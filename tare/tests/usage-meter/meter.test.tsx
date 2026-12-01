@@ -166,6 +166,41 @@ describe('format and report', () => {
     expect(statusText({ ledger: fresh, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06 · 5h 23%')
   })
 
+  test('once its own measure reports no limits (no subscription), the status shows none, not another session\'s', solo('usage-meter'), () => {
+    const fresh = newLedger({ sessionId: 's2', path: '/m/2026-10/s2.json', startedAt: OCT_22, cwd: 'C:/git/demo' })
+    const measured = withEngine(fresh, { context: { window: 200_000 }, rateLimits: [] })
+    const other = {
+      ...ledgerWith(1),
+      updatedAt: OCT_22 - 60_000,
+      engine: { rateLimits: [{ kind: 'five_hour', percentUsed: 23 }], rateLimitKinds: ['five_hour'] },
+    }
+    const month = buildMonthView('2026-10', [other], OCT_22)
+    expect(statusText({ ledger: measured, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06')
+  })
+
+  test('the pane says once why no rate limits show', solo('usage-meter'), () => {
+    const fresh = withEngine(newLedger({ sessionId: 's0', path: '/m/2026-10/s0.json', startedAt: OCT_22, cwd: 'C:/git/demo' }), {
+      context: { window: 200_000 },
+      rateLimits: [],
+    })
+    const rows = paneSections({
+      ledger: fresh,
+      month: null,
+      monthKey: '2026-10',
+      now: OCT_22 + 5000,
+      tzOffset: 0,
+      budget: 0,
+      ttl: '1h',
+      ttlSource: 'learned',
+      subagentTtl: '5m',
+      subagentTtlSource: 'default',
+      prices: LIST_PRICES,
+    }).flatMap(section => section.rows.map(rowText))
+    expect(rows.filter(row => row.startsWith('rate limits'))).toEqual([
+      'rate limits: none reported (only on Pro, Max and Ultra plans, or behind a gateway spend limit)',
+    ])
+  })
+
   test('engine versus estimate says how far apart they are', solo('usage-meter'), () => {
     expect(versus(undefined, 1.2)).toBe('est. $1.20 (no engine figure yet)')
     expect(versus(2, 2.2)).toBe('engine $2.00 · est. $2.20 (est. 10% above)')

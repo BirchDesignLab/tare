@@ -102,8 +102,10 @@ export const statusText = (g: Glance): string => {
     const spent = g.month.cost + monthCost(l, g.monthKey)
     parts.push(`${monthName(g.monthKey)} ${usd(spent)}${g.budget > 0 ? ` of ${usd(g.budget)}` : ''}`)
   }
-  // Before this session's first measure, the account's limits as another session last saw them.
-  const limits = l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
+  // Before this session's first measure, the account's limits as another session last saw them. After it, this
+  // session's own: none off a subscription, where another session's figures would be someone else's or stale.
+  const isMeasured = l.engine.ctxWindow !== undefined
+  const limits = isMeasured || l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
   for (const r of limits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}`)
   if (!g.isWorking && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
     parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}${g.isKept === true ? ' kept' : ''}` : 'cache cold')
@@ -307,7 +309,11 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
   if (Object.keys(w.misses).length > 0) rows.push(rebuildRows(w).join(' · '))
   rows.push(
     l.engine.rateLimits.length === 0
-      ? `rate limits: none reported${l.engine.rateLimitKinds.length > 0 ? ` now (seen: ${l.engine.rateLimitKinds.join(', ')})` : ''}`
+      ? `rate limits: none reported${
+          l.engine.rateLimitKinds.length > 0
+            ? ` now (seen: ${l.engine.rateLimitKinds.join(', ')})`
+            : ' (only on Pro, Max and Ultra plans, or behind a gateway spend limit)'
+        }`
       : `rate limits: ${l.engine.rateLimits
           .map(r => `${rateLabel(r.kind)} ${pct(r.percentUsed)}${r.resetsAt === undefined ? '' : ` resets ${clockTime(r.resetsAt, p.now, p.tzOffset)}`}`)
           .join(' · ')}`,
