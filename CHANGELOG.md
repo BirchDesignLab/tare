@@ -4,6 +4,19 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.3.0] 2026-12-01: sdd installs once, for every repo
+
+### Changed
+
+- sdd: **breaking.** `/sdd install` with no argument is now a user-level install for every repo: the three workflows go to `<Claude config dir>/workflows/` with no profile stamped, plus a manifest `~/.claude/sdd/kit.json`, and are launched by name, `Workflow({ name: "sdd-task", args })`. A session open before the install does not list them: start a new session. Each run's profile comes from `sdd-args.mjs build`, which checks the repo's profile and puts it whole in `args.profile` (`--profile` merged over it). `sdd-wave` nests `sdd-task` by name.
+- sdd: the per-repo install is now `/sdd install repo [profile]`. **`/sdd install <profile>` without `repo` now refuses** with a hint; use `/sdd install repo <profile>`. A repo install, where present, still wins.
+- sdd: `/sdd status` shows the user install and the repo install. At session start, a user install stamped by another Tare version is restamped in the background (no tokens); you see it from the next session.
+
+### Added
+
+- sdd: `install.mjs --user` and `--workflows-dir <dir>`; `sdd-args.mjs profile --repo <dir>` prints the repo profile as JSON, for `branch-review`'s `args.profile` on a user install.
+- scripts: `scripts/probes/turf-ask.mjs` (turf `ask` desktop test setup) and `scripts/probes/user-workflow-probe.js`.
+
 ## [1.2.0] 2026-12-01: sessions, turf, fan-out, checks, condense and a board
 
 Six features and five additions to existing ones. Each has tests. What is on by default: sessions (core), turf, fanout's notes, the usage-meter forecast and radar's overlap line. What does nothing until you set it: checks (needs `checksEdit` or `checksDone`), condense (`condenseMode`), fanout's caps (0), handoff's loop breaker (`handoffLoopCompactions` 0), board's refused files (`boardFiles` empty), and the `## Rulings` section (until you run `/rule`).

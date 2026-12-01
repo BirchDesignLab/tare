@@ -1,6 +1,6 @@
 # tare
 
-One plugin for Claude Code, three levels: a usage meter, guards against waste, and tools for running a fleet of sessions. No server, no telemetry. Version 1.2.0; needs Claude Code 2.1.308 or later.
+One plugin for Claude Code, three levels: a usage meter, guards against waste, and tools for running a fleet of sessions. No server, no telemetry. Version 1.3.0; needs Claude Code 2.1.308 or later.
 
 The project's front page, with the measurements and the platform notes, is the [root README](../README.md).
 
@@ -52,7 +52,7 @@ Under tare in `/config`, or `claude plugin configure tare`:
 - `hooks/register.tsx`: the one hooks module; it calls each feature's `register` only when the feature is on.
 - `hooks/features/<name>/`: one folder per feature. How to add or change one: [hooks/features/README.md](hooks/features/README.md).
 - `hooks/tare.ts`, `levels.ts`, `check.ts`, `doctor.ts`: `/tare`, the levels, the check and the doctor.
-- `skills/`: the fleet skills. `sdd/`: the sdd workflows, installed per repo by `/sdd install`.
+- `skills/`: the fleet skills. `sdd/`: the sdd workflows, installed once for every repo by `/sdd install` (per repo with `/sdd install repo`).
 - `tests/`: one folder per feature, plus the entry module's tests.
 
 ## License

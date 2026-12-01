@@ -13,9 +13,9 @@ Level: **fleet** · on by default at that level and above · override with the `
 | `sdd-task` | One plan task: TDD implement, one review, rulings, fixes, gate. Returns `status: "complete"` with `ledgerLines` |
 | `sdd-wave` | Several tasks in order, each a nested `sdd-task`, rulings carried forward: `--task 3,4,5 --wave w2` |
 | `branch-review` | A finished branch: one review, one ruled fix pass, one re-review: `approve`, optional artifact |
-| `/sdd status` | Whether this repo has an install: `sdd: installed in <repo> (.claude/sdd-kit), profile shop-api, version 1.0.0.` |
+| `/sdd status` | The user install and this repo's, if any: `sdd: installed for every repo (~/.claude/workflows), version 1.3.0.` and, for a repo install, `sdd: installed in <repo> (.claude/sdd-kit), profile shop-api, version 1.3.0.` |
 
-The repo-specific parts (verify commands, shell, guard files, risk tiers, trailer, review settings) live in a **profile** that `/sdd install` stamps into the workflows. The controller's one-page card is `CONTROLLER.md` in the plugin's `sdd` folder.
+The repo-specific parts (verify commands, shell, guard files, risk tiers, trailer, review settings) live in a **profile**. A user install passes the repo's profile in `args.profile` at each run; a repo install stamps it into the workflows. The controller's one-page card is `CONTROLLER.md` in the plugin's `sdd` folder.
 
 ## What it saves
 
@@ -23,27 +23,31 @@ Not measured yet. `node <kit>/scripts/run-cost.mjs <run transcript dir>` prices 
 
 ## Turn it on
 
-It comes with Tare; there is nothing separate to install. The fleet level includes it: `/tare level fleet`, or set the `sdd` option to `on`. Then, in each repository, write a profile and run `/sdd install`; it needs Node 24.22.1 or later and Claude Code's Workflow tool.
+It comes with Tare; there is nothing separate to install. The fleet level includes it: `/tare level fleet`, or set the `sdd` option to `on`. Run `/sdd install` once, for every repo, then write a profile for each repo you use it in; it needs Node 24.22.1 or later and Claude Code's Workflow tool.
 
 ## Commands
 
 | Command | Does |
 |---|---|
 | `/sdd` | The three workflows and how to launch them |
-| `/sdd install [profile]` | Stamp a profile into the workflows for the repo this session is in |
-| `/sdd status` | Is it installed here, which profile, which version, and the launch line for each workflow |
+| `/sdd install` | Install the three workflows once, for every repo |
+| `/sdd install repo [profile]` | The per-repo install: stamp a profile into the workflows for the repo this session is in |
+| `/sdd status` | What is installed (user and repo), which profile, which version, and the launch line for each workflow |
 
-`[profile]` is omitted (the repo's own `~/.claude/sdd/profiles/<repo folder>.json`), a starter name (`ts-pnpm`, `dotnet`), a path, or inline JSON. `/sdd install` writes `<repo>/.claude/sdd-kit/`, lists that folder in the repo's `.git/info/exclude` so nothing is committed, and prints the absolute `scriptPath` of each workflow. Run it again after each profile change; `/sdd status` says when the install was stamped by another Tare version.
+`/sdd install` writes the workflows to `<Claude config dir>/workflows/` (`CLAUDE_CONFIG_DIR`, else `~/.claude`) with no profile stamped, and a manifest `~/.claude/sdd/kit.json`. Each run reads the repo's own profile, `~/.claude/sdd/profiles/<repo folder>.json`, so a profile change needs no reinstall. A session open before the install does not list the workflows: start a new session. At session start, a user install stamped by another Tare version is restamped in the background (no tokens); you see it from the next session.
 
-Then launch with the printed path: `Workflow({ scriptPath: "<repo>/.claude/sdd-kit/sdd-task.js", args })`.
+Launch by name: `Workflow({ name: "sdd-task", args })` (`sdd-wave`, `branch-review` alike).
+
+`/sdd install repo [profile]` is the per-repo install. `[profile]` is omitted (the repo's own profile), a starter name (`ts-pnpm`, `dotnet`), a path, or inline JSON. It writes `<repo>/.claude/sdd-kit/`, lists that folder in the repo's `.git/info/exclude` so nothing is committed, and prints the absolute `scriptPath` of each workflow; launch with it: `Workflow({ scriptPath: "<repo>/.claude/sdd-kit/sdd-task.js", args })`. A repo install, where present, wins over the user install. Run it again after each profile change; `/sdd status` says when an install was stamped by another Tare version. `/sdd install <profile>` without `repo` refuses and says how to stamp it.
 
 The scripts behind it, in the plugin's `sdd` folder (`<kit>` below), run with `node <kit>/<script>`:
 
 | Script | Does |
 |---|---|
-| `scripts/install.mjs` | What `/sdd install` runs; by hand for `--to`, `--repo`, `--sdd-home` or `--dry-run` |
+| `scripts/install.mjs` | What `/sdd install` runs (`--user`); `/sdd install repo` runs `--for`; by hand for `--to`, `--repo`, `--sdd-home`, `--workflows-dir` or `--dry-run` |
 | `scripts/sdd-args.mjs build` | Build a task's or a wave's args: extract the brief, read `base` and `branch` from git |
 | `scripts/sdd-args.mjs brief <plan> <N> <out>` | Extract one task's brief alone |
+| `scripts/sdd-args.mjs profile --repo <dir>` | Print the repo's profile as JSON, for `branch-review`'s `args.profile` on a user install |
 | `scripts/append-ledger.mjs <result> <ledger.md>` | Append a result's `ledgerLines` to the ledger, skipping lines of the same run already there |
 | `scripts/run-cost.mjs <run transcript dir>` | One line per agent (label, model, calls, tokens, cost) and the total |
 
@@ -54,13 +58,15 @@ The scripts behind it, in the plugin's `sdd` folder (`<kit>` below), run with `n
 **Install options** (`node <kit>/scripts/install.mjs`).
 
 - `--profile <file | inline JSON>`: use this profile instead of the repo's own. A missing repo profile is an error that lists the profiles there.
-- `--for <repo>`: the repo to install for (default: the current folder). `/sdd install` passes the session's repo.
+- `--user`: the user-level install: `<config dir>/workflows/`, no profile stamped, `KIT.scope` `"user"`, manifest `<sdd home>/kit.json`. Takes no `--profile`, `--for`, `--to` or `--repo`. This is what `/sdd install` runs.
+- `--workflows-dir <dir>`: with `--user`, write the workflows there instead (tests).
+- `--for <repo>`: the repo to install for (default: the current folder). `/sdd install repo` passes the session's repo.
 - `--to <dir>`: install into any folder the controller session can read.
 - `--repo <dir>`: a committed install in `<dir>/.claude/workflows/`, plus a `.gitattributes` line pinning LF and `.superpowers/sdd/.gitignore`.
 - `--sdd-home <dir>`: move `~/.claude/sdd` (profiles and run folders).
 - `--dry-run`: list what would be written.
 
-Every workflow is stamped: the profile and `KIT` (version, profile name, absolute install folder) become literals, `profile.json` keeps the profile as given, and `sdd-kit.json` records the version and each absolute `scriptPath`. `sdd-args` warns when the repo profile changed since the install.
+Every workflow is stamped: the profile and `KIT` (version, profile name, absolute install folder) become literals, `profile.json` keeps the profile as given, and `sdd-kit.json` records the version and each absolute `scriptPath`. `sdd-args` warns when the repo profile changed since a repo install. A user install stamps no profile: `sdd-args build` checks the repo profile and puts it whole in `args.profile` (`--profile` merged over it, `null` removes a key).
 
 **Profile fields.** Start from `profiles/ts-pnpm.json` or `profiles/dotnet.json` in `<kit>`.
 
@@ -106,8 +112,8 @@ The task reviewer is Opus at medium effort in all three; the presets cut agent c
    node <kit>/scripts/sdd-args.mjs build --plan docs/plans/my-plan.md --task 3 --repo . --budget lean
    ```
 
-   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>`, outside the repo; `<key>` hashes the repo's and the plan's absolute paths, so two plans with one file name, or two clones with one folder name, never share a folder.
-3. Launch with the printed absolute path and the file's JSON as `args`: `Workflow({ scriptPath: "<abs>/sdd-task.js", args: {...} })`.
+   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit` if present, else the user install. `workDir` defaults to `~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>`, outside the repo; `<key>` hashes the repo's and the plan's absolute paths, so two plans with one file name, or two clones with one folder name, never share a folder.
+3. Launch with the printed line and the file's JSON as `args`: `Workflow({ name: "sdd-task", args: {...} })` on a user install, `Workflow({ scriptPath: "<abs>/sdd-task.js", args: {...} })` on a repo install.
 4. Act on `status`. `complete`: append the `ledgerLines` with `append-ledger.mjs`. `parked`: rule on each parked item yourself. `stopped`: answer it by re-running with `resumeFromRunId`, the same args and one more `answers` entry (see `CONTROLLER.md`).
 
 Every work file carries the run label `<label>-t<N>` (the label defaults to the plan's file name): the args file, the brief, the report, the review and re-review files and the scratch folder. So another `--label` is a separate run in the same folder, and fixers and rulers are given the review files their own run wrote, never a pattern that could match another run's.
@@ -120,7 +126,7 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 
 `sdd-args.mjs build ... --task 3,4,5 --wave w2` writes one `<label>-w2-wave-args.json`: `base` is HEAD now, tasks run in the order given, and `--ticket` and `--carries` go to every task. Launch `sdd-wave.js` with it.
 
-- Each task runs as a nested `sdd-task` by the absolute path stamped at install. `args.sddTaskPath` overrides it and must be absolute; a relative one throws before anything runs.
+- Each task runs as a nested `sdd-task`: by name on a user install, by the absolute path stamped at install on a repo install. `args.sddTaskPath` overrides it and must be absolute; a relative one throws before anything runs.
 - Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. A git head that is not the head the task finished at is a commit no task made, and the wave stops at `precondition:verifyHead`. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
 - Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. A wave `maxAgents` is each task's cap, not the wave's total. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
 - It stops at the first task that does not complete. Answer with `answers: { "<task>": [...] }` and the same args; earlier tasks replay from cache. After a parked task, rule on it and start a new wave with `base: head` and `carried` from the result.
@@ -159,11 +165,11 @@ claude plugin test tare             # /sdd: help, status, install
 
 <details><summary><b>Limits</b></summary>
 
-- **Stamped copies only.** The workflows ship inert in the plugin and are not listed by name; they run only as the copies `/sdd install` stamps with a profile.
-- **Absolute paths only.** Launch and nest with an absolute `scriptPath`. A relative path resolves against the session's working directory, not the parent script's folder, and a `cd` moves it. The installer prints absolute paths and `sdd-kit.json` records them; backslashes and forward slashes both work.
-- **The install lives in the repo.** Workflow loads scripts only from the session's folders, and the desktop app will not add a folder under `~/.claude`. So the default install is `<repo>/.claude/sdd-kit/`, git-excluded. The controller session runs in the repo or has it added as a folder.
+- **Installed copies only.** The workflows ship inert in the plugin and are not listed by name; they run only as the copies `/sdd install` writes (a repo install also stamps a profile in).
+- **Absolute paths only.** A path launch or nest (repo install) uses an absolute `scriptPath`. A relative path resolves against the session's working directory, not the parent script's folder, and a `cd` moves it. The installer prints absolute paths and `sdd-kit.json` records them; backslashes and forward slashes both work.
+- **The default install lives in the user folder, launched by name.** Workflow loads a script by path only from the session's folders, and the desktop app will not add a folder under `~/.claude`, so a path launch cannot load from there. A named workflow in `<config dir>/workflows/` does load (probe 12-01-26), but only in a session started after the install; a running one does not list it. `/sdd install repo` keeps the path launch from `<repo>/.claude/sdd-kit/`, git-excluded; the controller session then runs in the repo or has it added as a folder.
 - **LF only.** The runtime refuses CR as a hidden control character; the installer writes LF and `--repo` pins it in `.gitattributes`.
-- `/sdd install` only does the default install for the session's repo; `--to`, `--repo` and `--dry-run` mean running `install.mjs` by hand. It gives the installer 60 seconds.
+- `/sdd install` only does the user install and `/sdd install repo` the repo's; `--to`, `--repo`, `--workflows-dir` and `--dry-run` mean running `install.mjs` by hand. It gives the installer 60 seconds.
 - Nothing pushes or talks to a code host. Every agent is told the `noRemote` commands; you merge.
 - Nothing else should edit the repo while a run is active, and the task's branch starts with a clean tree. A commit another session makes in the same checkout is caught when it ends up on top: after a stage that commits, a git head that is neither the stage's base nor a commit its agent reported stops the run at `precondition:verifyHead` (sdd-task, branch-review's fix pass, and between a wave's tasks). One that lands beneath an agent's own commit is not caught.
 - Desktop app: real runs on a small test repo (a task, a two-task wave, a branch review) have completed there. `/sdd` itself has not been checked there yet; [`/tare check`](check-and-doctor.md) has a row for it.
