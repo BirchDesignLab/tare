@@ -43,7 +43,7 @@ Colour says the level. Each level holds the one before it.
 
 The icon tile is one mid tone per level that works on both page themes: the tinted-white glyph (`#FAFAF7`) clears 4.5:1 on it, and the tile clears 3:1 on GitHub's light and dark pages. The light value doubles as the level name's text colour on light pages; the dark value on dark pages.
 
-The mark sits on the ink tile (`#0E1116`): the letter in dark-page ink (`#E6E6E1`), the bar in dark-page amber (`#E8A33D`). On GitHub's dark page the tile all but disappears and the letter and bar carry it.
+The mark sits on the ink tile (`#0E1116`): the letter in dark-page ink (`#E6E6E1`), the bar in dark-page amber (`#E8A33D`). The tile is GitHub's dark page colour within a hair, so a 2.5-unit line at its edge (`MARK_EDGE`, `#6B7280`, 3.9:1 against both) says where the tile ends there; on a light page it reads as a bezel.
 
 ## Wordmark
 
