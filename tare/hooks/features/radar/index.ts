@@ -38,12 +38,15 @@ import { DEMO_NOTIFY_TEXT, DEMO_STATUS_MS, demoHelp, demoStatusText, parseDemo }
 import type { DemoAsk } from './demo'
 import { AZURE, GITHUB, hostedSeconds, providerOf } from './provider'
 import type { ProviderChoice, ProviderId } from './provider'
-import type { Told } from './state'
+import type { Stake, Told } from './state'
 import {
   GIT_ARGV,
+  NO_STAKE,
   answerGit,
   duration,
+  endStake,
   eventsBetween,
+  gainStake,
   ghFailure,
   gitKey,
   isPending,
@@ -55,11 +58,23 @@ import {
   parseRuns,
   remoteKey,
   renderChecks,
+  stakeLive,
+  stakeMatches,
   statusText,
 } from './watch'
 import type { Ask, Git, Note, Pr, RadarEvent, Remote, Run } from './watch'
 
-type Config = { gitSeconds: number; ghSeconds: number; wake: boolean; answer: boolean; awayMinutes: number; provider: ProviderChoice }
+type Config = {
+  gitSeconds: number
+  ghSeconds: number
+  wake: boolean
+  answer: boolean
+  awayMinutes: number
+  provider: ProviderChoice
+  stakeHours: number
+  wakeIdleMinutes: number
+  wakeContextK: number
+}
 
 const num = (v: unknown, def: number, min: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : def)
 
@@ -72,9 +87,14 @@ const configOf = (o: Record<string, unknown>): Config => ({
   answer: o.answerInPlace !== false,
   awayMinutes: num(o.awayMinutes, 5, 1),
   provider: CHOICES.includes(o.provider as ProviderChoice) ? (o.provider as ProviderChoice) : 'auto',
+  stakeHours: num(o.stakeHours, 4, 0.25),
+  wakeIdleMinutes: num(o.wakeIdleMinutes, 60, 5),
+  wakeContextK: num(o.wakeContextK, 150, 20),
 })
 
 const toldAtom = atom({ plugin: 'tare', key: 'told' } as const, { noted: false, remoteKey: '' } as Told)
+/** What this session has a stake in: only news on it starts a turn of its own (state.d.ts Stake). */
+const stakeAtom = atom({ plugin: 'tare', key: 'stake' } as const, NO_STAKE as Stake)
 
 const TICK_MS = 5_000
 const SLEEPY_MS = 30 * 60_000
@@ -127,7 +147,15 @@ let azPolicyRaw = ''
 let azRunsRaw = ''
 
 let busy = false
-let lastActivity = 0
+/**
+ * The user's last activity: a prompt typed (or sent through the bridge), or the end of a turn radar did not start.
+ * A wake-up turn is not the user, so it moves neither the away nor the idle clock.
+ */
+let userActivity = 0
+/** A wake-up was submitted: the next main turn is radar's own, unless the user's prompt starts it first. */
+let nextTurnIsRadar = false
+/** The main turn under way is radar's own wake-up. */
+let radarTurn = false
 /** gitKey as a main turn ended: a change from it by the next prompt was made by someone else. */
 let baselineGit = ''
 let lastWriteAt = 0
@@ -136,9 +164,17 @@ let cwdUnsure = false
 let demoStatusUntil = 0
 
 let queue: RadarEvent[] = []
-let queuedAt = 0
+/**
+ * The most news kept for a session nobody is prompting: without a stake nothing drains the queue, and a session left
+ * open for days must not greet the next prompt with every CI run since. The newest stay.
+ */
+const MAX_QUEUE = 6
+/** When the first queued event that matched the stake came in (0: none): the gather window counts from it. */
+let stakeQueuedAt = 0
 let lastWake = 0
 let noteDue = false
+/** PRs this session merged or closed itself: their "was merged/closed" news is not news to it. */
+let selfEnded: number[] = []
 
 const showStatus = async ($: EngineInterface): Promise<void> => {
   const now = await $.clock.now()
@@ -191,21 +227,29 @@ const turnOffHost = ($: EngineInterface, why: string): void => {
   log($, me, `${providerOf(prov).tool} off: ${why}; git only`)
 }
 
-const isAway = (now: number): boolean => !busy && lastActivity > 0 && now - lastActivity > cfg.awayMinutes * 60_000
+const isAway = (now: number): boolean => !busy && userActivity > 0 && now - userActivity > cfg.awayMinutes * 60_000
 
-/** A hosted read's result: what finished since the last one goes in the queue (and a notification when away). */
+const stakeMs = (): number => cfg.stakeHours * 3_600_000
+
+/**
+ * A hosted read's result: what finished since the last one goes in the queue. A PR merged or closed ends the stake for
+ * it (and is dropped when this session did it). News on the stake raises a notification when the user is away.
+ */
 const absorb = async ($: EngineInterface, next: Remote): Promise<void> => {
-  const found = eventsBetween(remote, next, self)
+  const found = eventsBetween(remote, next, self).filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
   const now = await $.clock.now()
   const first = remote === null
   remote = next
   remoteAt = now
   if (first && !(await read($, toldAtom)).noted) noteDue = true
   if (found.length > 0) {
-    if (queue.length === 0) queuedAt = now
-    queue = [...queue, ...found]
-    if (isAway(now)) {
-      await notifyNews($, found.map(f => f.text).join(' '))
+    for (const f of found.filter(x => x.kind === 'pr')) await update($, stakeAtom, s => endStake(s, f.pr, f.branch))
+    queue = [...queue, ...found].slice(-MAX_QUEUE)
+    const stake = await read($, stakeAtom)
+    const news = found.filter(f => stakeMatches(f, stake, now))
+    if (news.length > 0) {
+      if (stakeQueuedAt === 0) stakeQueuedAt = now
+      if (isAway(now)) await notifyNews($, news.map(f => f.text).join(' '))
     }
   }
   await showStatus($)
@@ -378,15 +422,34 @@ const pollHosted = async ($: EngineInterface): Promise<void> => {
   }
 }
 
+/** True when the session's context is over the wake-up ceiling. Unknown (no figure, or the call fails): within it. */
+const overContext = async ($: EngineInterface): Promise<boolean> => {
+  try {
+    const tokens = (await $.session.usage()).context.tokens
+    return tokens !== undefined && tokens > cfg.wakeContextK * 1000
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A turn of its own, only for news on this session's stake, while it is idle, the user was here within
+ * `wakeIdleMinutes` and the context is under `wakeContextK`. Anything else waits for the next prompt or tool result.
+ */
 const wake = async ($: EngineInterface, now: number): Promise<void> => {
-  if (queue.length === 0 || busy || !cfg.wake || ended) return
-  if (now - queuedAt < GATHER_MS || now - lastWake < MIN_WAKE_GAP_MS) return
+  if (queue.length === 0 || stakeQueuedAt === 0 || busy || !cfg.wake || ended) return
+  if (now - stakeQueuedAt < GATHER_MS || now - lastWake < MIN_WAKE_GAP_MS) return
+  if (userActivity > 0 && now - userActivity > cfg.wakeIdleMinutes * 60_000) return
+  const stake = await read($, stakeAtom)
+  if (!queue.some(q => stakeMatches(q, stake, now))) return
   if ((await $.session.turns()) === 0) return
+  if (await overContext($)) return
   const lines = await takeLines($)
   lastWake = now
+  nextTurnIsRadar = true
   await $.prompt.submit({
     text:
-      `${lines.join('\n\n')}\n\n(radar starts a turn only when CI, a review or the PR it watches changes. ` +
+      `${lines.join('\n\n')}\n\n(radar starts a turn only when CI or a review changes on the branch or PR this session pushed, opened or watches. ` +
       'If the work here was waiting on this, carry on; otherwise tell the user in a line and stop.)',
   })
 }
@@ -394,7 +457,7 @@ const wake = async ($: EngineInterface, now: number): Promise<void> => {
 const tick = async ($: EngineInterface): Promise<void> => {
   if (ended) return
   const now = await $.clock.now()
-  const sleepy = !busy && now - lastActivity > SLEEPY_MS && !isPending(remote)
+  const sleepy = !busy && now - userActivity > SLEEPY_MS && !isPending(remote)
   if (now >= nextGit) {
     nextGit = now + (busy ? cfg.gitSeconds : sleepy ? 300 : cfg.gitSeconds * 2) * 1000
     await pollGit($)
@@ -408,10 +471,13 @@ const tick = async ($: EngineInterface): Promise<void> => {
   await wake($, now)
 }
 
-/** Everything due to the model: the one-time note, then what finished. Taking them marks them told. */
+/**
+ * Everything due to the model: the one-time note (held until the session has a stake), then what finished. Taking
+ * them marks them told.
+ */
 const takeLines = async ($: EngineInterface): Promise<string[]> => {
   const lines: string[] = []
-  if (noteDue) {
+  if (noteDue && stakeLive(await read($, stakeAtom), await $.clock.now())) {
     noteDue = false
     await update($, toldAtom, t => ({ ...t, noted: true }))
     lines.push(noteText1(remote, cfg.gitSeconds, hostSeconds(), cfg.wake, providerOf(prov)))
@@ -419,21 +485,27 @@ const takeLines = async ($: EngineInterface): Promise<string[]> => {
   if (queue.length > 0) {
     lines.push(`radar: ${queue.map(q => q.text).join(' ')}`)
     queue = []
+    stakeQueuedAt = 0
   }
   if (lines.length > 0) await update($, toldAtom, t => ({ ...t, remoteKey: remoteKey(remote) }))
   return lines
 }
 
-/** The line beside a prompt: what finished, and the repo as it stands if it changed since the model last heard. */
+/**
+ * The lines beside a prompt: what finished, and the repo as it stands if it changed since the model last heard. When
+ * an event line goes out it already says what changed remotely, so the repo line comes only for git moving.
+ */
 const promptLines = async ($: EngineInterface): Promise<string[]> => {
   const now = await $.clock.now()
   if (now - gitAt > 10_000) await pollGit($)
   const told = await read($, toldAtom)
-  const remoteMoved = remoteKey(remote) !== told.remoteKey
+  const hadEvents = queue.length > 0
+  const remoteMoved = remoteKey(remote) !== told.remoteKey && !hadEvents
   const lines = await takeLines($)
   if (git === null) return lines
   const gitMoved = baselineGit !== '' && gitKey(git) !== baselineGit
-  if (gitMoved || remoteMoved || lines.length > 0) {
+  // The one-time note alone still brings the repo line, as it always did.
+  if (gitMoved || remoteMoved || (lines.length > 0 && !hadEvents)) {
     const why = [gitMoved ? 'the work tree changed since your last turn' : '', remoteMoved ? 'the PR or CI changed' : '']
       .filter(Boolean)
       .join('; ')
@@ -476,8 +548,9 @@ const answerAz = async ($: EngineInterface, ask: AzAsk) => {
   }
   if (stdout === null) return null
   now = await $.clock.now()
+  const wakes = cfg.wake && stakeLive(await read($, stakeAtom), now)
   const tell = isPending(remote)
-    ? ` ${pr !== null ? 'Checks are' : 'Pipeline runs are'} still running: radar reads them every ${hostSeconds()}s and tells you when they finish${cfg.wake ? ' (with a turn of its own if the session is idle)' : ''}, so end your turn rather than poll again.`
+    ? ` ${pr !== null ? 'Checks are' : 'Pipeline runs are'} still running: radar reads them every ${hostSeconds()}s and tells you when they finish${wakes ? ' (with a turn of its own if the session is idle)' : ''}, so end your turn rather than poll again.`
     : ''
   return {
     result: { stdout, stderr: '', interrupted: false },
@@ -506,8 +579,9 @@ const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
   if (pr === null || remote?.branch !== git.branch || (ask.pr !== null && ask.pr !== pr.number)) return null
   now = await $.clock.now()
   const running = pr.checks.some(c => c.bucket === 'pending')
+  const wakes = cfg.wake && stakeLive(await read($, stakeAtom), now)
   const tell = running
-    ? ` Checks are still running: radar reads them every ${cfg.ghSeconds}s and tells you when they finish${cfg.wake ? ' (with a turn of its own if the session is idle)' : ''}, so end your turn rather than poll again.`
+    ? ` Checks are still running: radar reads them every ${cfg.ghSeconds}s and tells you when they finish${wakes ? ' (with a turn of its own if the session is idle)' : ''}, so end your turn rather than poll again.`
     : ''
   return {
     result: { stdout: renderChecks(pr, now), stderr: '', interrupted: false },
@@ -517,7 +591,7 @@ const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
 
 const start = async ($: EngineInterface): Promise<void> => {
   ended = false
-  lastActivity = await $.clock.now()
+  userActivity = await $.clock.now()
   const override = (await $.env.get('RADAR_GH'))?.trim() ?? ''
   ghCmd = override === '' ? ['gh'] : override.split(/\s+/)
   const azOverride = (await $.env.get('RADAR_AZ'))?.trim() ?? ''
@@ -525,8 +599,9 @@ const start = async ($: EngineInterface): Promise<void> => {
   azTryCmd = azOverride === ''
   await $.command.register({
     name: 'radar',
-    description: 'What radar sees: repo, PR, CI, and whether gh is on; /radar demo <notify|status|off> shows a surface with sample data',
-    argumentHint: '[demo <id>]',
+    description:
+      'What radar sees: repo, PR, CI, gh, and the stake; /radar watch stakes the current branch (wake-ups here), /radar watch off drops it; /radar demo <notify|status|off> shows a surface with sample data',
+    argumentHint: '[watch [off] | demo <id>]',
   })
   $.clock.every(TICK_MS, () => void guard($, me, 'tick', () => tick($)))
   $.clock.after(0, () => void guard($, me, 'first read', () => tick($)))
@@ -565,18 +640,88 @@ const hostLine = (): string => {
   return host === 'off' ? `gh off (${hostWhy}): git only` : notGithub ? 'not a GitHub repo: git only' : host === 'on' ? `gh on as ${self}` : 'gh not checked yet'
 }
 
+/** `/radar`'s word on the stake: what it holds and when it lapses, or that there is none and what that means. */
+const stakeLine = (s: Stake, now: number): string => {
+  if (!stakeLive(s, now)) return 'No stake: radar starts no turn here and sends no notification; news waits for the next prompt. /radar watch stakes the current branch.'
+  const what = [s.branch === '' ? '' : s.branch, ...s.prs.map(p => `PR #${p}`), s.oids.length === 0 ? '' : `${s.oids.length} commit${s.oids.length === 1 ? '' : 's'}`]
+    .filter(Boolean)
+    .join(', ')
+  return `Stake: ${what} (${s.why}); lapses in ${duration(now, s.until)}.`
+}
+
+/** `/radar watch`: an explicit stake on the current branch. `/radar watch off`: none. */
+const runWatch = async ($: EngineInterface, off: boolean): Promise<string> => {
+  const now = await $.clock.now()
+  if (off) {
+    await update($, stakeAtom, () => NO_STAKE)
+    return 'Stake dropped: radar starts no turn here; news waits for the next prompt.'
+  }
+  const branch = git?.branch ?? null
+  if (branch === null) return 'No branch to watch (not a git repo, or HEAD is detached).'
+  const s = await update($, stakeAtom, x => gainStake(x, { branch }, now + stakeMs(), '/radar watch', now))
+  return `Watching ${branch}: CI and reviews on it start a turn here while the session is idle; lapses in ${duration(now, s.until)}.`
+}
+
+const watchWords = (args: string): { off: boolean } | null => {
+  const words = args.trim().toLowerCase().split(/\s+/)
+  if (words[0] !== 'watch') return null
+  return { off: words[1] === 'off' }
+}
+
 const report = async ($: EngineInterface): Promise<string> => {
   const now = await $.clock.now()
   const ghLine = hostLine()
+  const stake = await read($, stakeAtom)
   return [
     git === null ? 'Not in a git repo (checked every 5 minutes).' : `${statusText(git, remote, now) ?? ''}`,
     git === null ? '' : `git read ${age(gitAt, now)}${remote === null ? '' : `, PR/CI read ${age(remoteAt, now)}`}${git.upstream === null ? '' : `; ${ghLine}`}.`,
     git !== null && git.upstream === null ? 'No upstream: nothing remote to watch until the branch is pushed.' : '',
     queue.length > 0 ? `Waiting to tell the model: ${queue.map(q => q.text).join(' ')}` : '',
+    stakeLine(stake, now),
     `Wake-ups ${cfg.wake ? 'on' : 'off'}; in-place answers ${cfg.answer ? 'on' : 'off'}.`,
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+/** The engine's classification of what a shell command did in git and gh (a Bash result's `gitOperation`). */
+type GitOp = {
+  commit?: { sha: string; kind: string; branch?: string }
+  push?: { branch: string }
+  pr?: { number: number; url?: string; action: string }
+}
+
+const STAKING_PR = ['created', 'ready', 'reopened']
+const ENDING_PR = ['merged', 'closed']
+
+/**
+ * What a tool call did to the stake: a push stakes the pushed branch, a PR created, marked ready or reopened (or
+ * `az repos pr create`) the PR and the current branch, a commit its sha. A PR this session merged or closed ends the
+ * stake for it, and its "was merged/closed" news is dropped as this session's own.
+ */
+const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: boolean, now: number): Promise<void> => {
+  const until = now + stakeMs()
+  const here = git?.branch ?? null
+  if (op?.push !== undefined) {
+    const branch = op.push.branch !== '' ? op.push.branch : here
+    await update($, stakeAtom, s => gainStake(s, { branch }, until, `pushed ${branch ?? 'HEAD'}`, now))
+  }
+  const pr = op?.pr
+  if (pr !== undefined && STAKING_PR.includes(pr.action)) {
+    await update($, stakeAtom, s => gainStake(s, { branch: here, pr: pr.number }, until, `${pr.action === 'created' ? 'opened' : pr.action === 'ready' ? 'marked ready' : 'reopened'} PR #${pr.number}`, now))
+  }
+  if (azCreate) await update($, stakeAtom, s => gainStake(s, { branch: here }, until, `opened a PR from ${here ?? 'HEAD'}`, now))
+  if (op?.commit !== undefined && op.commit.sha !== '') {
+    const sha = op.commit.sha
+    await update($, stakeAtom, s => gainStake(s, { oid: sha }, until, `committed ${sha.slice(0, 7)}`, now))
+  }
+  if (pr !== undefined && ENDING_PR.includes(pr.action)) {
+    if (!selfEnded.includes(pr.number)) selfEnded = [...selfEnded, pr.number]
+    const branch = remote?.pr?.number === pr.number ? remote.branch : null
+    await update($, stakeAtom, s => endStake(s, pr.number, branch))
+    queue = queue.filter(q => !(q.kind === 'pr' && q.pr === pr.number))
+    if (queue.length === 0) stakeQueuedAt = 0
+  }
 }
 
 // A load (and a reload) starts the watch over: the first reads after it are baselines, not news.
@@ -602,13 +747,17 @@ const reset = (): void => {
   azPolicyRaw = ''
   azRunsRaw = ''
   busy = false
+  nextTurnIsRadar = false
+  radarTurn = false
   baselineGit = ''
   lastWriteAt = 0
   cwdUnsure = false
   demoStatusUntil = 0
   queue = []
+  stakeQueuedAt = 0
   lastWake = 0
   noteDue = false
+  selfEnded = []
 }
 
 export const register: Feature = (on, options, ctx) => {
@@ -628,12 +777,18 @@ export const register: Feature = (on, options, ctx) => {
   })
 
   on('command.run', { command: 'radar' }, async ($, e) => {
+    const watch = watchWords(e.args)
+    if (watch !== null) return { text: await runWatch($, watch.off) }
     const demo = parseDemo(e.args)
     return { text: demo === null ? await report($) : await runDemo($, demo) }
   }).catch(() => ({ text: 'The report failed.' }))
 
   on('turn.start', {}, async ($, e, next) => {
-    if (e.agentId === undefined) busy = true
+    if (e.agentId === undefined) {
+      busy = true
+      radarTurn = nextTurnIsRadar
+      nextTurnIsRadar = false
+    }
     return next(e)
   })
 
@@ -641,7 +796,9 @@ export const register: Feature = (on, options, ctx) => {
     const done = await next(e)
     if (e.agentId === undefined) {
       busy = false
-      lastActivity = await $.clock.now()
+      // A wake-up turn is radar's, not the user's: it moves neither the away nor the idle clock.
+      if (!radarTurn) userActivity = await $.clock.now()
+      radarTurn = false
       // The baseline for "changed while idle": the tree as this turn left it.
       $.clock.after(0, () =>
         void guard($, me, 'baseline', async () => {
@@ -655,7 +812,10 @@ export const register: Feature = (on, options, ctx) => {
 
   on('prompt.submit', {}, async ($, e, next) => {
     if (e.command !== undefined) return next(e)
-    if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') lastActivity = await $.clock.now()
+    if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') {
+      userActivity = await $.clock.now()
+      nextTurnIsRadar = false
+    }
     let lines: string[] = []
     try {
       lines = await promptLines($)
@@ -691,10 +851,11 @@ export const register: Feature = (on, options, ctx) => {
       if (r.deny !== undefined) return r
       if (r.isReadOnly !== true) lastWriteAt = now
       if (r.text?.includes('Shell cwd was reset') === true) cwdUnsure = false
-      const op = (r.result as { gitOperation?: { push?: unknown; pr?: unknown; commit?: unknown } } | undefined)?.gitOperation
+      const op = (r.result as { gitOperation?: GitOp } | undefined)?.gitOperation
       const azCreate = (e.tool === 'Bash' || e.tool === 'PowerShell') && /(^|[\s;&|(])az\s+repos\s+pr\s+create\b/.test(e.command)
       if (op?.push !== undefined || op?.pr !== undefined || azCreate) nextHost = now + 5_000
       if (op !== undefined) nextGit = now
+      await stakeFrom($, op, azCreate, now)
       // News that came mid-turn rides on the main thread's next tool result.
       if (e.agentId !== undefined) return r
       const lines = await takeLines($)

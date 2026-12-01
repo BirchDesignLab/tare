@@ -2,13 +2,13 @@
 import type { CatalogEntry } from './levels'
 
 /** tare's version, from .claude-plugin/plugin.json (bump it there). */
-export const VERSION = '1.0.3'
+export const VERSION = '1.1.0'
 
 export const CATALOG: readonly CatalogEntry[] = [
   { name: 'usage-meter', id: 'usageMeter', title: 'Usage meter', level: 'core', blurb: 'cost in the status entry, /meter for the pane: a local ledger of every model call, cache keeper, receipts, budget stop.', options: ['monthlyBudgetUsd', 'handoverTokens', 'alertPercent', 'cacheAlertTokens', 'keeper', 'keeperGapPings', 'coldSendTokens', 'priceTags', 'receipts', 'stopTurnUsd', 'stopTurnCalls', 'priceOverrides', 'ledgerDir', 'reportDir'], shared: ['cacheTtl'], skills: [] },
   { name: 'lean-gate', id: 'leanGate', title: 'Lean gate', level: 'core', blurb: 'hard off switch for MCP servers, plugin skills, agents and other mods; /lean to manage.', options: [], shared: [], skills: [] },
   { name: 'tiering-guard', id: 'tieringGuard', title: 'Tiering guard', level: 'core', blurb: 'a subagent with no model is routed by its task; a fan-out at xhigh or max asks first; tiered agent types.', options: ['noModel', 'typeModels', 'blockFable', 'highEffort', 'fanOutAsk', 'router', 'routeModels', 'stagger'], shared: [], skills: [] },
-  { name: 'radar', id: 'radar', title: 'Radar', level: 'flow', blurb: 'zero-token watcher for git, the PR and CI: a status segment, a line to the model, a wake-up turn; /radar.', options: ['gitSeconds', 'ghSeconds', 'provider', 'wake', 'answerInPlace', 'awayMinutes'], shared: [], skills: [] },
+  { name: 'radar', id: 'radar', title: 'Radar', level: 'flow', blurb: 'zero-token watcher for git, the PR and CI: a status segment, a line to the model, a wake-up turn; /radar.', options: ['gitSeconds', 'ghSeconds', 'provider', 'wake', 'stakeHours', 'wakeIdleMinutes', 'wakeContextK', 'answerInPlace', 'awayMinutes'], shared: [], skills: [] },
   { name: 'papercut', id: 'papercut', title: 'Papercut', level: 'flow', blurb: 'small guards against repeat errors (edit rescue, shell slips, the same error three times) and one-line waste hints.', options: ['editRescue', 'pythonEncoding', 'bashQuotes', 'bashMaxChars', 'gitRepo', 'powershell51', 'powershellEdition', 'loopBreaker', 'loopLimit', 'hints', 'sleepAt', 'sliceAt', 'editAt', 'statusSeconds', 'cooldownMinutes', 'maxHints', 'ledger'], shared: [], skills: [] },
   { name: 'shadow-undo', id: 'shadowUndo', title: 'Shadow undo', level: 'flow', blurb: 'snapshots the work tree before each shell or agent call that can write; /snapback restores after you confirm.', options: ['readOnlyAgents', 'maxFiles', 'maxFileMB', 'timeoutSeconds', 'keepDays'], shared: [], skills: [] },
   { name: 'handoff', id: 'handoff', title: 'Handoff', level: 'flow', blurb: 'a fork writes the session handoff from the prompt cache; /handoff, file-backed compaction and a recall tool.', options: ['dir', 'transcriptModel', 'recall', 'coldOfferTokens'], shared: ['cacheTtl'], skills: [] },

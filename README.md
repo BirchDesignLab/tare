@@ -9,7 +9,7 @@
 
 [![Claude Code 2.1.308 or later](https://img.shields.io/badge/Claude%20Code-2.1.308%2B-d97757)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.0.3](https://img.shields.io/badge/version-1.0.3-555)](CHANGELOG.md)
+[![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-555)](CHANGELOG.md)
 
 </div>
 
@@ -81,7 +81,7 @@ Figures above are sample data. Each feature's page has its commands, options and
 2. **After the first answer**, the status entry shows context, cost per call, the session, the month, limits and the cache; `/meter backfill` once imports past sessions.
 3. **When a subagent runs**, the entry adds the model mix; a fan-out at xhigh or max asks first, with its price.
 4. **When something needs you**, the band warns of a large context (**Hand off**), an expiring cache (**Keep warm**), a rate limit past 80% or a month over budget. One row at a time, the most urgent first.
-5. **At flow**, radar adds the PR and CI to the entry and wakes the session when CI finishes; `/snapback` undoes a shell command that went wrong.
+5. **At flow**, radar adds the PR and CI to the entry and wakes the session that pushed when its CI finishes; `/snapback` undoes a shell command that went wrong.
 6. **Any time**, `/tare` lists each feature, on or off and why; `/tare doctor` checks the setup.
 
 ## Measured
