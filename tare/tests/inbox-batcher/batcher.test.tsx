@@ -67,16 +67,19 @@ describe('inbox', () => {
   })
 })
 
-type World = { submits: string[]; statuses: (string | undefined)[]; queued: string[]; sent: string[]; toasts: string[] }
+type World = { submits: string[]; statuses: (string | undefined)[]; queued: string[]; sent: string[]; toasts: string[]; kept: Record<string, unknown> }
 
 const START = { cwd: 'C:/repo', surface: 'terminal', isInteractive: true } as const
 const PROMPT = { text: 'hi', wait: false, origin: { kind: 'composer' } } as const
 const PEER = { kind: 'peer-send-message' } as const
 const CMD = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
 
-const world = (on: On, id = 'S1', stored: string[] = []): World => {
-  const w: World = { submits: [], statuses: [], queued: [], sent: [], toasts: [] }
-  mock.store(on, { managers: stored })
+const world = (on: On, id = 'S1', stored: string[] = [], store: Record<string, unknown> = {}): World => {
+  const w: World = { submits: [], statuses: [], queued: [], sent: [], toasts: [], kept: { managers: stored, ...store } }
+  // Above the store in memory: what the plugin keeps there, as the test reads it.
+  on('store.set', {}, (_, e, next) => ((w.kept[e.key] = e.value), next(e)))
+  on('store.delete', {}, (_, e, next) => (delete w.kept[e.key], next(e)))
+  mock.store(on, { managers: stored, ...store })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: id }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -101,6 +104,7 @@ const world = (on: On, id = 'S1', stored: string[] = []): World => {
     w.sent.push(e.text)
     return { isDelivered: true }
   })
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('process.run', () => ({
@@ -213,6 +217,37 @@ test('a resumed manager keeps its mark', solo('inbox-batcher'), async ($, on) =>
   await $.session.start(START)
   expect((await $.session.receive({ origin: PEER, text: lane('a') })).consumed).toBeDefined()
   expect(w.queued).toEqual([])
+})
+
+// $.state is the session's, held by the process: what a manager holds is also kept in the store by session id,
+// so a crash, an exit or a resume does not lose a message the sender was told was taken.
+test('what a manager holds is kept in the store by session id, and cleared once delivered', solo('inbox-batcher'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run(inbox('on'))
+  await $.session.receive({ origin: PEER, text: lane('a') })
+  expect(w.kept['inboxBatcherHeld:S1']).toEqual([{ at: T0, text: lane('a'), label: 'a', urgent: false }])
+  await $.command.run(inbox('now'))
+  await clock.advance(1)
+  expect(w.submits).toHaveLength(1)
+  expect(w.kept['inboxBatcherHeld:S1']).toBeUndefined()
+  // A prompt the user types carries what is held: that clears it too.
+  await $.session.receive({ origin: PEER, text: lane('b') })
+  expect(w.kept['inboxBatcherHeld:S1']).toHaveLength(1)
+  await $.prompt.submit(PROMPT)
+  expect(w.kept['inboxBatcherHeld:S1']).toBeUndefined()
+})
+
+test('a new process for that session gets back what was held, and delivers it', solo('inbox-batcher'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, 'S1', ['S1'], { 'inboxBatcherHeld:S1': [{ at: T0 - 20 * 60_000, text: lane('a'), label: 'a', urgent: false }] })
+  await $.session.start(START)
+  expect((await $.command.run(inbox(''))).text).toContain('1 message held (a)')
+  await clock.advance(15_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('[1] from a, 20m ago')
+  expect(w.kept['inboxBatcherHeld:S1']).toBeUndefined()
 })
 
 test("a lane's message with gaps goes with a note, and the lane is told once beside its next prompt", solo('inbox-batcher'), async ($, on) => {
