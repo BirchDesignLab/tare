@@ -20,10 +20,11 @@ export type Snap = {
   /** How long the snapshot took. */
   ms: number
   /**
-   * Untracked files over the size cap (maxFileMB) the snapshot left out: how many, and each by path (a snap back
-   * to it leaves them alone). Absent when none were (and on snapshots taken before 0.2.1).
+   * What the snapshot left out, each by path (a snap back to it leaves them alone): untracked files over the size
+   * cap (maxFileMB) and how many; nested git repositories (`dir/`); submodules with changes inside, held only as
+   * their commit. Absent when nothing was (and on snapshots taken before 0.2.1).
    */
-  skipped?: { count: number; paths: string[] }
+  skipped?: { count: number; paths: string[]; nested?: string[]; submodules?: string[] }
 }
 
 export type Preview = {

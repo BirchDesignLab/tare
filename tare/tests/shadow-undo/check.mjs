@@ -231,6 +231,57 @@ await check('a file left out of a snapshot is never touched by a snap back to it
   assert.equal(read(dir, 'big7.bin'), 'small now\n', 'a path the target left out is never touched')
 })
 
+await check('a nested repository and a submodule\'s changed files are named as left out, and a snap back leaves them alone', async () => {
+  const dir = await fresh('nested')
+  made.push(dir)
+  write(dir, 'a.txt', 'a\n')
+  await sh(dir, 'add', '-A')
+  await sh(dir, 'commit', '-q', '-m', 'base')
+  // A repository of its own inside the work tree, with a commit and an uncommitted file; another with no commit.
+  const inner = path.join(dir, 'lib')
+  fs.mkdirSync(inner)
+  await sh(inner, 'init', '-q', '-b', 'main')
+  await sh(inner, 'config', 'user.name', 'check')
+  await sh(inner, 'config', 'user.email', 'check@localhost')
+  write(inner, 'l.txt', 'l\n')
+  await sh(inner, 'add', '-A')
+  await sh(inner, 'commit', '-q', '-m', 'l')
+  write(inner, 'dirty.txt', 'uncommitted\n')
+  fs.mkdirSync(path.join(dir, 'empty'))
+  await sh(path.join(dir, 'empty'), 'init', '-q')
+  // A submodule with a changed and a new file inside.
+  await sh(dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', './lib', 'sub')
+  await sh(dir, 'commit', '-q', '-m', 'sub')
+  write(path.join(dir, 'sub'), 'l.txt', 'changed inside\n')
+  write(path.join(dir, 'sub'), 'new.txt', 'new inside\n')
+
+  const repo = await G.repoOf(run, dir)
+  const isDir = async rel => fs.statSync(path.join(dir, rel)).isDirectory()
+  const before = await G.snapshot(run, repo, { session: 's', message: 'before', now, isDir })
+  assert.deepEqual(before.skipped.nested, ['empty/', 'lib/'])
+  assert.deepEqual(before.skipped.submodules, ['sub'])
+  const body = await sh(dir, 'log', '-1', '--format=%B', before.commit)
+  assert.match(body, /2 nested git repositories left out \(empty\/, lib\/\)/)
+  assert.match(body, /1 submodule held as its commit only, not the files changed inside \(sub\)/)
+  const listed = await sh(dir, 'ls-tree', '-r', '--name-only', before.tree)
+  assert.ok(!listed.includes('lib') && !listed.includes('empty'), 'no gitlink stands in for a nested repository')
+
+  // The nested repository goes; a snap back cannot bring it back, and touches neither it nor the submodule.
+  fs.rmSync(inner, { recursive: true, force: true })
+  write(dir, 'a.txt', 'broken\n')
+  const now1 = await G.snapshot(run, repo, { session: 's', message: 'pre-undo', now, isDir })
+  const changes = await G.restore(run, repo, {
+    session: 's',
+    current: now1.tree,
+    target: before.commit,
+    keep: [...G.leftOut(before.skipped), ...G.leftOut(now1.skipped)],
+  })
+  assert.deepEqual(changes.map(c => `${c.status} ${c.path}`), ['M a.txt'])
+  assert.equal(read(dir, 'a.txt'), 'a\n')
+  assert.equal(read(path.join(dir, 'sub'), 'new.txt'), 'new inside\n')
+  assert.equal(read(path.join(dir, 'sub'), 'l.txt'), 'changed inside\n')
+})
+
 await check('prune deletes this session\'s refs and stale ones, keeps a live session\'s, removes the temp index', async () => {
   const dir = await fresh('prune')
   made.push(dir)

@@ -77,6 +77,12 @@ const sizerOf =
     return s.kind === 'file' ? s.size : undefined
   }
 
+// Whether a work-tree path is a folder, for submodules.
+const dirOf =
+  ($: EngineInterface, root: string): G.IsDir =>
+  async path =>
+    (await $.fs.stat(`${root}/${path}`)).kind === 'dir'
+
 // What a snapshot holds for the work tree's own files: everything the cap did not leave out.
 const treeOf = ($: EngineInterface, r: G.Repo, session: string) =>
   G.workTree(runnerOf($), r, {
@@ -85,6 +91,7 @@ const treeOf = ($: EngineInterface, r: G.Repo, session: string) =>
     maxFiles: cfg.maxFiles,
     maxFileBytes: cfg.maxFileBytes,
     sizeOf: sizerOf($, r.root),
+    isDir: dirOf($, r.root),
   })
 
 const log = ($: EngineInterface, text: string): void => sharedLog($, who, text)
@@ -125,9 +132,9 @@ const takeSnapshot = async ($: EngineInterface, tool: string, line: string): Pro
     more: 0,
     files,
     ms: Math.round((await $.clock.now()) - started),
-    ...(skipped.count > 0 ? { skipped } : {}),
+    ...(note !== '' ? { skipped } : {}),
   }
-  if (skipped.count > 0) log($, `#${n}: ${note}`)
+  if (note !== '') log($, `#${n}: ${note}`)
   const dropped = snaps.length >= KEEP ? snaps.slice(0, snaps.length - KEEP + 1) : []
   await update($, snapsAtom, list => [...list.filter(s => !dropped.some(d => d.n === s.n)), snap])
   if (dropped.length > 0) await G.deleteRefs(run, r, dropped.map(s => s.ref))
@@ -204,7 +211,7 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
       text:
         `Snapped the work tree back to #${n}, before ${callLabel(target)}: ${summary}. ` +
         `Ignored files and the git index were not touched. #${before.n} holds the tree from before; /snapback ${before.n} returns to it.` +
-        (target.skipped !== undefined && target.skipped.count > 0
+        (target.skipped !== undefined && targetOut.length > 0
           ? ` #${n} had ${G.skippedNote(target.skipped, cfg.maxFileBytes)}; those are left as they are.`
           : '') +
         (before.skipped !== undefined && beforeExtra

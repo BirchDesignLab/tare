@@ -49,7 +49,7 @@ Under tare in `/config`; the rows show while shadow-undo is on.
 | `shadowUndoTimeoutSeconds` | `20` | Each git step's time limit; past it the call runs without a snapshot |
 | `shadowUndoKeepDays` | `3` | Snapshots a crashed session left go after this many days |
 
-A snapshot that left a big untracked file out says so: in its commit message, on its pane row (`1 big untracked file left out`), and in the answer to a snap back, which names the file. A snap back never touches a path that snapshot, or the tree just before the snap back, left out, even after the file shrank under the cap.
+A snapshot that left a big untracked file out says so: in its commit message, on its pane row (`1 big untracked file left out`), and in the answer to a snap back, which names the file. A nested git repository (`1 nested repository left out`) and a submodule with changes inside (`1 submodule held as a commit only`) are told the same way. A snap back never touches a path that snapshot, or the tree just before the snap back, left out, even after the file shrank under the cap.
 
 </details>
 
@@ -81,6 +81,8 @@ node tare/tests/shadow-undo/check.mjs
 - Only the session's own repository (the folder it started in). A command that `cd`s into another repository writes there without a snapshot.
 - The classifier reads command text: a read-only-looking command that writes through a script (`awk` with `system()`, a PowerShell method call) can slip through. In doubt it snapshots.
 - Untracked files are hashed on every snapshot that sees them, so a large untracked, unignored folder (a `node_modules` missing from `.gitignore`) costs time on every write-capable call; `shadowUndoMaxFiles` caps it. An untracked file over `shadowUndoMaxFileMB` is not hashed at all, so it cannot be restored: a snap back to that snapshot leaves it as it is, whatever its size by then.
+- A nested git repository (a folder with its own `.git` inside the work tree, not a submodule) is left out of every snapshot: a snap back neither brings it back nor touches it.
+- A submodule is held only as its commit: files changed or added inside it are not in the snapshot, and a snap back leaves a submodule that had such changes as it is.
 - Repositories much larger than 50,000 files are unmeasured.
 - On Windows, files another program holds open are left as HEAD has them in that snapshot.
 - Restored files come back as git checks them out: line endings follow `core.autocrlf` and `.gitattributes`. The content is the same and `git diff` is empty.

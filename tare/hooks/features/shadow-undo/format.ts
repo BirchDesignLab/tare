@@ -35,6 +35,8 @@ export const snapRow = (s: Snap): string =>
     callLabel(s),
     s.files > 0 ? plural(s.files, 'changed path') : 'clean',
     ...(s.skipped !== undefined && s.skipped.count > 0 ? [`${plural(s.skipped.count, 'big untracked file')} left out`] : []),
+    ...((s.skipped?.nested?.length ?? 0) > 0 ? [`${plural(s.skipped?.nested?.length ?? 0, 'nested repository', 'nested repositories')} left out`] : []),
+    ...((s.skipped?.submodules?.length ?? 0) > 0 ? [`${plural(s.skipped?.submodules?.length ?? 0, 'submodule')} held as a commit only`] : []),
     `${s.ms} ms`,
   ].join(' · ')
 
