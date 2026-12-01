@@ -508,7 +508,8 @@ const GIT_OUT = [
   '',
 ].join('\n')
 
-type AzMode = 'ok' | 'missing' | 'no-ext' | 'signed-out'
+/** offline: az is there with its extension, but Azure DevOps cannot be reached. */
+type AzMode = 'ok' | 'missing' | 'no-ext' | 'signed-out' | 'offline'
 
 type AzWorld = {
   argvs: string[][]
@@ -517,6 +518,7 @@ type AzWorld = {
   notifies: string[]
   engineCalls: string[]
   set: (s: Partial<AzState>) => void
+  setAz: (mode: AzMode) => void
 }
 
 type AzState = { pr: Record<string, unknown> | null; shown: Record<string, unknown> | null; policies: unknown[]; threads: Record<string, unknown>; runs: unknown[] }
@@ -526,9 +528,19 @@ const PROMPT = { text: 'hi', wait: false, origin: { kind: 'composer' } } as cons
 const radarCmd = { command: 'radar', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
 
 const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<string, string> } = {}): AzWorld => {
-  const mode = opts.az ?? 'ok'
+  let mode = opts.az ?? 'ok'
   const state: AzState = { pr: null, shown: null, policies: [], threads: threadsJson(), runs: [] }
-  const w: AzWorld = { argvs: [], statuses: [], submits: [], notifies: [], engineCalls: [], set: s => Object.assign(state, s) }
+  const w: AzWorld = {
+    argvs: [],
+    statuses: [],
+    submits: [],
+    notifies: [],
+    engineCalls: [],
+    set: s => Object.assign(state, s),
+    setAz: m => {
+      mode = m
+    },
+  }
   mock.store(on)
   mock.env(on, opts.env ?? {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -567,6 +579,8 @@ const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<stri
     if (mode === 'missing') throw new Error(`spawn ${argv[0]} ENOENT`)
     const words = argv.slice(at, at + 3).join(' ')
     if (words === 'extension show --name') return mode === 'no-ext' ? fail('ERROR: The extension azure-devops is not installed.') : ok('1.0.1\n')
+    if (mode === 'offline')
+      return fail("ERROR: HTTPSConnectionPool(host='dev.azure.com', port=443): Max retries exceeded (Caused by NewConnectionError('Failed to establish a new connection: [Errno 11001] getaddrinfo failed'))")
     if (mode === 'signed-out')
       return fail('ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.')
     if (words === 'devops project show') return ok(j({ id: PROJ_ID, name: 'Fabrikam Web', state: 'wellFormed' }))
@@ -731,6 +745,19 @@ test('signed out: git only, with the org named', solo('radar'), async ($, on) =>
   await clock.advance(3 * 60_000)
   expect(w.argvs.filter(a => a[0] === 'az').map(a => a[1])).toEqual(['extension', 'devops'])
   expect((await $.command.run(radarCmd)).text).toContain('az off (az not signed in to contoso): git only')
+})
+
+test('Azure DevOps unreachable at the first check is tried again later, then watched', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = azWorld(on, { az: 'offline' })
+  w.set({ pr: prJson(), policies: [ciBuild('running')] })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  expect((await $.command.run(radarCmd)).text).toContain('az not reached yet (az devops failed: HTTPSConnectionPool')
+  w.setAz('ok')
+  await clock.advance(10 * 60_000)
+  expect(w.statuses.at(-1)).toContain('PR #7 checks 0/1')
+  expect((await $.command.run(radarCmd)).text).toContain('az on as Dana Rivera')
 })
 
 test('RADAR_AZ replaces az (a stand-in such as fake-az.mjs), with no az.cmd retry', solo('radar', { provider: 'azure' }), async ($, on) => {

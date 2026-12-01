@@ -125,6 +125,9 @@ let nextHost = 0
 /** The hosted side (gh or az, per `prov`): not checked yet, on, or off for this load with `hostWhy`. */
 let host: 'unknown' | 'on' | 'off' = 'unknown'
 let hostWhy = ''
+/** First checks that failed for a passing reason (offline, a timeout) in a row, and when to try again. */
+let hostFails = 0
+let hostRetryAt = 0
 let notGithub = false
 /** The signed-in name: gh's login, or az's display name (connectionData), `''` when unknown. */
 let self = ''
@@ -235,6 +238,24 @@ const turnOffHost = ($: EngineInterface, why: string): void => {
   log($, me, `${providerOf(prov).tool} off: ${why}; git only`)
 }
 
+/** A first check that failed for a passing reason: the host stays unchecked and is tried again, 1 minute on, doubling to 30. */
+const retryHost = async ($: EngineInterface, why: string): Promise<void> => {
+  hostFails++
+  hostWhy = why
+  hostRetryAt = (await $.clock.now()) + Math.min(60_000 * 2 ** (hostFails - 1), 30 * 60_000)
+  log($, me, `${providerOf(prov).tool} not reached (${why}); trying again later`)
+}
+
+const hostChecked = (): void => {
+  host = 'on'
+  hostWhy = ''
+  hostFails = 0
+}
+
+const WHO_TIMEOUT_MS = 20_000
+
+const firstLine = (s: string): string => (s.trim().split(/\r?\n/)[0] ?? '').slice(0, 120)
+
 const isAway = (now: number): boolean => !busy && userActivity > 0 && now - userActivity > cfg.awayMinutes * 60_000
 
 const stakeMs = (): number => cfg.stakeHours * 3_600_000
@@ -278,6 +299,8 @@ const toAzure = async ($: EngineInterface, g: Git): Promise<boolean> => {
   prov = 'azure'
   azRepo = found
   host = 'unknown'
+  hostWhy = ''
+  hostFails = 0
   self = ''
   log($, me, `the remote is Azure DevOps (${found.org}/${found.project}/${found.repo}): watching with az`)
   return true
@@ -287,11 +310,16 @@ const pollGithub = async ($: EngineInterface, g: Git): Promise<void> => {
   const branch = g.branch ?? ''
   const oid = g.oid ?? ''
   if (host === 'unknown') {
-    const who = await $.process.run(viaGh(GITHUB.whoArgv(null)), { timeoutMs: 20_000 }).catch(() => null)
+    // Only gh missing or gh saying it is signed out is final; offline or a timeout is tried again later. A run
+    // rejects when gh cannot start (at once) or is still running at the timeout: the time taken tells them apart.
+    const asked = await $.clock.now()
+    const who = await $.process.run(viaGh(GITHUB.whoArgv(null)), { timeoutMs: WHO_TIMEOUT_MS }).catch(() => null)
+    if (who === null && (await $.clock.now()) - asked >= WHO_TIMEOUT_MS / 2) return retryHost($, 'gh did not answer in time')
     if (who === null) return (await toAzure($, g)) ? pollAzure($, g) : turnOffHost($, 'gh not found')
+    if (who.exitCode !== 0 && ghFailure(who.stderr) !== 'auth') return retryHost($, `gh api user: ${firstLine(who.stderr)}`)
     if (who.exitCode !== 0) return (await toAzure($, g)) ? pollAzure($, g) : turnOffHost($, 'gh not signed in')
     self = who.stdout.trim()
-    host = 'on'
+    hostChecked()
   }
   const ran = await $.process.run(viaGh(GITHUB.prArgv(null, branch)), { timeoutMs: 30_000 })
   let pr = null
@@ -361,14 +389,16 @@ const pollAzure = async ($: EngineInterface, g: Git): Promise<void> => {
     const ext = await runAz($, AZ_EXT_ARGV)
     if (ext === null) return turnOffHost($, 'az not found')
     if (ext.exitCode !== 0) return turnOffHost($, 'azure-devops extension missing')
+    // az is there by now: the sign-in call not answering, or failing for no reason az names, is tried again later.
     const signIn = await runAz($, azSignInArgv(r))
-    if (signIn === null) return turnOffHost($, 'az not found')
+    if (signIn === null) return retryHost($, 'az did not answer')
+    if (signIn.exitCode !== 0 && azFailure(signIn.stderr) === 'other') return retryHost($, azOffReason(signIn.stderr, r))
     if (signIn.exitCode !== 0) return turnOffHost($, azOffReason(signIn.stderr, r))
     const who = await runAz($, azWhoArgv(r))
     azSelf = who !== null && who.exitCode === 0 ? parseAzWho(who.stdout) : null
     self = azSelf?.name ?? ''
     if (azSelf === null) log($, me, 'az: could not read who is signed in (connectionData); own comments may count as news')
-    host = 'on'
+    hostChecked()
   }
   const ran = await runAz($, AZURE.prArgv(r, branch))
   if (ran === null) return log($, me, 'az repos pr list did not start or timed out')
@@ -470,7 +500,7 @@ const tick = async ($: EngineInterface): Promise<void> => {
     nextGit = now + (busy ? cfg.gitSeconds : sleepy ? 300 : cfg.gitSeconds * 2) * 1000
     await pollGit($)
   }
-  if (hostReady() && now >= nextHost) {
+  if (hostReady() && now >= nextHost && now >= hostRetryAt) {
     nextHost = now + hostSeconds() * 1000
     await pollHosted($)
     // The next read follows what this one found: soon while something runs, slower when all is quiet.
@@ -644,10 +674,13 @@ const hostLine = (): string => {
   if (prov === 'azure') {
     const where = azRepo === null ? '' : ` (Azure DevOps ${azRepo.org}/${azRepo.project})`
     if (host === 'off') return `az off (${hostWhy}): git only`
-    return host === 'on' ? `az on${self === '' ? '' : ` as ${self}`}${where}` : `az not checked yet${where}`
+    return host === 'on' ? `az on${self === '' ? '' : ` as ${self}`}${where}` : `az ${notYet()}${where}`
   }
-  return host === 'off' ? `gh off (${hostWhy}): git only` : notGithub ? 'not a GitHub repo: git only' : host === 'on' ? `gh on as ${self}` : 'gh not checked yet'
+  return host === 'off' ? `gh off (${hostWhy}): git only` : notGithub ? 'not a GitHub repo: git only' : host === 'on' ? `gh on as ${self}` : `gh ${notYet()}`
 }
+
+/** An unchecked host: not tried yet, or its first check failed for a passing reason and is tried again. */
+const notYet = (): string => (hostWhy === '' ? 'not checked yet' : `not reached yet (${hostWhy}); retrying`)
 
 /** `/radar`'s word on the stake: what it holds and when it lapses, or that there is none and what that means. */
 const stakeLine = (s: Stake, now: number): string => {
@@ -762,6 +795,8 @@ const reset = (): void => {
   nextHost = 0
   host = 'unknown'
   hostWhy = ''
+  hostFails = 0
+  hostRetryAt = 0
   notGithub = false
   self = ''
   prov = cfg.provider === 'azure' ? 'azure' : 'github'

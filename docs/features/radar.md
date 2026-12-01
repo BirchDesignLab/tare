@@ -43,7 +43,7 @@ What maps to what on Azure DevOps:
 | New reviews and comments | The PR's threads (`az devops invoke --area git --resource pullRequestThreads`): human comments, and votes from the system's vote threads; other system threads (merge attempts, pushes, reviewer changes) and your own are skipped. |
 | CI runs while there is no PR | `az pipelines runs list --branch refs/heads/<branch>`, keeping the runs on HEAD (status notStarted/inProgress/completed; result succeeded, failed, canceled; partiallySucceeded counts as a failure). |
 
-az starts slowly (often 1 to 3 seconds a call), so Azure DevOps is read no more often than every 60 seconds, the policies and threads side by side, with a 60-second timeout per call. The off-reason in `/radar` says which part is missing: `az not found`, `azure-devops extension missing`, or `az not signed in to <org>`.
+az starts slowly (often 1 to 3 seconds a call), so Azure DevOps is read no more often than every 60 seconds, the policies and threads side by side, with a 60-second timeout per call. The off-reason in `/radar` says which part is missing: `az not found`, `azure-devops extension missing`, or `az not signed in to <org>`. A sign-in check that gets no answer or fails for a reason az does not name (a network error) is not final: `/radar` says `az not reached yet (<why>); retrying`, and it is tried again on the same backoff as gh's.
 
 Built against Microsoft's documented az commands and REST response shapes and a stand-in (`tare/scripts/radar/fake-az.mjs`); not yet run against a live organization.
 
@@ -91,7 +91,7 @@ In `/config`, under tare. The rows show while radar is on.
 - After 30 idle minutes with nothing running: git every 5 minutes, gh every 10.
 - A push or a new PR made by a tool call brings the next gh read forward to 5 seconds.
 
-**gh is optional.** It is read only when the branch has an upstream. `gh api user` decides once per load: not installed or not signed in, radar watches git only. A repo whose remotes are not on GitHub: git only.
+**gh is optional.** It is read only when the branch has an upstream. `gh api user` decides: not installed or not signed in, radar watches git only for this load. A check that fails for a passing reason (offline, no answer within 20 seconds) is tried again, a minute later and then twice as long each time up to 30 minutes, and `/radar` says `gh not reached yet (<why>); retrying` meanwhile. A repo whose remotes are not on GitHub: git only.
 
 **Only changes radar saw happen count.** A first read, a reload or a new head is a baseline; a check finishing counts only if radar saw it running on the same head.
 

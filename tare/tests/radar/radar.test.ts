@@ -202,7 +202,14 @@ type World = {
   setTokens: (tokens: number) => void
   /** git runs from now on print what was set when they started but finish only once the returned release is called. */
   holdGit: () => () => void
+  /** How gh answers from now on. */
+  setGh: (mode: GhMode) => void
+  /** Kills the gh call that hangs under `timeout`: its run rejects. */
+  killGh: () => void
 }
+
+/** offline: `gh api user` cannot reach GitHub; timeout: gh hangs until killGh, then the run rejects. */
+type GhMode = 'on' | 'missing' | 'signed-out' | 'offline' | 'timeout'
 
 const START = { cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true } as const
 
@@ -221,7 +228,7 @@ const rawPr = (p: Pr): string =>
 
 const world = (
   on: On,
-  opts: { gh: 'on' | 'missing' | 'signed-out'; notify?: UiNotifyResult; usage?: boolean } = { gh: 'on' },
+  opts: { gh: GhMode; notify?: UiNotifyResult; usage?: boolean } = { gh: 'on' },
 ): World => {
   const w: World = {
     argvs: [],
@@ -236,6 +243,12 @@ const world = (
     setOp: () => undefined,
     setTokens: () => undefined,
     holdGit: () => () => undefined,
+    setGh: () => undefined,
+    killGh: () => undefined,
+  }
+  let gh = opts.gh
+  w.setGh = mode => {
+    gh = mode
   }
   let gate: Promise<void> | null = null
   w.holdGit = () => {
@@ -309,8 +322,13 @@ const world = (
       const out = gitOut
       return gate === null ? ok(out) : gate.then(() => ok(out))
     }
-    if (opts.gh === 'missing') throw new Error('spawn gh ENOENT')
-    if (argv[1] === 'api') return opts.gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
+    if (gh === 'missing') throw new Error('spawn gh ENOENT')
+    if (gh === 'timeout')
+      return new Promise<never>((_, reject) => {
+        w.killGh = () => reject(new Error('process timed out after 20000 ms'))
+      })
+    if (gh === 'offline') return fail('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
+    if (argv[1] === 'api') return gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
     if (argv[1] === 'run') return ok(JSON.stringify(runs.map(r => ({ databaseId: r.id, name: r.name, status: r.status, conclusion: r.conclusion, headSha: r.headSha, url: r.url, createdAt: r.createdAt }))))
     return fail('unexpected')
@@ -636,6 +654,26 @@ test('without gh, or signed out, radar watches git only', solo('radar'), async (
   expect((await $.command.run({ command: 'radar', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })).text).toContain(
     'gh off (gh not signed in): git only',
   )
+})
+
+test('gh offline or timing out at the first check is tried again later, then watched', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'timeout' })
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  // gh hangs past its 20-second timeout, and the run rejects then (gh missing rejects at once).
+  await clock.advance(21_000)
+  w.killGh()
+  await clock.advance(1_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('gh not reached yet (gh did not answer in time); retrying')
+  w.setGh('offline')
+  await clock.advance(4 * 60_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('gh not reached yet (gh api user: error connecting to api.github.com); retrying')
+  expect(w.argvs.filter(a => a[0] === 'gh').length).toBe(2)
+  w.setGh('on')
+  await clock.advance(10 * 60_000)
+  expect(w.statuses.at(-1)).toContain('PR #41 checks 0/1')
+  expect((await $.command.run(radarCmd(''))).text).toContain('gh on as me')
 })
 
 test('gh missing does not break the watch', solo('radar'), async ($, on) => {
