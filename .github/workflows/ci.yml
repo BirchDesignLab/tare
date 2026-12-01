@@ -45,8 +45,9 @@ jobs:
       - run: node tare/sdd/test/mutants.mjs
 
   # The plugin's own checks, through the Claude Code CLI. Neither makes a model call.
-  # Twice: on the pinned CLI version, which is the gate, and on the latest, which is advisory: a red "plugin (latest)"
-  # beside a green "plugin (pinned)" means the engine changed, not the pull request. To move the pin, change the one
+  # Three times: on the pinned CLI version, which is the gate; on the latest, which is advisory: a red "plugin (latest)"
+  # beside a green "plugin (pinned)" means the engine changed, not the pull request; and on the floor, the oldest
+  # version Tare says it loads on (doctor and the READMEs): red there means raise the stated minimum or keep to its API. To move the pin, change the one
   # version below in a pull request of its own, once "plugin (latest)" is green on it.
   plugin:
     name: plugin (${{ matrix.cli.label }})
@@ -56,6 +57,7 @@ jobs:
         cli:
           - { label: pinned, version: 2.1.332 }
           - { label: latest, version: latest }
+          - { label: floor, version: 2.1.308 }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
