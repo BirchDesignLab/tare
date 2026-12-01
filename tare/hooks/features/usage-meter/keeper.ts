@@ -126,7 +126,16 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
     const held = await read($, ledgerAtom)
     if (held === null || held.sessionId !== sessionId) return
     const model = held.last.mainModel ?? ''
-    const r = await $.model.fork({ prompt: PING_PROMPT })
+    let r
+    try {
+      r = await $.model.fork({ prompt: PING_PROMPT })
+    } catch (err) {
+      // A fork that fails (an API error, an overload) would be sent again every tick until the cache went cold.
+      await updateKeeper($, sessionId, k => ({ ...k, gapPings: STOPPED, reason: 'the ping failed' }))
+      log($, S.ctx, `ping failed: ${String(err)}`)
+
+      return
+    }
     const now = await $.clock.now()
     const day = dayKey(now, S.tzOffset)
     if (!r.isAnswered && r.reason === 'nothing-to-fork') {

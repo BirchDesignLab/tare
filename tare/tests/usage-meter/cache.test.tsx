@@ -325,6 +325,26 @@ test('a call nobody typed ends the gap but not the count of pings on a Keep warm
   expect(keeper?.holdAt).toBe(OCT_22 + 10_000)
 })
 
+test('a ping whose fork fails stops the keeper for the gap: no retry every tick', FIVE_MINUTE_CACHE, async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD])
+  let forks = 0
+  on('model.fork', () => {
+    forks += 1
+    throw new Error('overloaded')
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  files.set(HOLD_PATH, JSON.stringify({ hold: 'warm', at: OCT_22 + 10_000 } satisfies Hold))
+  // Due at 4:00; the ticks at 4:20 and 4:40 would send it again.
+  await clock.advance(4.9 * MINUTE)
+  expect(forks).toBe(1)
+  expect(ledgerOf(files).keeper?.gapPings).toBe(STOPPED)
+})
+
 test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', solo('usage-meter', { keeper: 'auto' }), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
