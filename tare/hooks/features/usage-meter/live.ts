@@ -109,6 +109,8 @@ export const S = {
   composed: {} as { tools?: string; system?: string },
   compactions: 0,
   isResumed: false,
+  // Pauses in this process that ended in a rewrite with no other cause named: the second teaches 5m (learnTtl).
+  fiveMinuteSigns: 0,
   isPinging: false,
   typedAt: undefined as number | undefined,
   pendingErrors: 0,

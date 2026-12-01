@@ -196,7 +196,7 @@ describe('switchboard', () => {
   })
 })
 
-const world = (on: On, files: Map<string, string>, toasts: string[]) => {
+const world = (on: On, files: Map<string, string>, toasts: string[], settings: Record<string, unknown> = { promptCacheTtl: '1h' }) => {
   mock.store(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -207,7 +207,7 @@ const world = (on: On, files: Map<string, string>, toasts: string[]) => {
   on('session.repo', () => ({ value: null }))
   on('session.version', () => ({ value: { version: '2.1.308' } }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
-  on('settings.read', () => ({ value: { promptCacheTtl: '1h' } }))
+  on('settings.read', () => ({ value: settings }))
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
   on('fs.read', (_, e) => {
@@ -343,6 +343,55 @@ test('a ping whose fork fails stops the keeper for the gap: no retry every tick'
   await clock.advance(4.9 * MINUTE)
   expect(forks).toBe(1)
   expect(ledgerOf(files).keeper?.gapPings).toBe(STOPPED)
+})
+
+/** What tare writes to its store, by key: registered before the world's store, so it sees each write. */
+const storeSets = (on: On): Map<string, unknown> => {
+  const seen = new Map<string, unknown>()
+  on('store.set', {}, (_, e, next) => {
+    seen.set(e.key, e.value)
+
+    return next(e)
+  })
+
+  return seen
+}
+
+// No TTL in the settings: the meter learns it. A full rewrite after an idle gap may be a lapsed 5m cache, or a
+// changed system prompt, a tool-list change, an eviction: one such observation must not teach every session.
+test('one idle gap that rewrote the cache teaches no TTL; a second one agreeing teaches 5m', solo('usage-meter'), async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  const stored = storeSets(on)
+  world(on, files, [], {})
+  answering(on, [COLD, COLD, COLD])
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(10 * MINUTE)
+  await step($, 't2')
+  expect(stored.get('learnedTtl')).toBeUndefined()
+  await clock.advance(10 * MINUTE)
+  await step($, 't3')
+  expect(stored.get('learnedTtl')).toMatchObject({ ttl: '5m' })
+})
+
+test('a rewrite the ledger puts down to another cause (a compaction) is no sign of the TTL', solo('usage-meter'), async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  const stored = storeSets(on)
+  world(on, files, [], {})
+  answering(on, [COLD, COLD, COLD])
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(10 * MINUTE)
+  await step($, 't2')
+  await clock.advance(10 * MINUTE)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)
+  await step($, 't3')
+  expect(stored.get('learnedTtl')).toBeUndefined()
 })
 
 test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', solo('usage-meter', { keeper: 'auto' }), async ($, on) => {

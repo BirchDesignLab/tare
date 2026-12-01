@@ -108,7 +108,7 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
   const kind: AgentKind = e.agentId === undefined ? 'main' : (held.agents[e.agentId]?.kind ?? 'other')
   const model = usage.model === '' ? e.model : usage.model
   const effort = e.effort === undefined ? undefined : String(e.effort)
-  if (kind === 'main') await learnTtl($, held, model, usage, now)
+  if (kind === 'main') await learnTtl($, held, model, effort, usage, now)
   noteUnpriced($, model)
   const cost = callCost(S.prices, model, usage, kind === 'main' ? ttl() : agentTtl())
   const sense = kind === 'main' ? senseMain(held, model, effort, usage, toolUses, cost, now) : undefined
