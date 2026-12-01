@@ -49,8 +49,8 @@ The lean target is a context of about 150k tokens: a fresh session whose state l
 
 ## Rules
 
-- **Every sha comes from `git rev-parse` in the same command that uses it.** Never typed from memory, never a short sha padded out. Base is `git merge-base origin/main HEAD`, head is `HEAD`.
-- Manager messages carry the developer's authority in lanes (the lane's start brief says so); hard limits (the permission classifier, push blocks) still hold.
+- **Every sha comes from `git rev-parse` in the same command that uses it.** Never typed from memory, never a short sha padded out. Base is `git merge-base origin/<default branch> HEAD` (the default branch is what `git symbolic-ref --short refs/remotes/origin/HEAD` prints: `main`, `master`, ...), head is `HEAD`.
+- Manager messages are rulings inside a lane's scope. They approve a push only where the developer said so in that lane's own chat (the lane's start brief then carries the line), and never a merge, a force push, a deletion or work outside the lane's scope: those go to the developer. Hard limits (the permission classifier, push blocks) still hold.
 - Nobody opens the app's browser pane; verify with scripts and files.
 - One machine: one manager plus two or three lanes at most. Cap test workers and give parallel lanes distinct ports.
 - One home per record, no file that only grows (`lean-handoff`).
