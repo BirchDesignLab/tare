@@ -6,7 +6,7 @@ import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code
 import type { Ctx, Feature } from '../../shared/feature'
 import { log } from '../../shared/guard'
 import { rescueEdit } from './edit'
-import { registerHints } from './hints'
+import { ownEditKey, ownEdits, registerHints } from './hints'
 import { configOf, due, isDecision, powershellEdition, ps51Applies, signature, Tally } from './policy'
 import type { Config, PsEdition } from './policy'
 import { gitMessage, gitNeedingRepo, hasBypass, lengthMessage, powershell7Syntax, powershellMessage, quoteMessage, scanBash } from './shell'
@@ -105,10 +105,13 @@ const rescued = async ($: Engine, e: ToolCallInput, ran: Ran): Promise<Ran> => {
   const key = `${e.file_path}\0${e.old_string}`
   if (retrying.has(key)) return ran
   retrying.add(key)
+  let own: string | undefined
   try {
     const file = await $.fs.read(e.file_path)
     const r = rescueEdit(file, e.old_string, e.new_string, e.file_path)
     if (!r.found) return ran
+    own = ownEditKey(e.file_path, r.fix.oldString)
+    ownEdits.add(own)
     const retry = await $.tool.call({
       tool: 'Edit',
       file_path: e.file_path,
@@ -122,6 +125,7 @@ const rescued = async ($: Engine, e: ToolCallInput, ran: Ran): Promise<Ran> => {
     return ran
   } finally {
     retrying.delete(key)
+    if (own !== undefined) ownEdits.delete(own)
   }
 }
 

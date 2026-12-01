@@ -34,6 +34,12 @@ let root = ''
 let tzOffset = 0
 /** Hints waiting for their tool result row, by tool_use_id. */
 const pending = new Map<string, { text: string; at: number }>()
+/**
+ * Edits papercut itself is sending right now (the rescue's retry), by `ownEditKey`. They are not the model's: the
+ * hints pass them by, so a rescued Edit counts as the one Edit the model made.
+ */
+export const ownEdits = new Set<string>()
+export const ownEditKey = (file: string, oldString: string): string => `${file}\0${oldString}`
 const PENDING_TTL_MS = 10 * 60_000
 const FLUSH_MS = 30_000
 
@@ -150,6 +156,7 @@ export function registerHints(on: On, options: PluginOptions, ctx: Ctx): void {
   })
 
   on('tool.call', {}, async ($, e, next) => {
+    if (e.tool === 'Edit' && ownEdits.has(ownEditKey(e.file_path, e.old_string))) return next(e)
     try {
       await observe($, e as never)
     } catch {

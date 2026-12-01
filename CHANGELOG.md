@@ -11,7 +11,7 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ### Fixed
 
-- papercut's page said the waste hints do not count an Edit rescue's retry. They do see it, as a second Edit in the same response: a rescued Edit does not count towards the lone-edit hint and the streak starts over after it. The page now says so and a test pins it.
+- papercut: the waste hints no longer see an Edit rescue's own retry. They counted it as a second Edit in the same response, so a rescued Edit never counted towards the lone-edit hint and ended the streak; it now counts as the one Edit the model made, as the page said. A test pins it.
 
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 
