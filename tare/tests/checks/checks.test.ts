@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 import { argvFor, configOf, globMatch, inside, parseEdit, relativeTo } from '../../hooks/features/checks/config'
 import { tailOf } from '../../hooks/features/checks/run'
-import { solo } from '../solo'
+import { also, solo } from '../solo'
 
 describe('the edit setting', () => {
   test('a glob maps to an argv array; empty is inert', () => {
@@ -102,7 +102,8 @@ type World = {
   toasts: string[]
   /** What the next check returns, or throws. */
   answer: (argv: readonly string[]) => { exitCode: number; stdout?: string; stderr?: string } | Error
-  editReply: Record<string, unknown>
+  /** What the tool answers: one reply, or one per input. */
+  editReply: Record<string, unknown> | ((input: Record<string, unknown>) => Record<string, unknown>)
   /** The engine clock; a check that rejects after this moves past its limit timed out. */
   now: number
   cwdThrows: boolean
@@ -133,7 +134,7 @@ const world = (on: On, over: Partial<World> = {}): World => {
     }
     return { value: { exitCode: a.exitCode, stdout: a.stdout ?? '', stderr: a.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
-  on('tool.call', () => w.editReply as never)
+  on('tool.call', (_, e) => (typeof w.editReply === 'function' ? w.editReply(e as unknown as Record<string, unknown>) : w.editReply) as never)
   return w
 }
 
@@ -253,4 +254,20 @@ test('whatever goes wrong inside, the edit result reaches the model unchanged', 
   const ran = await $.tool.call(edit(FILE))
   expect(ran.result).toEqual({ filePath: 'f' })
   expect(w.runs).toHaveLength(1)
+})
+
+test('an Edit papercut rescues is checked once, on the retry that landed', also(solo('checks', { edit: JSON.stringify(TS) }), 'papercut'), async ($, on) => {
+  const w = world(on, { answer: () => ({ exitCode: 1, stdout: 'still wrong' }) })
+  on('fs.read', () => ({ value: 'one\r\ntwo\r\n' }))
+  on('env.get', () => ({ value: undefined }))
+  on('tool.list', () => ({ value: [] }))
+  const NOT_FOUND = { result: 'String to replace not found in file.', text: 'String to replace not found in file.', isError: true }
+  w.editReply = (input: Record<string, unknown>) => (input.old_string === 'one\ntwo' ? NOT_FOUND : { result: { filePath: FILE } })
+  await $.session.start(START)
+  const ran = await $.tool.call({ tool: 'Edit', file_path: FILE, old_string: 'one\ntwo', new_string: 'uno\ndos' })
+  expect(ran.isError).toBeUndefined()
+  expect(w.runs).toHaveLength(1)
+  const text = ran.context?.join('\n') ?? ''
+  expect(text).toContain('still wrong')
+  expect(text).toContain('papercut:')
 })
