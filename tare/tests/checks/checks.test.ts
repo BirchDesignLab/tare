@@ -103,12 +103,19 @@ type World = {
   /** What the next check returns, or throws. */
   answer: (argv: readonly string[]) => { exitCode: number; stdout?: string; stderr?: string } | Error
   editReply: Record<string, unknown>
+  /** The engine clock; a check that rejects after this moves past its limit timed out. */
+  now: number
+  cwdThrows: boolean
 }
 
 const world = (on: On, over: Partial<World> = {}): World => {
-  const w: World = { runs: [], toasts: [], answer: () => ({ exitCode: 0 }), editReply: { result: { filePath: 'f' } }, ...over }
+  const w: World = { runs: [], toasts: [], answer: () => ({ exitCode: 0 }), editReply: { result: { filePath: 'f' } }, now: 1_792_700_000_000, cwdThrows: false, ...over }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.cwd', () => ({ value: ROOT }))
+  on('clock.now', () => ({ value: w.now }))
+  on('session.cwd', () => {
+    if (w.cwdThrows) throw new Error('boom')
+    return { value: ROOT }
+  })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   mock.store(on)
   on('ui.log', () => ({ value: undefined }))
@@ -119,7 +126,11 @@ const world = (on: On, over: Partial<World> = {}): World => {
   on('process.run', (_, e) => {
     w.runs.push({ argv: e.argv, cwd: e.init?.cwd, timeoutMs: e.init?.timeoutMs })
     const a = w.answer(e.argv)
-    if (a instanceof Error) throw a
+    if (a instanceof Error) {
+      // A rejection: the engine's own message is not ours to know, so a timeout is a run that outlasted its limit.
+      if (/timed out/.test(a.message)) w.now += e.init?.timeoutMs ?? 30_000
+      throw a
+    }
     return { value: { exitCode: a.exitCode, stdout: a.stdout ?? '', stderr: a.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   on('tool.call', () => w.editReply as never)
@@ -232,13 +243,14 @@ test('a broken edit setting is toasted once at session start and runs nothing', 
 })
 
 test('whatever goes wrong inside, the edit result reaches the model unchanged', solo('checks', { edit: JSON.stringify(TS) }), async ($, on) => {
-  const w = world(on)
-  on('session.cwd', () => {
-    throw new Error('boom')
-  })
+  const w = world(on, { cwdThrows: true })
+  // No session.start: the folder comes from session.cwd, which throws.
+  expect((await $.tool.call(edit(FILE))).result).toEqual({ filePath: 'f' })
+  w.cwdThrows = false
   w.answer = () => {
     throw new Error('worse')
   }
   const ran = await $.tool.call(edit(FILE))
   expect(ran.result).toEqual({ filePath: 'f' })
+  expect(w.runs).toHaveLength(1)
 })

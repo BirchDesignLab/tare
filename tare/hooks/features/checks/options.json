@@ -1,0 +1,14 @@
+{
+  "edit": {
+    "type": "string",
+    "title": "Check after an edit",
+    "description": "JSON: a glob (relative to the session's folder; no slash matches the file name anywhere) to a command as an argv array, {file} standing for the edited file. Example: {\"**/*.ts\": [\"npx\", \"tsc\", \"--noEmit\", \"{file}\"]}. After an Edit or Write on a matching file the command runs, with no shell; a non-zero exit adds its last 20 lines to the tool result. Empty: nothing runs.",
+    "default": ""
+  },
+  "editTimeoutSeconds": {
+    "type": "number",
+    "title": "Check time limit (seconds)",
+    "description": "Each check may run this long; past it the edit stands and the model is told once per command per session. Every Edit on a matching file waits for its check, up to this long.",
+    "default": 20
+  }
+}
