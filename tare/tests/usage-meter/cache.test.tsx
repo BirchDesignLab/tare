@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import { also, solo } from '../solo'
 
 import type { Hold, Ledger } from '../../hooks/features/usage-meter/state'
-import { chargeCarry, dropCarry, emptyWaste, holdCarry, isUsualHour, missOf, planPing, toolKey } from '../../hooks/features/usage-meter/cache'
+import { STOPPED, chargeCarry, dropCarry, emptyWaste, holdCarry, isUsualHour, missOf, planPing, toolKey } from '../../hooks/features/usage-meter/cache'
 import type { PlanInput, Shape } from '../../hooks/features/usage-meter/cache'
 import { paneSections, rowText, wasteRows } from '../../hooks/features/usage-meter/format'
 import { buildMonthView, newLedger } from '../../hooks/features/usage-meter/ledger'
@@ -86,6 +86,19 @@ describe('keeper plan', () => {
     expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE }).reason).toBe('no work running')
     expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE, work: { agents: 0, shells: 1 } }).ping).toBe(true)
     expect(plan({ now: OCT_22 + 57 * MINUTE, typedAgoMs: 5000, isUsualHour: false })).toMatchObject({ ping: true, reason: 'typing' })
+  })
+
+  test('typing pings a 5m cache only in its last minute: a prompt sent sooner reads the cache itself', solo('usage-meter'), () => {
+    const typing = { ttl: '5m' as const, typedAgoMs: 5000, isUsualHour: false }
+    expect(plan({ ...typing, now: OCT_22 + MINUTE }).ping).toBe(false)
+    expect(plan({ ...typing, now: OCT_22 + 3.5 * MINUTE }).ping).toBe(false)
+    expect(plan({ ...typing, now: OCT_22 + 4.5 * MINUTE })).toMatchObject({ ping: true, reason: 'typing' })
+  })
+
+  test('a ping that found no cache stops typing pings too, for that gap', solo('usage-meter'), () => {
+    const typing = { now: OCT_22 + 57 * MINUTE, typedAgoMs: 5000, isUsualHour: false }
+    expect(plan(typing).ping).toBe(true)
+    expect(plan({ ...typing, gapPings: STOPPED }).ping).toBe(false)
   })
 
   test('usual hours come from the prompt counts once there are enough', solo('usage-meter'), () => {
@@ -183,7 +196,7 @@ describe('switchboard', () => {
   })
 })
 
-const world = (on: On, files: Map<string, string>, toasts: string[]) => {
+const world = (on: On, files: Map<string, string>, toasts: string[], settings: Record<string, unknown> = { promptCacheTtl: '1h' }) => {
   mock.store(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -194,7 +207,7 @@ const world = (on: On, files: Map<string, string>, toasts: string[]) => {
   on('session.repo', () => ({ value: null }))
   on('session.version', () => ({ value: { version: '2.1.308' } }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
-  on('settings.read', () => ({ value: { promptCacheTtl: '1h' } }))
+  on('settings.read', () => ({ value: settings }))
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
   on('fs.read', (_, e) => {
@@ -310,6 +323,75 @@ test('a call nobody typed ends the gap but not the count of pings on a Keep warm
   expect(keeper?.gapPings).toBe(1)
   expect(keeper?.holdPings).toBe(2)
   expect(keeper?.holdAt).toBe(OCT_22 + 10_000)
+})
+
+test('a ping whose fork fails stops the keeper for the gap: no retry every tick', FIVE_MINUTE_CACHE, async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, [])
+  answering(on, [COLD])
+  let forks = 0
+  on('model.fork', () => {
+    forks += 1
+    throw new Error('overloaded')
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  files.set(HOLD_PATH, JSON.stringify({ hold: 'warm', at: OCT_22 + 10_000 } satisfies Hold))
+  // Due at 4:00; the ticks at 4:20 and 4:40 would send it again.
+  await clock.advance(4.9 * MINUTE)
+  expect(forks).toBe(1)
+  expect(ledgerOf(files).keeper?.gapPings).toBe(STOPPED)
+})
+
+/** What tare writes to its store, by key: registered before the world's store, so it sees each write. */
+const storeSets = (on: On): Map<string, unknown> => {
+  const seen = new Map<string, unknown>()
+  on('store.set', {}, (_, e, next) => {
+    seen.set(e.key, e.value)
+
+    return next(e)
+  })
+
+  return seen
+}
+
+// No TTL in the settings: the meter learns it. A full rewrite after an idle gap may be a lapsed 5m cache, or a
+// changed system prompt, a tool-list change, an eviction: one such observation must not teach every session.
+test('one idle gap that rewrote the cache teaches no TTL; a second one agreeing teaches 5m', solo('usage-meter'), async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  const stored = storeSets(on)
+  world(on, files, [], {})
+  answering(on, [COLD, COLD, COLD])
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(10 * MINUTE)
+  await step($, 't2')
+  expect(stored.get('learnedTtl')).toBeUndefined()
+  await clock.advance(10 * MINUTE)
+  await step($, 't3')
+  expect(stored.get('learnedTtl')).toMatchObject({ ttl: '5m' })
+})
+
+test('a rewrite the ledger puts down to another cause (a compaction) is no sign of the TTL', solo('usage-meter'), async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  const stored = storeSets(on)
+  world(on, files, [], {})
+  answering(on, [COLD, COLD, COLD])
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(10 * MINUTE)
+  await step($, 't2')
+  await clock.advance(10 * MINUTE)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)
+  await step($, 't3')
+  expect(stored.get('learnedTtl')).toBeUndefined()
 })
 
 test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', solo('usage-meter', { keeper: 'auto' }), async ($, on) => {

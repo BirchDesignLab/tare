@@ -114,7 +114,8 @@ let ended = false
 let git: Git | null = null
 let gitRaw = ''
 let gitAt = 0
-let gitBusy = false
+/** The git read under way, if any. */
+let gitRun: Promise<void> | null = null
 let nextGit = 0
 
 let remote: Remote | null = null
@@ -124,6 +125,9 @@ let nextHost = 0
 /** The hosted side (gh or az, per `prov`): not checked yet, on, or off for this load with `hostWhy`. */
 let host: 'unknown' | 'on' | 'off' = 'unknown'
 let hostWhy = ''
+/** First checks that failed for a passing reason (offline, a timeout) in a row, and when to try again. */
+let hostFails = 0
+let hostRetryAt = 0
 let notGithub = false
 /** The signed-in name: gh's login, or az's display name (connectionData), `''` when unknown. */
 let self = ''
@@ -188,28 +192,35 @@ const notifyNews = async ($: EngineInterface, text: string): Promise<UiNotifyRes
   return sent
 }
 
+/** A git read; one already running is waited for, not skipped, so a caller never goes on with the copy before it. */
 const pollGit = async ($: EngineInterface): Promise<void> => {
-  if (gitBusy) return
-  gitBusy = true
+  if (gitRun !== null) return gitRun
+  gitRun = readGit($)
   try {
-    const ran = await $.process.run([...GIT_ARGV], { timeoutMs: 10_000 })
-    const now = await $.clock.now()
-    if (ran.exitCode !== 0) {
-      git = null
-      nextGit = now + NOT_REPO_MS
-    } else {
-      const was = git
-      git = parseGit(ran.stdout)
-      gitRaw = ran.stdout
-      gitAt = now
-      if (baselineGit === '') baselineGit = gitKey(git)
-      // A new head or branch: read the remote side soon, it is another PR or run set.
-      if (was !== null && (was.oid !== git.oid || was.branch !== git.branch || was.upstream !== git.upstream)) nextHost = now
-    }
-    await showStatus($)
+    await gitRun
   } finally {
-    gitBusy = false
+    gitRun = null
   }
+}
+
+const readGit = async ($: EngineInterface): Promise<void> => {
+  // gitAt is when the read started: a write after that may be missing from it.
+  const started = await $.clock.now()
+  const ran = await $.process.run([...GIT_ARGV], { timeoutMs: 10_000 })
+  const now = await $.clock.now()
+  if (ran.exitCode !== 0) {
+    git = null
+    nextGit = now + NOT_REPO_MS
+  } else {
+    const was = git
+    git = parseGit(ran.stdout)
+    gitRaw = ran.stdout
+    gitAt = started
+    if (baselineGit === '') baselineGit = gitKey(git)
+    // A new head or branch: read the remote side soon, it is another PR or run set.
+    if (was !== null && (was.oid !== git.oid || was.branch !== git.branch || was.upstream !== git.upstream)) nextHost = now
+  }
+  await showStatus($)
 }
 
 const viaGh = (argv: readonly string[]): string[] => [...ghCmd, ...argv.slice(1)]
@@ -226,6 +237,24 @@ const turnOffHost = ($: EngineInterface, why: string): void => {
   remote = null
   log($, me, `${providerOf(prov).tool} off: ${why}; git only`)
 }
+
+/** A first check that failed for a passing reason: the host stays unchecked and is tried again, 1 minute on, doubling to 30. */
+const retryHost = async ($: EngineInterface, why: string): Promise<void> => {
+  hostFails++
+  hostWhy = why
+  hostRetryAt = (await $.clock.now()) + Math.min(60_000 * 2 ** (hostFails - 1), 30 * 60_000)
+  log($, me, `${providerOf(prov).tool} not reached (${why}); trying again later`)
+}
+
+const hostChecked = (): void => {
+  host = 'on'
+  hostWhy = ''
+  hostFails = 0
+}
+
+const WHO_TIMEOUT_MS = 20_000
+
+const firstLine = (s: string): string => (s.trim().split(/\r?\n/)[0] ?? '').slice(0, 120)
 
 const isAway = (now: number): boolean => !busy && userActivity > 0 && now - userActivity > cfg.awayMinutes * 60_000
 
@@ -270,6 +299,8 @@ const toAzure = async ($: EngineInterface, g: Git): Promise<boolean> => {
   prov = 'azure'
   azRepo = found
   host = 'unknown'
+  hostWhy = ''
+  hostFails = 0
   self = ''
   log($, me, `the remote is Azure DevOps (${found.org}/${found.project}/${found.repo}): watching with az`)
   return true
@@ -279,11 +310,16 @@ const pollGithub = async ($: EngineInterface, g: Git): Promise<void> => {
   const branch = g.branch ?? ''
   const oid = g.oid ?? ''
   if (host === 'unknown') {
-    const who = await $.process.run(viaGh(GITHUB.whoArgv(null)), { timeoutMs: 20_000 }).catch(() => null)
+    // Only gh missing or gh saying it is signed out is final; offline or a timeout is tried again later. A run
+    // rejects when gh cannot start (at once) or is still running at the timeout: the time taken tells them apart.
+    const asked = await $.clock.now()
+    const who = await $.process.run(viaGh(GITHUB.whoArgv(null)), { timeoutMs: WHO_TIMEOUT_MS }).catch(() => null)
+    if (who === null && (await $.clock.now()) - asked >= WHO_TIMEOUT_MS / 2) return retryHost($, 'gh did not answer in time')
     if (who === null) return (await toAzure($, g)) ? pollAzure($, g) : turnOffHost($, 'gh not found')
+    if (who.exitCode !== 0 && ghFailure(who.stderr) !== 'auth') return retryHost($, `gh api user: ${firstLine(who.stderr)}`)
     if (who.exitCode !== 0) return (await toAzure($, g)) ? pollAzure($, g) : turnOffHost($, 'gh not signed in')
     self = who.stdout.trim()
-    host = 'on'
+    hostChecked()
   }
   const ran = await $.process.run(viaGh(GITHUB.prArgv(null, branch)), { timeoutMs: 30_000 })
   let pr = null
@@ -353,14 +389,16 @@ const pollAzure = async ($: EngineInterface, g: Git): Promise<void> => {
     const ext = await runAz($, AZ_EXT_ARGV)
     if (ext === null) return turnOffHost($, 'az not found')
     if (ext.exitCode !== 0) return turnOffHost($, 'azure-devops extension missing')
+    // az is there by now: the sign-in call not answering, or failing for no reason az names, is tried again later.
     const signIn = await runAz($, azSignInArgv(r))
-    if (signIn === null) return turnOffHost($, 'az not found')
+    if (signIn === null) return retryHost($, 'az did not answer')
+    if (signIn.exitCode !== 0 && azFailure(signIn.stderr) === 'other') return retryHost($, azOffReason(signIn.stderr, r))
     if (signIn.exitCode !== 0) return turnOffHost($, azOffReason(signIn.stderr, r))
     const who = await runAz($, azWhoArgv(r))
     azSelf = who !== null && who.exitCode === 0 ? parseAzWho(who.stdout) : null
     self = azSelf?.name ?? ''
     if (azSelf === null) log($, me, 'az: could not read who is signed in (connectionData); own comments may count as news')
-    host = 'on'
+    hostChecked()
   }
   const ran = await runAz($, AZURE.prArgv(r, branch))
   if (ran === null) return log($, me, 'az repos pr list did not start or timed out')
@@ -462,7 +500,7 @@ const tick = async ($: EngineInterface): Promise<void> => {
     nextGit = now + (busy ? cfg.gitSeconds : sleepy ? 300 : cfg.gitSeconds * 2) * 1000
     await pollGit($)
   }
-  if (hostReady() && now >= nextHost) {
+  if (hostReady() && now >= nextHost && now >= hostRetryAt) {
     nextHost = now + hostSeconds() * 1000
     await pollHosted($)
     // The next read follows what this one found: soon while something runs, slower when all is quiet.
@@ -563,7 +601,8 @@ const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
   let now = await $.clock.now()
   if (ask.kind === 'git') {
     if (now - gitAt > GIT_FRESH_MS || gitAt <= lastWriteAt) await pollGit($)
-    if (git === null) return null
+    // A read that started before the session's last write may miss it: the real command runs.
+    if (git === null || gitAt <= lastWriteAt) return null
     now = await $.clock.now()
     const how = ask.format === 'long' ? ' in short form (`git status --long` runs git itself)' : ''
     return {
@@ -635,10 +674,13 @@ const hostLine = (): string => {
   if (prov === 'azure') {
     const where = azRepo === null ? '' : ` (Azure DevOps ${azRepo.org}/${azRepo.project})`
     if (host === 'off') return `az off (${hostWhy}): git only`
-    return host === 'on' ? `az on${self === '' ? '' : ` as ${self}`}${where}` : `az not checked yet${where}`
+    return host === 'on' ? `az on${self === '' ? '' : ` as ${self}`}${where}` : `az ${notYet()}${where}`
   }
-  return host === 'off' ? `gh off (${hostWhy}): git only` : notGithub ? 'not a GitHub repo: git only' : host === 'on' ? `gh on as ${self}` : 'gh not checked yet'
+  return host === 'off' ? `gh off (${hostWhy}): git only` : notGithub ? 'not a GitHub repo: git only' : host === 'on' ? `gh on as ${self}` : `gh ${notYet()}`
 }
+
+/** An unchecked host: not tried yet, or its first check failed for a passing reason and is tried again. */
+const notYet = (): string => (hostWhy === '' ? 'not checked yet' : `not reached yet (${hostWhy}); retrying`)
 
 /** `/radar`'s word on the stake: what it holds and when it lapses, or that there is none and what that means. */
 const stakeLine = (s: Stake, now: number): string => {
@@ -724,6 +766,23 @@ const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: bo
   }
 }
 
+/**
+ * A `/clear`: the process goes on under a new session id with no session.start, so the watch goes on. What belonged
+ * to the old conversation goes with it: the stake (the new one pushed nothing), the news queued for it, and what it
+ * was told, so the new one gets the repo line beside its first prompt (and the note once it gains a stake).
+ */
+const cleared = async ($: EngineInterface): Promise<void> => {
+  await update($, stakeAtom, () => NO_STAKE)
+  await update($, toldAtom, () => ({ noted: false, remoteKey: '' }))
+  queue = []
+  stakeQueuedAt = 0
+  selfEnded = []
+  noteDue = remote !== null
+  nextTurnIsRadar = false
+  radarTurn = false
+  userActivity = await $.clock.now()
+}
+
 // A load (and a reload) starts the watch over: the first reads after it are baselines, not news.
 const reset = (): void => {
   ended = false
@@ -736,6 +795,8 @@ const reset = (): void => {
   nextHost = 0
   host = 'unknown'
   hostWhy = ''
+  hostFails = 0
+  hostRetryAt = 0
   notGithub = false
   self = ''
   prov = cfg.provider === 'azure' ? 'azure' : 'github'
@@ -772,7 +833,8 @@ export const register: Feature = (on, options, ctx) => {
   })
 
   on('session.end', {}, async ($, e, next) => {
-    ended = true
+    if (e.reason === 'clear') await guard($, me, 'clear', () => cleared($))
+    else ended = true
     return next(e)
   })
 
@@ -831,12 +893,16 @@ export const register: Feature = (on, options, ctx) => {
 
   on('tool.call', {}, async ($, e, next) => {
     if (e.tool === 'Bash' || e.tool === 'PowerShell') {
-      const ask = cfg.answer && !cwdUnsure && e.run_in_background !== true ? (matchAsk(e.command) ?? (prov === 'azure' ? matchAzAsk(e.command) : null)) : null
+      // A subagent's call runs: it may sit in a worktree of its own, which radar's copy does not describe.
+      const ask =
+        cfg.answer && !cwdUnsure && e.run_in_background !== true && e.agentId === undefined
+          ? (matchAsk(e.command) ?? (prov === 'azure' ? matchAzAsk(e.command) : null))
+          : null
       if (ask !== null) {
         try {
           const answered = await answerAsk($, ask)
           if (answered !== null) {
-            const lines = e.agentId === undefined ? await takeLines($) : []
+            const lines = await takeLines($)
             return { ...answered, context: [...answered.context, ...lines] }
           }
         } catch (err) {

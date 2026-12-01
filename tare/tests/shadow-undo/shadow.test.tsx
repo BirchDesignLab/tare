@@ -47,6 +47,14 @@ describe('restore, through the temporary index', () => {
     expect(g.calls.filter(c => c.init?.env?.GIT_INDEX_FILE === undefined).map(c => c.argv[1])).toEqual(['diff-tree'])
   })
 
+  test('a path either snapshot left out is never touched, nor anything under a left-out folder', async () => {
+    const g = recorder({ 'diff-tree': 'D\0big.bin\0A\0lib/x.ts\0M\0a.txt\0' })
+    const changes = await restore(g.run, REPO, { session: 's', current: 't', target: 'c', keep: ['big.bin', 'lib/'] })
+    expect(changes).toEqual([{ status: 'M', path: 'a.txt' }])
+    expect(g.calls.some(c => c.argv[1] === 'rm')).toBe(false)
+    expect(g.calls.find(c => c.argv[1] === 'checkout')?.init?.stdin).toBe('a.txt\0')
+  })
+
   test('nothing differs: nothing is written', async () => {
     const g = recorder({ 'diff-tree': '' })
     expect(await restore(g.run, REPO, { session: 's', current: 't', target: 't' })).toEqual([])
@@ -98,6 +106,10 @@ describe('classify', () => {
       'Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 5173,3000 } | Select-Object LocalAddress',
       '$p = Get-Process -Id 1; if ($p) { "found" }',
       '$env:PATH = "C:/x;" + $env:PATH; git status',
+      'sort -u a.txt | uniq -c',
+      'uniq a.txt',
+      'cat a | sort -n -r',
+      'Get-ChildItem | sort -Property Length',
     ]) {
       expect({ cmd, ro: isReadOnlyCommand(cmd) }).toEqual({ cmd, ro: true })
     }
@@ -131,6 +143,13 @@ describe('classify', () => {
       'Set-Content a.txt "x"',
       '(Get-Item x).Delete()',
       'git diff $(rm -rf x)',
+      'sort -o out.txt in.txt',
+      'sort --output=out.txt in.txt',
+      'sort -uo out.txt in.txt',
+      'uniq in.txt out.txt',
+      'gh pr merge 3 -d',
+      'gh pr merge --squash',
+      'gh repo sync',
     ]) {
       expect({ cmd, ro: isReadOnlyCommand(cmd) }).toEqual({ cmd, ro: false })
     }
@@ -176,10 +195,13 @@ describe('format and git parsing', () => {
 
 // A fake git: answers each subcommand as the real one would for a repository at C:/r, and records the calls.
 // One hook per $ call in a test: what a test varies goes through `git`.
-type FakeGit = { calls: string[][]; tree: string; changes: string; failOn?: string; refs?: string; sizes?: Record<string, number> }
+type FakeGit = { calls: string[][]; tree: string; changes: string; failOn?: string; refs?: string; sizes?: Record<string, number>; status?: string; dirs?: string[] }
 const fakeGit = (on: On, git: FakeGit): void => {
   // The engine hands the path on in the platform's spelling (C:\r\gen.ts): sizes are keyed with forward slashes.
-  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: git.sizes?.[e.path.replace(/\\/g, '/')] ?? 100, isLink: false, mtimeMs: 0 } }) as never)
+  on('fs.stat', (_, e) => {
+    const path = e.path.replace(/\\/g, '/')
+    return { value: { kind: git.dirs?.includes(path) ? 'dir' : 'file', size: git.sizes?.[path] ?? 100, isLink: false, mtimeMs: 0 } } as never
+  })
   on('process.run', (_, e) => {
     const argv = [...e.argv]
     git.calls.push(argv)
@@ -190,7 +212,7 @@ const fakeGit = (on: On, git: FakeGit): void => {
     if (argv[0] !== 'git') return out('')
     if (sub === git.failOn) throw new Error('disk full')
     if (sub === 'rev-parse' && argv.includes('--show-toplevel')) return out('C:/r\nC:/r/.git\n')
-    if (sub === 'status') return out(' M a.txt\0?? gen.ts\0')
+    if (sub === 'status') return out(git.status ?? ' M a.txt\0?? gen.ts\0')
     if (sub === 'write-tree') return out(`${git.tree}\n`)
     if (sub === 'commit-tree') return out(`commit-of-${argv[2] ?? ''}\n`)
     if (sub === 'diff-tree') return out(git.changes)
@@ -273,6 +295,25 @@ test('a big untracked file is left out of the snapshot, and the commit, the pane
   git.tree = 'tree-2'
   const ran = await $.command.run(snapback('1'))
   expect(ran.text).toContain('#1 had 1 untracked file over 5 MB left out (gen.ts); those are left as they are.')
+})
+
+test('a nested repository and a submodule\'s changed files are left out, and the commit, the pane and the snap back say so', solo('shadow-undo'), async ($, on) => {
+  const git: FakeGit = { calls: [], tree: 'tree-1', changes: 'M\0a.txt\0', status: ' M a.txt\0 M sub\0?? lib/\0', dirs: ['C:/r/sub'] }
+  engine(on, git, 'Snap back')
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'npm run gen' })
+  expect(git.calls.find(c => c[1] === 'commit-tree')).toBeDefined()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const row = (await ui.find({ type: 'Text', text: /^#1 / }))?.text
+  expect(row).toContain('1 nested repository left out')
+  expect(row).toContain('1 submodule held as a commit only')
+  await ui.unmount()
+
+  git.tree = 'tree-2'
+  const ran = await $.command.run(snapback('1'))
+  expect(ran.text).toContain(
+    '#1 had 1 nested git repository left out (lib/); 1 submodule held as its commit only, not the files changed inside (sub); those are left as they are.',
+  )
 })
 
 test('maxFileMB 0: no cap', solo('shadow-undo', { maxFileMB: 0 }), async ($, on) => {

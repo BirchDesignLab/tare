@@ -5,8 +5,8 @@ import { atom, read, update } from 'claude-code'
 import type { ModelUsage, TurnUsage } from 'claude-code'
 
 import { guard, log } from '../../shared/guard'
-import { STOPPED, isUsualHour, keeperOf, planPing } from './cache'
-import type { Plan } from './cache'
+import { STOPPED, isUsualHour, keeperOf, missOf, planPing } from './cache'
+import type { Plan, Shape } from './cache'
 import { dur, mainContext, tok, usd } from './format'
 import { evaluateAlerts } from './band'
 import { markDirty } from './disk'
@@ -126,7 +126,16 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
     const held = await read($, ledgerAtom)
     if (held === null || held.sessionId !== sessionId) return
     const model = held.last.mainModel ?? ''
-    const r = await $.model.fork({ prompt: PING_PROMPT })
+    let r
+    try {
+      r = await $.model.fork({ prompt: PING_PROMPT })
+    } catch (err) {
+      // A fork that fails (an API error, an overload) would be sent again every tick until the cache went cold.
+      await updateKeeper($, sessionId, k => ({ ...k, gapPings: STOPPED, reason: 'the ping failed' }))
+      log($, S.ctx, `ping failed: ${String(err)}`)
+
+      return
+    }
     const now = await $.clock.now()
     const day = dayKey(now, S.tzOffset)
     if (!r.isAnswered && r.reason === 'nothing-to-fork') {
@@ -177,14 +186,25 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
   }
 }
 
-// Learns the main thread's cache TTL from a pause: a cache read after more than 5 minutes means 1h.
-export async function learnTtl($: Engine, held: Ledger, model: string, usage: TurnUsage, now: number): Promise<void> {
+// Learns the main thread's cache TTL from a pause: a cache read after more than 5 minutes means 1h. A rewrite means
+// 5m only where the ledger names no other cause (the same model, effort, tools, system prompt and compactions as the
+// request before), and only once two such pauses agree in this process: one could be an eviction or a change the
+// hashes miss, and the learned value is read by every later session.
+export async function learnTtl($: Engine, held: Ledger, model: string, effort: string | undefined, usage: TurnUsage, now: number): Promise<void> {
   if (S.cfg.cacheTtl !== 'auto' || S.settingsTtl !== undefined || held.last.mainAt === undefined || held.last.mainModel !== model) return
   const gap = now - held.last.mainAt
   const ctx = contextOf(usage)
   if (gap < 5.5 * MINUTE || gap > 55 * MINUTE || ctx < 20_000) return
-  const seen: CacheTtl | undefined =
-    usage.cache_read_input_tokens > 0.5 * ctx ? '1h' : usage.cache_creation_input_tokens > 0.5 * ctx ? '5m' : undefined
+  let seen: CacheTtl | undefined
+  if (usage.cache_read_input_tokens > 0.5 * ctx) {
+    seen = '1h'
+    S.fiveMinuteSigns = 0
+  } else if (usage.cache_creation_input_tokens > 0.5 * ctx) {
+    const shape: Shape = { model, compactions: S.compactions, ...(effort === undefined ? {} : { effort }), ...S.composed }
+    const cause = missOf({ usage, now, ttl: undefined, cacheAt: held.last.mainAt, prev: S.prevShape, shape, isResumed: false })
+    if (cause === 'unknown') S.fiveMinuteSigns += 1
+    if (S.fiveMinuteSigns >= 2) seen = '5m'
+  }
   if (seen === undefined || seen === S.learnedTtl) return
   S.learnedTtl = seen
   await $.store.set('learnedTtl', { ttl: seen, at: now, gapMs: gap })

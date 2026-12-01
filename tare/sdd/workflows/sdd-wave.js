@@ -121,6 +121,9 @@ const short = (s, n) => {
   return t.length > n ? `${t.slice(0, n - 3)}...` : t
 }
 const h7 = (s) => String(s || '').slice(0, 7)
+// The wave's own ledger lines name their run, as sdd-task's do: "[<run label>@<base>]".
+const runTag = (label, b) => ` [${label}@${h7(b)}]`
+const taskLabel = (t) => t.runLabel || `${W}-t${t.task}`
 
 // ---------- roles ----------
 // The wave's only agent is verifyHead; the same rules as sdd-task's role() (no effort on Haiku).
@@ -158,8 +161,10 @@ function childArgs(t, base, flow) {
   for (const k of WAVE_KEYS) put(k, A[k])
   for (const k of TASK_KEYS) put(k, t[k])
   for (const k of DEFAULT_KEYS) if (!(k in out)) put(k, A[k])
-  put('reportPath', t.reportPath || `${fwd(A.workDir).replace(/\/+$/, '')}/task-${t.task}-report.md`)
-  put('runLabel', t.runLabel || `${W}-t${t.task}`)
+  // the report carries the run label, as every work file does, so two waves never share one
+  const runLabel = taskLabel(t)
+  put('reportPath', t.reportPath || `${fwd(A.workDir).replace(/\/+$/, '')}/${runLabel}-report.md`)
+  put('runLabel', runLabel)
   put('base', base)
   const carries = [t.carries, flow.length ? `Earlier in this wave (sdd-wave). Carry-forward lines are obligations on this task; ruling lines are precedents from earlier tasks (ids prefixed T<n>/, not this task's items):\n${flowText(flow)}` : '']
     .filter((x) => !blank(x))
@@ -177,7 +182,7 @@ function childArgs(t, base, flow) {
 // ---------- verifyHead ----------
 // One Haiku agent reads git; only a 40-hex sha it confirmed exists is accepted (exactly one 40-hex
 // run in revParse, tolerating a wrapped answer, and "EXISTS <that sha>" in catFile). The child head
-// is compared and logged on a difference, never used. Returns { head } or { problem }.
+// is compared, never used: a child sha that differs stops the wave. Returns { head } or { problem }.
 const SHA40_IN = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/g
 function confirmedSha(revParse, catFile) {
   const found = String(revParse || '').match(SHA40_IN) || []
@@ -217,7 +222,15 @@ async function verifyHead(childHead, label) {
     return { problem: `verifyHead: ${label} did not return a 40-hex sha that exists in git (${shown}); fix the repository in ${REPO}, then start a fresh sdd-wave with base set to git rev-parse HEAD and carried set to the returned carried` }
   }
   const c = String(childHead || '').trim().toLowerCase()
-  if (c && !(c.length >= 7 && head.startsWith(c))) log(`agent-reported head ${c.slice(0, 16)}... differs from git; using git`)
+  if (c && !(c.length >= 7 && head.startsWith(c))) {
+    // sdd-task's head comes from git, so a sha that differs means HEAD moved after the task finished:
+    // a commit no task made would join the next task's range. A head that is no sha (the smoke stub's)
+    // is only logged.
+    if (/^[0-9a-f]{7,40}$/.test(c)) {
+      return { problem: `verifyHead: ${label}: git HEAD ${head} is not ${c}, the head the task finished at, so a commit no task of this wave made is on the branch: another session may have committed in ${REPO}. Check git log ${c}..HEAD; reset that commit away or keep it, then start a fresh sdd-wave with base set to git rev-parse HEAD and carried set to the returned carried` }
+    }
+    log(`agent-reported head ${c.slice(0, 16)}... differs from git; using git`)
+  }
   return { head }
 }
 
@@ -246,7 +259,7 @@ for (const t of A.tasks) {
     problem = problem || 'sdd-task returned no result'
     results.push({ task: t.task, status: 'stopped', base, head: base, problem })
     stop = { task: t.task, status: 'stopped', problem }
-    ledger.push(`- Task ${t.task}: stopped at sdd-task (${short(problem, 300)}); controller action needed`)
+    ledger.push(`- Task ${t.task}: stopped at sdd-task (${short(problem, 300)}); controller action needed${runTag(taskLabel(t), base)}`)
     break
   }
   const { ledgerLines, ...summary } = res
@@ -280,7 +293,7 @@ for (const t of A.tasks) {
     if (v.problem) {
       log(`wave ${W}: ${v.problem}`)
       stop = { task: t.task, status: 'stopped', stopped: 'precondition', stopPoint: 'precondition:verifyHead', problem: v.problem, questions: [], escalated: [], parked: [] }
-      ledger.push(`- Task ${t.task}: complete, but the wave stopped: ${short(v.problem, 300)}; controller action needed`)
+      ledger.push(`- Task ${t.task}: complete, but the wave stopped: ${short(v.problem, 300)}; controller action needed${runTag(taskLabel(t), base)}`)
       break
     }
     base = v.head
@@ -302,9 +315,9 @@ const totals = {
 const head = results.length ? results[results.length - 1].head || base : base
 if (stop) {
   log(`wave ${W}: stopped at Task ${stop.task} (${stop.status}${stop.stopped ? `: ${stop.stopped}` : ''}); answer with answers["${stop.task}"] and re-run with the full args`)
-  ledger.push(`- Wave ${W}: stopped at Task ${stop.task} (${stop.status}${stop.stopped ? `: ${stop.stopped}` : ''}; ${done.length} of ${A.tasks.length} task(s) complete, head ${h7(head)}); controller action needed`)
+  ledger.push(`- Wave ${W}: stopped at Task ${stop.task} (${stop.status}${stop.stopped ? `: ${stop.stopped}` : ''}; ${done.length} of ${A.tasks.length} task(s) complete, head ${h7(head)}); controller action needed${runTag(W, A.base)}`)
   return { wave: W, status: stop.status === 'parked' ? 'parked' : 'stopped', stoppedTask: stop.task, stop, base: A.base, head, tasks: results, totals, carried: flow, ledgerLines: ledger }
 }
 log(`wave ${W}: complete, ${done.length} task(s), ${totals.rounds} fix round(s), ${totals.deferredMinors} deferred minor(s), ${totals.agents} agent(s)`)
-ledger.push(`- Wave ${W}: complete (Tasks ${A.tasks.map((t) => t.task).join(', ')}; commits ${h7(A.base)}..${h7(head)}; ${totals.rounds} fix round(s); ${totals.agents} agent(s))`)
+ledger.push(`- Wave ${W}: complete (Tasks ${A.tasks.map((t) => t.task).join(', ')}; commits ${h7(A.base)}..${h7(head)}; ${totals.rounds} fix round(s); ${totals.agents} agent(s))${runTag(W, A.base)}`)
 return { wave: W, status: 'complete', base: A.base, head, tasks: results, totals, carried: flow, ledgerLines: ledger }

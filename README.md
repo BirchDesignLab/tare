@@ -9,7 +9,7 @@
 
 [![Claude Code 2.1.308 or later](https://img.shields.io/badge/Claude%20Code-2.1.308%2B-d97757)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-555)](CHANGELOG.md)
+[![Version 1.1.2](https://img.shields.io/badge/version-1.1.2-555)](CHANGELOG.md)
 
 </div>
 
@@ -98,7 +98,7 @@ No overall saving is claimed: a before-and-after census of real sessions has not
 - **git** for radar, shadow-undo and the commit counts in `/meter-report`. **gh**, signed in, is optional: radar uses it for the PR and CI, `/meter-report` for PR counts.
 - **Node** 24.22.1 or later (24.x) for `/meter backfill`, `/sdd install` and the repo scripts.
 - **Platform.** Built and checked on Windows 11. The terminal is checked; the desktop app in part ([what each check covers](docs/desktop-check-steps.md)). macOS and Linux are not checked yet. papercut's Windows rules (command length, Python encoding, PowerShell 5.1 syntax) fire only on Windows.
-- **What goes out.** Tare runs no server and sends no telemetry. Its model calls go through Claude Code and are priced in the ledger: tiering-guard's small Haiku router call, the cache ping when you press **Keep warm** (or on its own, if you set the keeper to auto), `/meter ask`, and handoff's writing call. radar and `/meter-report` call `gh`. Details in [SECURITY.md](SECURITY.md).
+- **What goes out.** Tare runs no server and sends no telemetry. Its model calls go through Claude Code and are priced in the ledger: tiering-guard's small Haiku router call, the cache ping when you press **Keep warm** (or on its own, if you set the keeper to auto), `/meter ask`, and handoff's writing call. Two features start a turn you did not type: radar's wake-up when a PR or CI you have a stake in has news, and inbox-batcher's digest in a manager session. radar and `/meter-report` call `gh`; on an Azure DevOps repo radar calls `az`. Details in [SECURITY.md](SECURITY.md).
 
 ## Developing
 

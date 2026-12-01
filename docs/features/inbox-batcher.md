@@ -53,7 +53,7 @@ Under tare in `/config`; the rows show while inbox-batcher is on.
 
 **In the manager.**
 
-- `session.receive` on peer messages (from another session, not a subagent): while the manager is idle, the message is consumed and kept in plugin state, which survives `/reload-plugins`. Mid-turn, messages pass through untouched: they reach the running turn without a wake of their own.
+- `session.receive` on peer messages (from another session, not a subagent): while the manager is idle, the message is consumed and kept in plugin state, which survives `/reload-plugins`, and in the plugin's store under the session id, which survives the process: a manager that exits, crashes or is resumed gets back what it held at its next start, and the digest goes on the next tick. Mid-turn, messages pass through untouched: they reach the running turn without a wake of their own.
 - A 15-second tick delivers when the oldest held message reaches `inboxBatcherHoldMinutes`, through `$.prompt.submit`. A refused submit puts the messages back and shows a toast. Hold time that ran out during a turn delivers when the turn ends.
 - An urgent message delivers at once, as does the `inboxBatcherMaxHeld`-th. Urgent means an `ASK:` line naming `blocked` or `urgent`, a capital `URGENT` or `BLOCKED` anywhere, or an `[urgent]` tag.
 - The digest lists each message as it arrived, with the engine's `<cross-session-message from=...>` envelope kept so the model replies to each sender; urgent ones are marked `(URGENT)`.
@@ -71,10 +71,11 @@ Under tare in `/config`; the rows show while inbox-batcher is on.
 <details><summary><b>Limits</b></summary>
 
 - It acts only where it is on: the lane check runs in the lane's session, the hold in the manager's.
-- A digest is still one full-context turn; the saving is the wakes it merges. Messages held while a long turn runs go at that turn's end.
+- A digest is still one full-context turn; the saving is the wakes it merges. Only idle time is batched: a message that arrives while a turn runs is not held, it reaches that turn as it comes.
 - The band's countdown redraws when something changes (a new message, a delivery), not every minute; the status segment updates every 15 seconds.
 - While a usage-meter alert holds the band row, the held-messages band waits behind it; `/inbox` and the status segment still show what is held.
 - Messages from a Remote Control client or a scheduled trigger are never held, only other sessions'.
+- What is held waits for that session to start again; nothing delivers it at exit (no turn runs then). A manager never resumed keeps it in the store. A process killed between taking a message and writing it to the store loses that one message.
 - The lane check reads git in the session's working folder: a lane working in another worktree via `cd` may see its BRANCH and HEAD flagged.
 - A sender that writes no LANE line is labelled by the envelope's `from-name`.
 - Desktop app: the band and the status segment have not been checked there yet. `/inbox demo band` and `/inbox demo status` draw them with sample data for that check, or use [`/tare check`](check-and-doctor.md).

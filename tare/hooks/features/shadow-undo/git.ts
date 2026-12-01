@@ -83,9 +83,26 @@ export const parseStatus = (z: string): StatusEntry[] =>
 // Bytes of a file under the work tree (path relative to the root), or undefined when it cannot be told.
 export type SizeOf = (path: string) => Promise<number | undefined>
 
-export type Skipped = { count: number; paths: string[] }
-// How many skipped paths a snapshot keeps by name.
+// What a snapshot left out, by path (a snap back to the snapshot leaves them alone): the untracked files over the cap
+// (`count` of them), the nested git repositories (`dir/`, as status names them) and the submodules with changes
+// inside, which a snapshot holds only as their commit.
+export type Skipped = { count: number; paths: string[]; nested?: string[]; submodules?: string[] }
+// How many skipped paths a snapshot's note names.
 export const SKIPPED_NAMED = 5
+
+// Every path a snapshot left out; undefined (no record) is none.
+export const leftOut = (s: Skipped | undefined): string[] =>
+  s === undefined ? [] : [...s.paths, ...(s.nested ?? []), ...(s.submodules ?? [])]
+
+// The changes that touch none of `keep` (a path, or a folder given with its trailing slash, and all under it).
+export const untouched = (changes: readonly Change[], keep: readonly string[]): Change[] => {
+  if (keep.length === 0) return [...changes]
+  const set = new Set(keep.map(k => k.replace(/\/$/, '')))
+  return changes.filter(c => {
+    const parts = c.path.split('/')
+    return !parts.some((_, i) => set.has(parts.slice(0, i + 1).join('/')))
+  })
+}
 
 // The untracked paths over `maxBytes`, asked a few at a time. A size that cannot be told keeps the file in.
 export const oversized = async (paths: readonly string[], maxBytes: number, sizeOf: SizeOf): Promise<Set<string>> => {
@@ -126,6 +143,23 @@ export type SnapshotOptions = {
   // Leave out untracked files bigger than this many bytes (with sizeOf); absent or 0, no cap.
   maxFileBytes?: number
   sizeOf?: SizeOf
+  // Whether a work-tree path is a folder: a tracked one is a submodule.
+  isDir?: IsDir
+}
+
+export type IsDir = (path: string) => Promise<boolean>
+
+// The paths that are folders, asked a few at a time. One that cannot be told is not.
+const folders = async (paths: readonly string[], isDir: IsDir): Promise<string[]> => {
+  const out: string[] = []
+  for (let i = 0; i < paths.length; i += 32) {
+    const batch = paths.slice(i, i + 32)
+    const dirs = await Promise.all(batch.map(p => isDir(p).catch(() => false)))
+    batch.forEach((p, k) => {
+      if (dirs[k] === true) out.push(p)
+    })
+  }
+  return out
 }
 
 export class TooManyFiles extends Error {
@@ -137,12 +171,13 @@ export class TooManyFiles extends Error {
 }
 
 // The work tree as a tree object: HEAD's tree with every path `git status` reports changed added from disk, but an
-// untracked file over maxFileBytes (a build output, a dump, a video), which is left out and named in `skipped`. A
-// snap back never touches a file both trees left out.
+// untracked file over maxFileBytes (a build output, a dump, a video) or a nested git repository, which are left out
+// and named in `skipped`. A submodule with changes inside goes in as its commit alone, and is named there too. A
+// snap back never touches a path either tree left out.
 export const workTree = async (
   run: Run,
   repo: Repo,
-  o: { session: string; timeoutMs?: number; maxFiles?: number; maxFileBytes?: number; sizeOf?: SizeOf },
+  o: { session: string; timeoutMs?: number; maxFiles?: number; maxFileBytes?: number; sizeOf?: SizeOf; isDir?: IsDir },
 ): Promise<{ tree: string; files: number; skipped: Skipped }> => {
   const t = o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs }
   const env = { GIT_INDEX_FILE: indexPath(repo, o.session) }
@@ -154,13 +189,24 @@ export const workTree = async (
     const head = await git(run, repo.root, ['rev-parse', '-q', '--verify', 'HEAD^{tree}'], { ...t, okCodes: [1] })
     if (head.trim() !== '') return { tree: head.trim(), files: 0, skipped: none }
   }
-  const untracked = paths.filter(p => p.isUntracked && !p.isMissing).map(p => p.path)
+  // With --untracked-files=all, status names a folder only when it is a repository of its own (`lib/`): git would
+  // add it as a bare gitlink, or not at all, and never its files.
+  const nested = paths.filter(p => p.isUntracked && p.path.endsWith('/')).map(p => p.path)
+  const untracked = paths.filter(p => p.isUntracked && !p.isMissing && !p.path.endsWith('/')).map(p => p.path)
   const big =
     o.maxFileBytes !== undefined && o.maxFileBytes > 0 && o.sizeOf !== undefined && untracked.length > 0
       ? await oversized(untracked, o.maxFileBytes, o.sizeOf)
       : new Set<string>()
-  const skipped: Skipped = big.size === 0 ? none : { count: big.size, paths: [...big].slice(0, SKIPPED_NAMED) }
-  const present = paths.filter(p => !p.isMissing && !big.has(p.path)).map(p => p.path)
+  // A tracked path that is a folder on disk is a submodule: the snapshot holds its commit, not what changed inside.
+  const tracked = paths.filter(p => !p.isUntracked && !p.isMissing).map(p => p.path)
+  const submodules = o.isDir !== undefined && tracked.length > 0 ? await folders(tracked, o.isDir) : []
+  const skipped: Skipped = {
+    count: big.size,
+    paths: [...big],
+    ...(nested.length > 0 ? { nested } : {}),
+    ...(submodules.length > 0 ? { submodules } : {}),
+  }
+  const present = paths.filter(p => !p.isMissing && !big.has(p.path) && !nested.includes(p.path)).map(p => p.path)
   const missing = paths.filter(p => p.isMissing).map(p => p.path)
   if (present.length > 0) {
     // --ignore-errors: a file another program holds open (Windows) is left as HEAD has it, not a failed snapshot.
@@ -185,10 +231,24 @@ export const workTree = async (
 
 // The line a snapshot carries about what it left out, or ''.
 export const skippedNote = (s: Skipped, maxBytes: number): string => {
-  if (s.count === 0) return ''
+  const named = (paths: readonly string[], count: number): string => {
+    const shown = paths.slice(0, SKIPPED_NAMED)
+    return shown.join(', ') + (count > shown.length ? `, +${count - shown.length} more` : '')
+  }
   const size = maxBytes >= 1_048_576 ? `${Math.round((maxBytes / 1_048_576) * 10) / 10} MB` : `${Math.round(maxBytes / 1024)} KB`
-  const named = s.paths.join(', ') + (s.count > s.paths.length ? `, +${s.count - s.paths.length} more` : '')
-  return `${s.count} untracked file${s.count === 1 ? '' : 's'} over ${size} left out (${named})`
+  const nested = s.nested ?? []
+  const subs = s.submodules ?? []
+  return [
+    s.count > 0 ? `${s.count} untracked file${s.count === 1 ? '' : 's'} over ${size} left out (${named(s.paths, s.count)})` : '',
+    nested.length > 0
+      ? `${nested.length} nested git repositor${nested.length === 1 ? 'y' : 'ies'} left out (${named(nested, nested.length)})`
+      : '',
+    subs.length > 0
+      ? `${subs.length} submodule${subs.length === 1 ? ' held as its commit' : 's held as their commits'} only, not the files changed inside (${named(subs, subs.length)})`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ')
 }
 
 export const commitTree = async (run: Run, repo: Repo, tree: string, message: string): Promise<string> =>
@@ -223,14 +283,14 @@ export const diffStat = async (run: Run, repo: Repo, from: string, to: string): 
 
 // Puts the work tree back to `target`'s tree for every path that differs from `current` (the tree just taken of
 // the work tree). The temporary index holds `current`, so `rm` and `checkout` write the work tree and that index
-// alone; ignored files and unchanged paths are never touched.
+// alone; ignored files, unchanged paths and the paths in `keep` (what either snapshot left out) are never touched.
 export const restore = async (
   run: Run,
   repo: Repo,
-  o: { session: string; current: string; target: string },
+  o: { session: string; current: string; target: string; keep?: readonly string[] },
 ): Promise<Change[]> => {
   const env = { GIT_INDEX_FILE: indexPath(repo, o.session) }
-  const changes = await changesBetween(run, repo, o.current, o.target)
+  const changes = untouched(await changesBetween(run, repo, o.current, o.target), o.keep ?? [])
   if (changes.length === 0) return changes
   await git(run, repo.root, ['read-tree', o.current], { env })
   const gone = changes.filter(c => c.status === 'D').map(c => c.path)

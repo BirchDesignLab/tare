@@ -45,9 +45,9 @@ export type Remote = { branch: string; oid: string; pr: Pr | null; runs: Run[] }
 
 /**
  * Something a session may be waiting on that just finished: what, in words, and where (the branch, the head it was
- * about, the PR's number or null), which is what a stake is matched against.
+ * about, the PR's number or null), which is what a stake is matched against. `bots`: new notes from bot accounts only.
  */
-export type RadarEvent = { kind: 'checks' | 'runs' | 'notes' | 'pr'; text: string; branch: string; oid: string; pr: number | null }
+export type RadarEvent = { kind: 'checks' | 'runs' | 'notes' | 'bots' | 'pr'; text: string; branch: string; oid: string; pr: number | null }
 
 // ---- git ----
 
@@ -334,6 +334,9 @@ const tally = (checks: Check[]): string => {
 
 const noteKey = (n: Note): string => `${n.author} ${n.at} ${n.kind}`
 
+/** A bot account's login (github-actions[bot], a coverage bot): its comments never start a turn on their own. */
+export const isBot = (author: string): boolean => author.toLowerCase().endsWith('[bot]')
+
 const noteText = (n: Note): string =>
   n.kind === 'comment'
     ? `${n.author} commented`
@@ -368,7 +371,9 @@ export const eventsBetween = (prev: Remote | null, next: Remote, self: string): 
     const seen = new Set(a.notes.map(noteKey))
     const fresh = b.notes.filter(n => !seen.has(noteKey(n)) && n.author !== self)
     if (fresh.length > 0) {
-      out.push({ kind: 'notes', text: `New on PR #${b.number}: ${fresh.map(noteText).join('; ')}. ${b.url}`, ...at })
+      // Bots alone are news, but never a turn of their own.
+      const kind = fresh.every(n => isBot(n.author)) ? 'bots' : 'notes'
+      out.push({ kind, text: `New on PR #${b.number}: ${fresh.map(noteText).join('; ')}. ${b.url}`, ...at })
     }
   }
   if (a === null && b === null && prev.oid === next.oid && prev.runs.some(runPending) && next.runs.length > 0 && !next.runs.some(runPending)) {
@@ -401,12 +406,21 @@ export const stakeLive = (s: Stake, now: number): boolean => now < s.until && (s
 
 /**
  * True when an event may start a turn of its own in a session with this stake: checks, runs or notes (never a PR
- * merged or closed) on the staked branch, a staked PR or a staked commit, before the stake lapses.
+ * merged or closed, nor bots' notes alone) on the staked branch, a staked PR or a staked commit, before the stake lapses.
  */
 export const stakeMatches = (e: RadarEvent, s: Stake, now: number): boolean =>
   e.kind !== 'pr' &&
+  e.kind !== 'bots' &&
   now < s.until &&
-  ((e.branch !== '' && e.branch === s.branch) || (e.pr !== null && s.prs.includes(e.pr)) || (e.oid !== '' && s.oids.includes(e.oid)))
+  ((e.branch !== '' && e.branch === s.branch) || (e.pr !== null && s.prs.includes(e.pr)) || s.oids.some(o => sameCommit(o, e.oid)))
+
+/** Shas that name one commit: equal, or one a prefix of the other, both at least 7 characters (git's short form). */
+const sameCommit = (a: string, b: string): boolean => {
+  if (a.length < 7 || b.length < 7) return false
+  const x = a.toLowerCase()
+  const y = b.toLowerCase()
+  return x.length <= y.length ? y.startsWith(x) : x.startsWith(y)
+}
 
 /**
  * A stake gained: a branch (a push, a PR, `/radar watch`) replaces the branch, a PR or a commit is added, and the stake

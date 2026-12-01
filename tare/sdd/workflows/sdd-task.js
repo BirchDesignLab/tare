@@ -389,6 +389,9 @@ const join = (...p) => p.map((s, i) => (i === 0 ? fwd(s).replace(/\/+$/, '') : f
 const REPO = fwd(A.repoDir)
 const scratch = (label) => join(A.scratchRoot, A.runLabel, label)
 const wjoin = (f) => join(A.workDir, f)
+// Review files carry the run label: another run's (another label, or an earlier fresh run) may sit
+// in the same workDir, so agents are pointed at the files this run wrote, never at a pattern.
+const REVIEW_FILE = wjoin(`${A.runLabel}-review.md`)
 
 // ---------- schemas ----------
 const STATUS = { type: 'string', enum: ['DONE', 'DONE_WITH_CONCERNS', 'BLOCKED', 'NEEDS_CONTEXT'] }
@@ -642,7 +645,9 @@ const state = {
   roundLog: [],
   preReviewProblems: [],
   controllerActions: [], // needsDeveloper items the controller must relay to the developer
+  reviewFiles: [], // the review and re-review files this run's agents wrote, in order
 }
+const reviewFilesText = () => (state.reviewFiles.length ? ` Review files of this run: ${state.reviewFiles.join(', ')}; read no other review file in ${A.workDir}.` : '')
 
 // ---------- rulings: one in force per item; controller > ruler, later > earlier ----------
 const inForce = () => [...state.rulings.values()]
@@ -717,7 +722,9 @@ function ledgerLines(result) {
   if (result.status === 'complete') out.push(`- Task ${N}: complete (commits ${b7}..${h7}, review clean, gate green${ag})`)
   else if (result.status === 'parked') out.push(`- Task ${N}: complete (commits ${b7}..${h7}, ${result.parked.length} parked${ag})`)
   else out.push(`- Task ${N}: stopped at ${result.stopped} (head ${h7}); controller action needed`)
-  return out.map((l) => l.replace(/[\r\n]+/g, ' '))
+  // Each line names its run (run label and base): append-ledger skips a line already in the ledger,
+  // so an equal line from another plan or a fresh run must differ; a resume keeps both, so it dedupes.
+  return out.map((l) => `${l.replace(/[\r\n]+/g, ' ')} [${A.runLabel}@${b7}]`)
 }
 async function finish(result) {
   if (ANSWERS) {
@@ -775,7 +782,11 @@ const sameSha = (a, b) => {
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x))
 }
 // exact: agentHead was named by the controller (implemented.head); a difference stops the run.
-async function verifyHead(agentHead, label, exact = false) {
+// own: { base, shas }, the stage's base and the shas the committing agent itself reported (its head
+// and commits). A git head that is neither the base nor one of them is a commit this task did not
+// make (another session in the same checkout): the run stops at precondition:verifyHead, and an
+// answer there re-reads HEAD once and goes on with it.
+async function verifyHead(agentHead, label, exact = false, own = null) {
   const prompt = [
     `Read-only git check in ${REPO}. Run these two commands in ${SHELL_NAME} and return the raw stdout of each, copied exactly, with no interpretation. Change nothing.`,
     `1. git -C "${REPO}" rev-parse HEAD`,
@@ -807,8 +818,21 @@ async function verifyHead(agentHead, label, exact = false) {
     })
   }
   if (a && !(a.length >= 7 && head.startsWith(a))) log(`agent-reported head ${a.slice(0, 16)}... differs from git; using git`)
+  if (own && !sameSha(head, own.base) && !own.shas.some((s) => sameSha(s, head))) {
+    const ans = preconditionAnswers('verifyHead')
+    if (!ans) {
+      throw Object.assign(new Error(`verifyHead: ${label}: git HEAD ${head} is no commit this task's agent reported`), {
+        verifyStop: `verifyHead: ${label}: git HEAD ${head} is neither the head the agent reported (${a.slice(0, 12) || 'none'}) nor one of its commits, so a commit this task did not make is on the branch: another session may have committed in ${REPO}. Check git log ${own.base}..HEAD; reset that commit away or keep it, then answer at precondition:verifyHead to re-read HEAD once and go on with it`,
+      })
+    }
+    log(`verifyHead: ${label}: git HEAD ${head.slice(0, 7)} is no commit the agent reported; re-reading it once with the controller answer`)
+    const again = gitSha(await run(`${prompt}\n\n${ans}`, `${label}-retry`))
+    if (!again) throw Object.assign(new Error(`verifyHead: ${label}-retry did not return a 40-hex sha that exists`), { verifyStop: `verifyHead: ${label}-retry did not return a 40-hex sha that exists in git; check the repository in ${REPO}, then answer at precondition:verifyHead again` })
+    return again
+  }
   return head
 }
+const ownShas = (base, w) => ({ base, shas: [w && w.head].concat(((w && w.commits) || []).map((c) => c.sha)).filter(Boolean) })
 
 // ---------- ruler ----------
 // items: [{ id, kind, text, severity?, finding?, contests? }]. Controller decisions settle their items
@@ -826,7 +850,7 @@ async function runRuler(allItems, label, headNow, pos, postGateHead) {
   const hasCv = items.some((it) => it.kind === 'cannot verify')
   const rulerPrompt = [
     `You are the ruler for Task ${N}: ${A.title}. Rule on each item below. ${SPEC ? 'The spec is binding; the plan is not when it conflicts with the spec.' : 'The brief is binding.'}`,
-    `Read only what you need: the brief ${A.briefPath}, the implementer report ${A.reportPath}, ${SPEC_TEXT}${REQ_DOC ? `, ${reqText()}` : ''}, and the specific files an item names. Review files for this task are in ${A.workDir} (task-${N}-review*.md).`,
+    `Read only what you need: the brief ${A.briefPath}, the implementer report ${A.reportPath}, ${SPEC_TEXT}${REQ_DOC ? `, ${reqText()}` : ''}, and the specific files an item names.${reviewFilesText()}`,
     A.carries ? `Controller rulings and interfaces already in force:\n${A.carries}` : '',
     rulingsText(),
     answersFor(pos),
@@ -891,7 +915,7 @@ async function runRuler(allItems, label, headNow, pos, postGateHead) {
 async function runFixer(findings, label, roleName, roundTag, round) {
   return call(
     [
-      `You are fixing review findings on Task ${N}: ${A.title} (${roundTag}). You are a fresh agent: read the brief ${A.briefPath} (your requirements, exact values), the implementer report ${A.reportPath}, and the review files in ${A.workDir} (task-${N}-review*.md, task-${N}-re-review-*.md) as you need them.`,
+      `You are fixing review findings on Task ${N}: ${A.title} (${roundTag}). You are a fresh agent: read the brief ${A.briefPath} (your requirements, exact values) and the implementer report ${A.reportPath} as you need them.${reviewFilesText()}`,
       A.carries ? `Controller rulings and interfaces in force:\n${A.carries}` : '',
       `Global constraints (binding):\n${globalConstraints}`,
       rulingsText(),
@@ -981,8 +1005,8 @@ function countsFrom(pc, prior) {
 // gateFindings: gate findings still open in a mixed round; the re-reviewer sees them but does not
 // verdict them (it does not re-run the suite); the next gate decides them.
 async function runReReview(findings, gateFindings, label, roundBase, headNow, r) {
-  const out = wjoin(`task-${N}-re-review-${r}.md`)
-  return call(
+  const out = wjoin(`${A.runLabel}-re-review-${r}.md`)
+  const rr = await call(
     [
       `You are re-reviewing fix round ${r} of Task ${N}: ${A.title}. A review produced the findings below; a fixer attempted them. Verdict each finding against the fix diff (scope below).`,
       `Brief: ${A.briefPath}. Fix report: the "Fix" sections at the end of ${A.reportPath}.`,
@@ -1002,6 +1026,8 @@ async function runReReview(findings, gateFindings, label, roundBase, headNow, r)
     ].filter(Boolean).join('\n'),
     { label, phase: 'Fix', schema: REREVIEW, ...role('reReviewer') },
   )
+  if (rr) state.reviewFiles.push(out)
+  return rr
 }
 
 // progressRange: lean only, the fix range whose progress checks this gate also runs.
@@ -1150,7 +1176,7 @@ if (IMPLEMENTED) {
 
 state.commits.push(...impl.commits)
 state.questions.push(...impl.questions)
-state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED))
+state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED), IMPLEMENTED ? null : ownShas(A.base, impl))
 log(`implement: ${impl.status}, ${impl.commits.length} commit(s), head ${String(state.head).slice(0, 7)}, tests: ${impl.testSummary}`)
 
 if (impl.status === 'BLOCKED' || impl.status === 'NEEDS_CONTEXT') {
@@ -1211,7 +1237,7 @@ if (implConcerns.length) {
       state.commits.push(...fx.commits)
       if (!PROGRESS_IN_GATE) log('fix: pre-review progress checker returned null; the head still comes from git')
     }
-    state.head = await verifyHead(pc ? pc.head : fx.head, 'verify-head-pre')
+    state.head = await verifyHead(pc ? pc.head : fx.head, 'verify-head-pre', false, ownShas(preBase, fx))
     if (PROGRESS_IN_GATE) {
       if (sameSha(state.head, preBase)) state.preReviewProblems.push('the pre-review fixer made no new commit')
       preReviewRange = `${preBase}..${state.head}`
@@ -1257,7 +1283,7 @@ const reviewPrompt = [
   `Critic lens: read the whole diff adversarially; assume something is wrong and try to find it. Focus: ${focusParts.join('; ')}. Report only real defects with a concrete failure path; say how it fails.`,
   'Tag every finding and every cannotVerify item with kind: spec (spec compliance: requirements, IDs, fixtures, RED evidence), kind: quality (code quality) or kind: critic (a defect the critic lens found, with its failure path). Use S1, Q1 and C1 style ids.',
   'Minor findings never start a fix round: they are deferred to the controller. Spend your effort on critical and important defects.',
-  `Write your full review to ${wjoin(`task-${N}-review.md`)}: Spec Compliance (verdict, file:line per finding, per-ID verdicts), Code Quality and Critic (Strengths; Issues by severity with file:line, failure path, how to fix), Cannot verify, Assessment. No preamble.`,
+  `Write your full review to ${REVIEW_FILE}: Spec Compliance (verdict, file:line per finding, per-ID verdicts), Code Quality and Critic (Strengths; Issues by severity with file:line, failure path, how to fix), Cannot verify, Assessment. No preamble.`,
   'verdict: pass only with no critical or important finding of any kind.',
 ].filter(Boolean).join('\n')
 
@@ -1272,6 +1298,7 @@ if (!review) {
   log('review: the reviewer returned null (skipped or died); stopping, no clean verdict without it')
   return await finish(build('stopped', { stopped: 'review', questions: state.questions.concat(['the reviewer returned no result; re-run to resume']) }))
 }
+state.reviewFiles.push(REVIEW_FILE)
 const gate0 = await gateOutcome('gate-0', gate0Raw, reviewHead, preReviewRange)
 if (gate0.stop) return gate0.stop
 
@@ -1441,7 +1468,8 @@ while (!gatePassed) {
       state.commits.push(...fx.commits)
       if (!PROGRESS_IN_GATE) progressProblems.push('progress checker returned no result; round unchecked')
     }
-    state.head = await verifyHead(pc ? pc.head : fx.head, `verify-head-r${r}`)
+    // the fixer's own report decides a foreign commit: the progress checker reads git and lists it too
+    state.head = await verifyHead(pc ? pc.head : fx.head, `verify-head-r${r}`, false, ownShas(roundBase, fx))
     // Lean: the script makes check 1 itself from the git head; the gate runs the rest.
     if (PROGRESS_IN_GATE && !noCode && !allDeclined && sameSha(state.head, roundBase)) progressProblems.push(`no new commit since the round base ${String(roundBase).slice(0, 7)}`)
 

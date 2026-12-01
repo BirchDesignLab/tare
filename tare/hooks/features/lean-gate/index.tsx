@@ -772,6 +772,9 @@ export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
   )
 }
 
+const TOOL_UNCHECKED = 'lean-gate could not check this tool, so it refused it.'
+const SKILL_UNCHECKED = 'lean-gate could not check this skill, so it refused it.'
+
 export const register: Feature = (on, _options, featureCtx) => {
   ctx = featureCtx
   on('session.start', {}, async ($, e, next) => {
@@ -904,23 +907,44 @@ export const register: Feature = (on, _options, featureCtx) => {
     return called
   }).catch(($, e, next) => next(e))
 
+  // The two gates refuse a check that throws in their own body, before `next`: with usage-meter on, its tool.call
+  // observer registers first, so a throw here is answered by its `.catch` (the call goes on), never by these
+  // (README section 7). The `.catch` stays for what a body cannot catch, while lean-gate's hook is outermost.
   on('tool.call', { tool: /^mcp__/ }, async ($, e, next) => {
-    const server = serverOf(e.tool)
-    const group = server === null ? null : mcpGroup(server, providers.get(server))
-    await ensureLoaded($)
+    let refusal: string | undefined
+    try {
+      const server = serverOf(e.tool)
+      const group = server === null ? null : mcpGroup(server, providers.get(server))
+      await ensureLoaded($)
+      if (!isAllowed(enabled, group)) refusal = offNote(group ?? '')
+    } catch (err) {
+      log($, `tool check: ${String(err)}`)
+      refusal = TOOL_UNCHECKED
+    }
 
-    return isAllowed(enabled, group) ? next(e) : { deny: offNote(group ?? '') }
-  }).catch(($, e, next) => (next.called ? next(e) : { deny: 'lean-gate could not check this tool, so it refused it.' }))
+    return refusal === undefined ? next(e) : { deny: refusal }
+  }).catch(($, e, next) => (next.called ? next(e) : { deny: TOOL_UNCHECKED }))
 
   // Skills: the model's Skill call for an off skill is refused; a person's own /name still runs. tare's fleet skills
-  // follow the fleet-skills feature instead (fleet.ts).
+  // follow the fleet-skills feature instead (fleet.ts). A call naming no skill is refused as unchecked.
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
-    if (isFleetSkillHidden(e.skill, ctx.isOn)) return { deny: fleetOffNote(e.skill, ctx.level) }
-    await ensureLoaded($)
-    const group = skillGroup(e.skill, commands.get(e.skill))
+    let refusal: string | undefined
+    try {
+      const skill: unknown = e.skill
+      if (typeof skill !== 'string' || skill === '') refusal = SKILL_UNCHECKED
+      else if (isFleetSkillHidden(skill, ctx.isOn)) refusal = fleetOffNote(skill, ctx.level)
+      else {
+        await ensureLoaded($)
+        const group = skillGroup(skill, commands.get(skill))
+        if (!isAllowed(enabled, group, `skill:${skill}`)) refusal = offNote(group ?? '')
+      }
+    } catch (err) {
+      log($, `skill check: ${String(err)}`)
+      refusal = SKILL_UNCHECKED
+    }
 
-    return isAllowed(enabled, group, `skill:${e.skill}`) ? next(e) : { deny: offNote(group ?? '') }
-  }).catch(($, e, next) => (next.called ? next(e) : { deny: 'lean-gate could not check this skill, so it refused it.' }))
+    return refusal === undefined ? next(e) : { deny: refusal }
+  }).catch(($, e, next) => (next.called ? next(e) : { deny: SKILL_UNCHECKED }))
 
   // Agents: an off type is neither listed nor dispatched.
   on('agent.offer', {}, async ($, e, next) => {

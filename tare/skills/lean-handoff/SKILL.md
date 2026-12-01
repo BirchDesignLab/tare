@@ -39,6 +39,8 @@ A self-contained prompt for a fresh session: repo, lane, files to read first, sc
 
 Branch and sha come from git in the same command; never from memory.
 
+A handoff file is written once and never appended to. If today's file for this lane exists, the new one is `<MM-DD-YY>-<lane>-2.md`, then `-3`.
+
 ## STATUS template
 
 `STATUS.md` links the latest handoff per track and holds nothing that grows.
@@ -54,3 +56,5 @@ Waiting on the developer: issue links, or none
 ```
 
 Edit the row; do not append history. History is the handoff files and git.
+
+Several sessions share this file, each on its own branch. Edit only your own track's row, read the file again right before you edit it, and leave the other rows as you found them: a row you did not write is another session's record.

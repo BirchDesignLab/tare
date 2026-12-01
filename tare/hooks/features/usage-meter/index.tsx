@@ -213,10 +213,11 @@ export const register: Feature = (on, options, ctx) => {
 
   on('prompt.submit', {}, async ($, e, next) => {
     if (e.origin.kind === 'task-notification' && S.shells.length > 0) S.shells = S.shells.slice(1)
-    if (!isPerson(e.origin) || e.command !== undefined || e.isMeta === true) return next(e)
-    // The person is here: the budget stop counts afresh.
+    if (!isPerson(e.origin) || e.isMeta === true) return next(e)
+    // The person is here, a slash command they typed too: the budget stop counts afresh.
     S.sinceInput = { calls: 0, cost: 0 }
     S.stoppedFor = undefined
+    if (e.command !== undefined) return next(e)
     const now = await $.clock.now()
     S.typedAt = undefined
     $.clock.after(0, () => void guard($, S.ctx, 'hours', () => countPrompt($, now)))

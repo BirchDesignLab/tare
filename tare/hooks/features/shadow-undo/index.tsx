@@ -77,6 +77,12 @@ const sizerOf =
     return s.kind === 'file' ? s.size : undefined
   }
 
+// Whether a work-tree path is a folder, for submodules.
+const dirOf =
+  ($: EngineInterface, root: string): G.IsDir =>
+  async path =>
+    (await $.fs.stat(`${root}/${path}`)).kind === 'dir'
+
 // What a snapshot holds for the work tree's own files: everything the cap did not leave out.
 const treeOf = ($: EngineInterface, r: G.Repo, session: string) =>
   G.workTree(runnerOf($), r, {
@@ -85,6 +91,7 @@ const treeOf = ($: EngineInterface, r: G.Repo, session: string) =>
     maxFiles: cfg.maxFiles,
     maxFileBytes: cfg.maxFileBytes,
     sizeOf: sizerOf($, r.root),
+    isDir: dirOf($, r.root),
   })
 
 const log = ($: EngineInterface, text: string): void => sharedLog($, who, text)
@@ -125,9 +132,9 @@ const takeSnapshot = async ($: EngineInterface, tool: string, line: string): Pro
     more: 0,
     files,
     ms: Math.round((await $.clock.now()) - started),
-    ...(skipped.count > 0 ? { skipped } : {}),
+    ...(note !== '' ? { skipped } : {}),
   }
-  if (skipped.count > 0) log($, `#${n}: ${note}`)
+  if (note !== '') log($, `#${n}: ${note}`)
   const dropped = snaps.length >= KEEP ? snaps.slice(0, snaps.length - KEEP + 1) : []
   await update($, snapsAtom, list => [...list.filter(s => !dropped.some(d => d.n === s.n)), snap])
   if (dropped.length > 0) await G.deleteRefs(run, r, dropped.map(s => s.ref))
@@ -179,7 +186,8 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
   if (target === undefined) return { text: `No snapshot #${n} in this session. /snapback list shows them.`, restored: false }
 
   const now1 = await serial(() => treeOf($, r, session))
-  const changes = await G.changesBetween(run, r, now1.tree, target.tree)
+  // A path left out of #n, or of the tree now, is never touched: #n has nothing for it, or nothing could undo it.
+  const changes = G.untouched(await G.changesBetween(run, r, now1.tree, target.tree), [...G.leftOut(target.skipped), ...G.leftOut(now1.skipped)])
   if (changes.length === 0) return { text: `The work tree already matches #${n}.`, restored: false }
   const summary = changeSummary(changes)
   const stat = (await G.diffStat(run, r, now1.tree, target.tree)).split(/\r?\n/)
@@ -196,13 +204,18 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
     if (before === null || before.tree !== now1.tree) {
       return { text: `The work tree changed while you decided; nothing restored. Run /snapback ${n} again.`, restored: false }
     }
-    await G.restore(run, r, { session, current: before.tree, target: target.commit })
+    const targetOut = G.leftOut(target.skipped)
+    await G.restore(run, r, { session, current: before.tree, target: target.commit, keep: [...targetOut, ...G.leftOut(before.skipped)] })
+    const beforeExtra = G.leftOut(before.skipped).some(p => !targetOut.includes(p))
     return {
       text:
         `Snapped the work tree back to #${n}, before ${callLabel(target)}: ${summary}. ` +
         `Ignored files and the git index were not touched. #${before.n} holds the tree from before; /snapback ${before.n} returns to it.` +
-        (target.skipped !== undefined && target.skipped.count > 0
+        (target.skipped !== undefined && targetOut.length > 0
           ? ` #${n} had ${G.skippedNote(target.skipped, cfg.maxFileBytes)}; those are left as they are.`
+          : '') +
+        (before.skipped !== undefined && beforeExtra
+          ? ` #${before.n} had ${G.skippedNote(before.skipped, cfg.maxFileBytes)}; those are left as they are too.`
           : ''),
       restored: true,
     }

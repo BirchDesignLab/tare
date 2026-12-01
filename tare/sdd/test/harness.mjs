@@ -16,7 +16,7 @@
 // verify-head agent. A Map plays the runtime's cache so a resumed run can be shown to replay.
 // Exit code 0 when every scenario passes, 1 otherwise.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -26,7 +26,7 @@ import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledge
 import { install } from '../scripts/install.mjs'
 import { PRESETS, PROFILE_MARKER, checkProfile, kitVersion, loadProfile, stamp } from '../scripts/lib/profile.mjs'
 import { costOf, runAgents } from '../scripts/run-cost.mjs'
-import { briefTitle, build, extractBrief } from '../scripts/sdd-args.mjs'
+import { briefTitle, build, extractBrief, runsKey } from '../scripts/sdd-args.mjs'
 import { lintCall, lintRun, lintText, wrapScript } from './fleet-lint.mjs'
 
 const NL = '\n'
@@ -359,6 +359,44 @@ scenario('verifyHead: a fabricated head stops at precondition:verifyHead', async
   assert.equal(b.res.stopPoint, 'precondition:verifyHead')
 })
 
+scenario('foreign commit: a head no agent of the task reported stops at precondition:verifyHead; the answer re-reads it once', async () => {
+  const git = new Git()
+  const cache = new Map()
+  const resp = responder(git, {
+    implementer: (p, g) => {
+      const c = g.commit()
+      const r = { status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] }
+      g.commit() // another session commits in the same checkout
+      return r
+    },
+  })
+  const a = await run(task, baseArgs(), resp, { cache, git })
+  assert.equal(a.res.status, 'stopped')
+  assert.equal(a.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(/another session/.test(a.res.problem) && a.res.problem.includes(git.head), a.res.problem)
+  assert.ok(!a.labels.includes('review'))
+  const b = await run(task, baseArgs({ answers: [{ at: 'precondition:verifyHead', text: 'that commit belongs to this task; go on' }] }), resp, { cache, git })
+  assert.equal(b.res.status, 'complete')
+  assert.ok(b.find('verify-head-impl-retry').prompt.includes('belongs to this task'))
+  assert.ok(b.find('review').prompt.includes(`head ${git.head}`))
+  // a fixer's round: the fixer's own report decides, not the progress checker's read of git
+  const f = await run(
+    task,
+    baseArgs(),
+    responder(new Git(), {
+      review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+      'fixer-r1': (p, g) => {
+        const c = g.commit()
+        const r = { status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] }
+        g.commit()
+        return r
+      },
+    }),
+  )
+  assert.equal(f.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(!f.labels.includes('re-review-r1'))
+})
+
 scenario('implementer that moves no head stops at implementer (git decides, not its list)', async () => {
   const git = new Git()
   const { res } = await run(task, baseArgs(), responder(git, { implementer: (p, g) => ({ status: 'DONE', commits: [{ sha: sha(99), subject: 'x' }], head: sha(99), testSummary: 'x', concerns: [], questions: [] }) }))
@@ -620,6 +658,64 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   assert.equal(r.budget, 'lean')
 })
 
+scenario('build: two plans with one file name, two clones with one folder name, and two labels never share work files', () => {
+  const kitDir = path.join(TMP, 'kit-iso')
+  install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const home = path.join(TMP, 'home-iso')
+  const fakeGit = (repo, a) => ({ 'branch --show-current': 'feat/x', 'rev-parse HEAD': sha(5), 'status --porcelain': '' })[a.join(' ')]
+  const planA = path.join(TMP, 'iso', 'a', 'plan.md')
+  const planB = path.join(TMP, 'iso', 'b', 'plan.md')
+  for (const [p, t] of [[planA, PLAN], [planB, PLAN.replace('First thing', 'Other thing')]]) {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, t)
+  }
+  const repo = path.join(TMP, 'iso', 'one', 'app')
+  const o = { kit: kitDir, sddHome: home, plan: planA, task: '1', repo }
+  const a = build(o, fakeGit).tasks[0]
+  // a second plan named plan.md in the same repo: its own folder, not a refusal
+  const b = build(Object.assign({}, o, { plan: planB }), fakeGit).tasks[0]
+  assert.notEqual(a.args.workDir, b.args.workDir)
+  assert.ok(/\/runs\/app\/plan-[0-9a-f]{8}$/.test(a.args.workDir), a.args.workDir)
+  // a second clone with the same folder name
+  const c = build(Object.assign({}, o, { repo: path.join(TMP, 'iso', 'two', 'app') }), fakeGit).tasks[0]
+  assert.notEqual(c.args.workDir, a.args.workDir)
+  // the same plan and repo again is the same run's folder (a resume)
+  assert.equal(build(o, fakeGit).tasks[0].status, 'unchanged')
+  // --label isolates a run in one work folder: the plan changed, another label runs beside the first
+  const wd = path.join(TMP, 'iso-work')
+  const lo = Object.assign({}, o, { workDir: wd, label: 'x' })
+  const x = build(lo, fakeGit).tasks[0]
+  fs.writeFileSync(planA, PLAN.replace('First thing', 'Edited thing'))
+  assert.throws(() => build(lo, fakeGit), (e) => /another --label/.test(e.message) && /--force/.test(e.message) && /label "x"/.test(e.message))
+  const y = build(Object.assign({}, lo, { label: 'y' }), fakeGit).tasks[0]
+  for (const k of ['briefPath', 'reportPath', 'runLabel']) assert.notEqual(x.args[k], y.args[k], k)
+  assert.ok(x.args.briefPath.endsWith('/x-t1-brief.md') && x.args.reportPath.endsWith('/x-t1-report.md'))
+  assert.ok(fs.readFileSync(x.briefPath, 'utf8').includes('First thing'))
+  assert.ok(fs.readFileSync(y.briefPath, 'utf8').includes('Edited thing'))
+})
+
+scenario("review files: named by the run label; fixers and rulers are pointed at this run's review files only", async () => {
+  const git = new Git()
+  const resp = responder(git, {
+    implementer: (p, g) => {
+      const c = g.commit()
+      return { status: 'DONE_WITH_CONCERNS', commits: [c], head: g.head, testSummary: 'x', concerns: [{ kind: 'correctness', text: 'unsure' }], questions: [] }
+    },
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    're-review-r1': () => ({ verdicts: [{ id: 'quality:Q1', verdict: 'NOT ADDRESSED', evidence: 'a:1' }], newFindings: [], outOfScope: [] }),
+  })
+  const { res, find } = await run(task, baseArgs({ budget: 'strict' }), resp)
+  assert.equal(res.status, 'complete')
+  const reviewFile = /[\w*.-]*review[\w*.-]*\.md/
+  // before this run's review exists, an earlier run's review files are no one's input
+  for (const l of ['ruler-concerns', 'fixer-pre']) assert.ok(!reviewFile.test(find(l).prompt), `${l}: ${(find(l).prompt.match(reviewFile) || [])[0]}`)
+  assert.ok(find('review').prompt.includes('Write your full review to C:/w/p-t7-review.md'))
+  assert.ok(find('re-review-r1').prompt.includes('re-review to C:/w/p-t7-re-review-1.md'))
+  assert.ok(find('fixer-r1').prompt.includes('C:/w/p-t7-review.md') && !find('fixer-r1').prompt.includes('re-review-1.md'))
+  assert.ok(find('fixer-r2').prompt.includes('C:/w/p-t7-review.md, C:/w/p-t7-re-review-1.md'))
+  for (const l of ['fixer-r1', 'fixer-r2']) assert.ok(!/review\*|task-7-(re-)?review/.test(find(l).prompt), l)
+})
+
 // ---------- sdd-wave ----------
 const fwdp = (p) => String(p).replace(/\\/g, '/')
 const STUB_SRC = fs.readFileSync(path.join(KIT, 'smoke', 'sdd-task-stub.js'), 'utf8')
@@ -668,7 +764,7 @@ scenario('wave: tasks run in order through the stamped absolute sdd-task path; b
   const t1head = res.tasks[0].head
   assert.equal(seen[1].args.base, t1head)
   assert.equal(seen[0].args.runLabel, 'w1-t1')
-  assert.equal(seen[0].args.reportPath, 'C:/w/task-1-report.md')
+  assert.equal(seen[0].args.reportPath, 'C:/w/w1-t1-report.md')
   const impl2 = calls.filter((c) => c.label === 'implementer')[1].prompt
   assert.ok(impl2.includes('Earlier in this wave') && impl2.includes('keep the cache key stable') && impl2.includes('T1/quality:Q1'))
   assert.equal(res.totals.agents, calls.length)
@@ -722,6 +818,25 @@ scenario('wave: verifyHead between tasks sets the next base from git, never the 
   assert.ok(carries.includes('stub precedent from 1') && carries.includes('obligation from task 1'))
   assert.ok(!carries.includes('settled in its own task'))
   assert.equal(res.carried.length, 4)
+})
+
+scenario('wave: a head that moved after a task finished stops the wave; the next base is never a commit no task made', async () => {
+  const w = await mod('sdd-wave.js')
+  const child = { default: async (agent, parallel, phase, log, a) => ({ task: a.task, status: 'complete', base: a.base, head: sha(50 + a.task), commits: [], rounds: 0, rulings: [], carryForward: [], agents: 0, ledgerLines: [] }) }
+  const git = new Git()
+  git.head = sha(42)
+  const seen = []
+  const { res } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' }), responder(git), { workflow: nest({ 'C:/k/sdd-task.js': child }, seen) })
+  assert.equal(res.status, 'stopped')
+  assert.equal(res.stop.stopPoint, 'precondition:verifyHead')
+  assert.ok(/another session/.test(res.stop.problem) && res.stop.problem.includes(sha(42)), res.stop.problem)
+  assert.equal(seen.length, 1)
+  // git agrees with the task's head: the wave goes on from it
+  git.head = sha(51)
+  const seen2 = []
+  const ok = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js' }), responder(git), { workflow: nest({ 'C:/k/sdd-task.js': child }, seen2) })
+  assert.equal(ok.res.status, 'complete')
+  assert.equal(seen2[1].args.base, sha(51))
 })
 
 scenario('wave: a bad verifyHead read between tasks stops at precondition:verifyHead', async () => {
@@ -788,6 +903,16 @@ scenario('wave: wave defaults fill task gaps, a task value wins, roles merge per
   assert.deepEqual(c.profile, { name: 'x', verify: { all: 'make' } })
   assert.equal(c.globalConstraints, 'TDD.')
   assert.ok(!('carries' in c) && !('answers' in c) && !('tier' in c))
+})
+
+scenario('wave: maxAgents caps each task, not the wave: two tasks at maxAgents 4 run 9 agents', async () => {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const { res, calls } = await run(w, waveArgs({ maxAgents: 4 }), responder(new Git()), { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }) })
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(res.tasks.map((x) => x.agents), [4, 4])
+  assert.equal(calls.length, 9) // the documented worst case: tasks x maxAgents + one verifyHead per boundary
+  assert.equal(res.totals.agents, 9)
 })
 
 scenario('wave: dotnet profile: the git read between tasks is PowerShell, no coupling', async () => {
@@ -975,6 +1100,28 @@ scenario('review: a fixer that commits nothing is caught from git, not from its 
   assert.ok(/\[progress-1\] IMPORTANT : progress check: no new commit/.test(find('re-reviewer').prompt))
 })
 
+scenario('review: a fix head the fixer did not report stops at precondition:verifyHead; the answer re-reads it once', async () => {
+  const r = await mod('branch-review.js')
+  const git = atHead()
+  const cache = new Map()
+  const resp = responder(git, {
+    reviewer: fixesWith(bfinding('Q1')),
+    fixer: (p, g) => {
+      const c = g.commit()
+      const res = { status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] }
+      g.commit() // another session commits in the same checkout
+      return res
+    },
+  })
+  const a = await run(r, reviewArgs(), resp, { cache, git })
+  assert.equal(a.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(/another session/.test(a.res.problem) && a.res.problem.includes(git.head), a.res.problem)
+  assert.ok(!a.labels.includes('re-reviewer'))
+  const b = await run(r, reviewArgs({ answers: [{ at: 'precondition:verifyHead', text: 'keep it' }] }), resp, { cache, git })
+  assert.ok(b.labels.includes('verify-head-fix-retry') && b.labels.includes('re-reviewer'))
+  assert.equal(b.res.reviewedSha, git.head)
+})
+
 scenario('review: roles: lean preset, profile.review.roles, then args.roles; xhigh is logged', async () => {
   const r = await mod('branch-review.js')
   const profile = Object.assign({}, TS, { review: { roles: { ruler: { model: 'opus', effort: 'medium' } } } })
@@ -998,6 +1145,52 @@ scenario('append-ledger: the outermost lines of a wave result win, in text and e
   assert.equal(appendText('- a\r\n', ['- a']), null)
   assert.equal(appendText('- a', ['- b']), '\n- b\n')
   assert.equal(appendText('- a\r\n', ['- b']), '- b\r\n')
+})
+
+scenario("append-ledger: each line names its run; another run's equal line is appended, a re-append is not", async () => {
+  const review = () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] })
+  const lines = async (extra) => (await run(task, baseArgs(extra), responder(new Git(), { review }))).res.ledgerLines
+  const a = await lines({ runLabel: 'plan-t7' })
+  const b = await lines({ runLabel: 'plan-t7', base: sha(77) }) // a fresh run from a later head
+  const c = await lines({ runLabel: 'other-t7' }) // a second plan's Task 7
+  assert.ok(a.every((l) => l.endsWith(` [plan-t7@${BASE.slice(0, 7)}]`)), a.join('\n'))
+  assert.ok(b.every((l) => l.endsWith(` [plan-t7@${sha(77).slice(0, 7)}]`)) && c.every((l) => l.endsWith(` [other-t7@${BASE.slice(0, 7)}]`)))
+  let led = appendText('', a)
+  for (const more of [b, c]) led += appendText(led, more)
+  assert.equal(led.split('\n').filter((l) => l.startsWith('- Task 7: fix round 1/1')).length, 3)
+  assert.equal(appendText(led, b), null)
+  // the wave's own lines name the wave and its base
+  const w = await mod('sdd-wave.js')
+  const { res } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js', tasks: [{ task: 1, title: 'One', briefPath: 'C:/w/b.md' }] }), none(), { workflow: nest({ 'C:/k/sdd-task.js': stub }) })
+  assert.ok(res.ledgerLines.at(-1).endsWith(` [w1@${BASE.slice(0, 7)}]`), res.ledgerLines.at(-1))
+})
+
+scenario('append-ledger CLI: one appender at a time: a held lock waits, a stale lock is cleared', async () => {
+  const cli = path.join(KIT, 'scripts', 'append-ledger.mjs')
+  const dir = path.join(TMP, 'ledger-lock')
+  fs.mkdirSync(dir, { recursive: true })
+  const out = path.join(dir, 'out.json')
+  const led = path.join(dir, 'ledger.md')
+  const lock = `${led}.lock`
+  fs.writeFileSync(out, JSON.stringify({ ledgerLines: ['- one [r@abc1234]'] }))
+  fs.writeFileSync(led, '# ledger\n')
+  fs.writeFileSync(lock, 'held')
+  const child = spawn(process.execPath, [cli, out, led], { stdio: 'pipe' })
+  const exited = new Promise((resolve) => child.on('exit', resolve))
+  await new Promise((r) => setTimeout(r, 600))
+  assert.equal(child.exitCode, null, 'the appender did not wait for the held lock')
+  assert.equal(fs.readFileSync(led, 'utf8'), '# ledger\n')
+  fs.rmSync(lock)
+  assert.equal(await exited, 0)
+  assert.equal(fs.readFileSync(led, 'utf8'), '# ledger\n- one [r@abc1234]\n')
+  assert.ok(!fs.existsSync(lock), 'the appender left its lock behind')
+  // a lock a crashed appender left long ago is cleared
+  fs.writeFileSync(lock, 'stale')
+  const old = new Date(Date.now() - 10 * 60 * 1000)
+  fs.utimesSync(lock, old, old)
+  fs.writeFileSync(out, JSON.stringify({ ledgerLines: ['- two [r@abc1234]'] }))
+  execFileSync(process.execPath, [cli, out, led], { stdio: 'pipe' })
+  assert.ok(fs.readFileSync(led, 'utf8').endsWith('- two [r@abc1234]\n') && !fs.existsSync(lock))
 })
 
 scenario('run-cost: sums usage-meter ledger rows per agent of one run transcript dir; exit 3 without a ledger', () => {
@@ -1147,7 +1340,7 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   const o = { plan, task: '1', repo, sddHome: home }
   const r = build(o, fakeGit)
   assert.equal(r.scriptPath, fwdp(path.join(repo, '.claude', 'sdd-kit', 'sdd-task.js')))
-  assert.equal(r.tasks[0].args.workDir, fwdp(path.join(home, 'runs', 'shop', 'shop-plan')))
+  assert.equal(r.tasks[0].args.workDir, fwdp(path.join(home, 'runs', 'shop', `shop-plan-${runsKey(repo, plan)}`)))
   assert.deepEqual(r.warnings, [])
   fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { budget: 'lean' })))
   assert.ok(build(o, fakeGit).warnings.some((w) => w.includes('changed since the kit was installed')))

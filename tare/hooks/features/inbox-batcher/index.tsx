@@ -60,6 +60,21 @@ async function showStatus($: EngineInterface): Promise<void> {
   status($, me, statusText(await read($, managerAtom), await read($, heldAtom), cfg.holdMs, await $.clock.now()))
 }
 
+// $.state is the process's: what a manager holds is also kept in the store under its session id, so an exit,
+// a crash or a resume does not lose a message the sender was told was taken. Cleared once delivered.
+const heldKey = (id: string): string => `inboxBatcherHeld:${id}`
+
+const heldOf = (v: unknown): Held[] =>
+  Array.isArray(v) ? v.filter((h): h is Held => typeof h === 'object' && h !== null && typeof h.at === 'number' && typeof h.text === 'string') : []
+
+/** Writes what is held now to the store (a fresh read each time); nothing held deletes the key. */
+async function keepHeld($: EngineInterface): Promise<void> {
+  const held = await read($, heldAtom)
+  const key = heldKey(await $.session.id())
+  if (held.length > 0) await $.store.set(key, held)
+  else await $.store.delete(key)
+}
+
 const managersOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
 async function setManager($: EngineInterface, on: boolean): Promise<void> {
@@ -81,9 +96,11 @@ async function deliver($: EngineInterface, why: string): Promise<number> {
     log($, me, `digest of ${held.length} (${why})`)
     const r = await $.prompt.submit({ text: digestText(held, now) })
     if ('drop' in r && r.drop !== undefined) throw new Error(`dropped: ${r.drop}`)
+    await keepHeld($)
     return held.length
   } catch (err) {
     await update($, heldAtom, now => [...held, ...now])
+    await keepHeld($)
     await showStatus($)
     $.ui.toast(`digest not delivered (${String(err)}); still held.`)
     throw err
@@ -208,6 +225,12 @@ export const register: Feature = (on, options, ctx) => {
       // A resumed manager keeps its mark.
       if (!(await read($, managerAtom)) && managersOf(await $.store.get('managers')).includes(await $.session.id()))
         await update($, managerAtom, () => true)
+      // What this session held when its last process ended comes back, and goes as a digest.
+      const kept = heldOf(await $.store.get(heldKey(await $.session.id())))
+      if (kept.length > 0 && (await read($, heldAtom)).length === 0) {
+        await update($, heldAtom, () => kept)
+        if (!(await read($, managerAtom))) deliverLater($, 'kept from before')
+      }
       await showStatus($)
       $.clock.every(TICK_MS, () => void guard($, me, 'tick', () => tick($)))
     })
@@ -260,6 +283,7 @@ export const register: Feature = (on, options, ctx) => {
     const urgent = isUrgent(e.text)
     const item: Held = { at: now, text: e.text, label: labelOf(e.text), urgent }
     const held = await update($, heldAtom, h => [...h, item])
+    await keepHeld($)
     await showStatus($)
     if (urgent) deliverLater($, 'urgent')
     else if (held.length >= cfg.maxHeld) deliverLater($, `${held.length} held`)
@@ -282,6 +306,7 @@ export const register: Feature = (on, options, ctx) => {
       if (held.length > 0) {
         context.push(contextText(held, await $.clock.now()))
         await update($, heldAtom, () => [])
+        await keepHeld($)
         await showStatus($)
       }
     }

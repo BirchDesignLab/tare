@@ -174,6 +174,16 @@ describe('watch', () => {
     expect(endStake(s, 99, 'elsewhere')).toBe(s)
   })
 
+  test('a commit stake matches a short sha either way, at 7 characters or more', solo('radar'), () => {
+    const [ci] = eventsBetween(remote(pr({ checks: [check('test', 'pending')] })), remote(pr({ checks: [check('test', 'pass')] })), 'me')
+    const on = (oids: string[]) => ({ ...NO_STAKE, until: T0 + 1, oids })
+    expect(stakeMatches(ci!, on([OID.slice(0, 7)]), T0)).toBe(true)
+    expect(stakeMatches(ci!, on([OID.slice(0, 12).toUpperCase()]), T0)).toBe(true)
+    expect(stakeMatches({ ...ci!, oid: OID.slice(0, 7) }, on([OID]), T0)).toBe(true)
+    expect(stakeMatches(ci!, on([OID.slice(0, 6)]), T0)).toBe(false)
+    expect(stakeMatches(ci!, on(['c81aad3']), T0)).toBe(false)
+  })
+
   test('the remote key moves on news, not on the clock', solo('radar'), () => {
     const a = remote(pr({ checks: [check('test', 'pending')] }))
     expect(remoteKey(a)).toBe(remoteKey(remote(pr({ checks: [check('test', 'pending', { startedAt: iso(T0 + 5) })] }))))
@@ -200,7 +210,16 @@ type World = {
   setOp: (op: Record<string, unknown>) => void
   /** The context tokens `session.usage` reports; undefined: no handler (the call fails). */
   setTokens: (tokens: number) => void
+  /** git runs from now on print what was set when they started but finish only once the returned release is called. */
+  holdGit: () => () => void
+  /** How gh answers from now on. */
+  setGh: (mode: GhMode) => void
+  /** Kills the gh call that hangs under `timeout`: its run rejects. */
+  killGh: () => void
 }
+
+/** offline: `gh api user` cannot reach GitHub; timeout: gh hangs until killGh, then the run rejects. */
+type GhMode = 'on' | 'missing' | 'signed-out' | 'offline' | 'timeout'
 
 const START = { cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true } as const
 
@@ -219,7 +238,7 @@ const rawPr = (p: Pr): string =>
 
 const world = (
   on: On,
-  opts: { gh: 'on' | 'missing' | 'signed-out'; notify?: UiNotifyResult; usage?: boolean } = { gh: 'on' },
+  opts: { gh: GhMode; notify?: UiNotifyResult; usage?: boolean } = { gh: 'on' },
 ): World => {
   const w: World = {
     argvs: [],
@@ -233,6 +252,24 @@ const world = (
     setRuns: () => undefined,
     setOp: () => undefined,
     setTokens: () => undefined,
+    holdGit: () => () => undefined,
+    setGh: () => undefined,
+    killGh: () => undefined,
+  }
+  let gh = opts.gh
+  w.setGh = mode => {
+    gh = mode
+  }
+  let gate: Promise<void> | null = null
+  w.holdGit = () => {
+    let release = (): void => undefined
+    gate = new Promise(r => {
+      release = () => {
+        gate = null
+        r()
+      }
+    })
+    return () => release()
   }
   let current: Pr | null = null
   let gitOut = GIT_OUT
@@ -258,6 +295,7 @@ const world = (
   mock.store(on)
   mock.env(on, {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('session.turns', () => ({ value: 1 }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.status', (_, e) => {
@@ -290,9 +328,17 @@ const world = (
     w.argvs.push(argv)
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const fail = (stderr: string) => ({ value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
-    if (argv[0] === 'git') return ok(gitOut)
-    if (opts.gh === 'missing') throw new Error('spawn gh ENOENT')
-    if (argv[1] === 'api') return opts.gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
+    if (argv[0] === 'git') {
+      const out = gitOut
+      return gate === null ? ok(out) : gate.then(() => ok(out))
+    }
+    if (gh === 'missing') throw new Error('spawn gh ENOENT')
+    if (gh === 'timeout')
+      return new Promise<never>((_, reject) => {
+        w.killGh = () => reject(new Error('process timed out after 20000 ms'))
+      })
+    if (gh === 'offline') return fail('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
+    if (argv[1] === 'api') return gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
     if (argv[1] === 'run') return ok(JSON.stringify(runs.map(r => ({ databaseId: r.id, name: r.name, status: r.status, conclusion: r.conclusion, headSha: r.headSha, url: r.url, createdAt: r.createdAt }))))
     return fail('unexpected')
@@ -492,6 +538,35 @@ test('no wake-up while the context is over wakeContextK; under it, the waiting n
   expect(w.submits).toHaveLength(1)
 })
 
+test("a bot's comment on the staked PR starts no turn; it rides beside the next prompt", solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  w.setPr(pr({ checks: [check('test', 'pass')], notes: [{ author: 'github-actions[bot]', at: iso(T0 + 60_000), kind: 'comment' }] }))
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toEqual([])
+  expect(w.notifies).toEqual([])
+  expect((await $.prompt.submit(PROMPT)).context?.join(' ')).toContain('github-actions[bot] commented')
+  // A person's comment beside a bot's still wakes.
+  await userTurn($, w, 't2')
+  w.setPr(
+    pr({
+      checks: [check('test', 'pass')],
+      notes: [
+        { author: 'github-actions[bot]', at: iso(T0 + 60_000), kind: 'comment' },
+        { author: 'codecov[bot]', at: iso(T0 + 11 * 60_000), kind: 'comment' },
+        { author: 'bob', at: iso(T0 + 11 * 60_000), kind: 'comment' },
+      ],
+    }),
+  )
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('codecov[bot] commented; bob commented')
+})
+
 test('/radar watch stakes the current branch, /radar watch off drops it, and /radar shows which', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   world(on, { gh: 'signed-out' })
@@ -545,6 +620,40 @@ test("the model's own git status and gh pr checks are answered in place", solo('
   expect(w.engineCalls).toEqual(['git status | head -3', 'cd ../other', 'git status'])
 })
 
+test("a subagent's git status and gh pr checks run: it may be in a worktree of its own", solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.tool.call({ tool: 'Bash', command: 'git status', agentId: 'agent-1' })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr checks', agentId: 'agent-1' })
+  expect(w.engineCalls).toEqual(['git status', 'gh pr checks'])
+  // The main conversation is still answered in place (a second on, so the read is newer than those calls).
+  await clock.advance(1_000)
+  await $.tool.call({ tool: 'Bash', command: 'git status' })
+  expect(w.engineCalls).toHaveLength(2)
+})
+
+test('git status after a write is never answered from a read that started before it', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'signed-out' })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  // An idle poll starts and hangs on the old tree.
+  const release = w.holdGit()
+  await clock.advance(60_000)
+  await clock.advance(1_000)
+  // The model writes; the tree is now on main.
+  await $.tool.call({ tool: 'Bash', command: 'git checkout main' })
+  w.setGit(GIT_OUT.replace('# branch.head feat/x', '# branch.head main'))
+  const asked = $.tool.call({ tool: 'Bash', command: 'git status -sb' })
+  release()
+  const st = await asked
+  const out = (st.result as { stdout: string }).stdout
+  expect(out).toMatch(/^(engine|## main)/)
+})
+
 test('without gh, or signed out, radar watches git only', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = world(on, { gh: 'signed-out' })
@@ -555,6 +664,26 @@ test('without gh, or signed out, radar watches git only', solo('radar'), async (
   expect((await $.command.run({ command: 'radar', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })).text).toContain(
     'gh off (gh not signed in): git only',
   )
+})
+
+test('gh offline or timing out at the first check is tried again later, then watched', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'timeout' })
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  // gh hangs past its 20-second timeout, and the run rejects then (gh missing rejects at once).
+  await clock.advance(21_000)
+  w.killGh()
+  await clock.advance(1_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('gh not reached yet (gh did not answer in time); retrying')
+  w.setGh('offline')
+  await clock.advance(4 * 60_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('gh not reached yet (gh api user: error connecting to api.github.com); retrying')
+  expect(w.argvs.filter(a => a[0] === 'gh').length).toBe(2)
+  w.setGh('on')
+  await clock.advance(10 * 60_000)
+  expect(w.statuses.at(-1)).toContain('PR #41 checks 0/1')
+  expect((await $.command.run(radarCmd(''))).text).toContain('gh on as me')
 })
 
 test('gh missing does not break the watch', solo('radar'), async ($, on) => {
@@ -580,6 +709,41 @@ test('a work tree changed between turns (someone else, a checkout) is told besid
   expect((await $.prompt.submit(PROMPT)).context).toEqual([
     'radar, repo now: main +2 -1 · 4 dirty (the work tree changed since your last turn).',
   ])
+})
+
+const END = (reason: string) => ({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } }) as never
+
+test('a /clear does not end the watch: the stake and waiting news go with the old conversation, the new one hears the repo', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(8_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Waiting to tell the model: CI on PR #41')
+  await $.session.end(END('clear'))
+  // The process goes on under a new id with no session.start: radar keeps reading.
+  w.setGit(GIT_OUT.replace('# branch.head feat/x', '# branch.head main'))
+  await clock.advance(2 * 60_000)
+  expect(w.statuses.at(-1)).toContain('main')
+  expect(w.submits).toEqual([])
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+  const context = (await $.prompt.submit(PROMPT)).context ?? []
+  expect(context.join(' ')).not.toContain('CI on PR #41')
+  expect(context.at(-1)).toContain('radar, repo now: main')
+})
+
+test('any other session end stops the watch', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'signed-out' })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.session.end(END('prompt_input_exit'))
+  const reads = w.argvs.length
+  await clock.advance(5 * 60_000)
+  expect(w.argvs.length).toBe(reads)
 })
 
 describe('demo words', () => {

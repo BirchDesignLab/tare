@@ -44,7 +44,7 @@ The scripts behind it, in the plugin's `sdd` folder (`<kit>` below), run with `n
 | `scripts/install.mjs` | What `/sdd install` runs; by hand for `--to`, `--repo`, `--sdd-home` or `--dry-run` |
 | `scripts/sdd-args.mjs build` | Build a task's or a wave's args: extract the brief, read `base` and `branch` from git |
 | `scripts/sdd-args.mjs brief <plan> <N> <out>` | Extract one task's brief alone |
-| `scripts/append-ledger.mjs <result> <ledger.md>` | Append a result's `ledgerLines` to the ledger, skipping lines already there |
+| `scripts/append-ledger.mjs <result> <ledger.md>` | Append a result's `ledgerLines` to the ledger, skipping lines of the same run already there |
 | `scripts/run-cost.mjs <run transcript dir>` | One line per agent (label, model, calls, tokens, cost) and the total |
 
 <details><summary><b>Settings</b></summary>
@@ -89,6 +89,8 @@ Every workflow is stamped: the profile and `KIT` (version, profile name, absolut
 | `standard` | 1 | 18 | Checker and progress checker as their own agents |
 | `strict` | 2 | 24 | Opus implementer, ruler and re-reviewer; Opus high escalated fixer; the guarded ruler rule |
 
+`maxAgents` caps one `sdd-task` run, and each `budget` answer raises it by the preset's value once. There is no wave-wide cap: a wave passes the cap to each task, so its worst case is the sum of its tasks' caps plus one verifyHead between each two tasks (three `standard` tasks: 3 × 18 + 2 = 56 agents).
+
 The task reviewer is Opus at medium effort in all three; the presets cut agent count first. Precedence: `args.budget`, then the tier's `budget`, then `profile.budget`, then `standard`. Roles: preset, then `profile.roles`, then tier `roles`, then `args.roles`.
 
 </details>
@@ -104,11 +106,13 @@ The task reviewer is Opus at medium effort in all three; the presets cut agent c
    node <kit>/scripts/sdd-args.mjs build --plan docs/plans/my-plan.md --task 3 --repo . --budget lean
    ```
 
-   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo>/<plan>`, outside the repo.
+   `--kit <installed folder>` names the install; without it, `<repo>/.claude/sdd-kit`. `workDir` defaults to `~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>`, outside the repo; `<key>` hashes the repo's and the plan's absolute paths, so two plans with one file name, or two clones with one folder name, never share a folder.
 3. Launch with the printed absolute path and the file's JSON as `args`: `Workflow({ scriptPath: "<abs>/sdd-task.js", args: {...} })`.
 4. Act on `status`. `complete`: append the `ledgerLines` with `append-ledger.mjs`. `parked`: rule on each parked item yourself. `stopped`: answer it by re-running with `resumeFromRunId`, the same args and one more `answers` entry (see `CONTROLLER.md`).
 
-A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an existing args file or task brief with different content unless you pass `--force` (a fresh run) or another `--label`.
+Every work file carries the run label `<label>-t<N>` (the label defaults to the plan's file name): the args file, the brief, the report, the review and re-review files and the scratch folder. So another `--label` is a separate run in the same folder, and fixers and rulers are given the review files their own run wrote, never a pattern that could match another run's.
+
+A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an existing args file or brief of the same label with different content. Another `--label` starts a separate run beside it; `--force` replaces it for a fresh run of that label, never while that run is active.
 
 `sdd-args.mjs brief` extracts the "Task N" section of a plan up to the next heading of the same or a higher level; headings inside code fences are ignored.
 
@@ -117,8 +121,8 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 `sdd-args.mjs build ... --task 3,4,5 --wave w2` writes one `<label>-w2-wave-args.json`: `base` is HEAD now, tasks run in the order given, and `--ticket` and `--carries` go to every task. Launch `sdd-wave.js` with it.
 
 - Each task runs as a nested `sdd-task` by the absolute path stamped at install. `args.sddTaskPath` overrides it and must be absolute; a relative one throws before anything runs.
-- Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
-- Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
+- Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. A git head that is not the head the task finished at is a commit no task made, and the wave stops at `precondition:verifyHead`. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
+- Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. A wave `maxAgents` is each task's cap, not the wave's total. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
 - It stops at the first task that does not complete. Answer with `answers: { "<task>": [...] }` and the same args; earlier tasks replay from cache. After a parked task, rule on it and start a new wave with `base: head` and `carried` from the result.
 
 #### Branch review
@@ -133,7 +137,7 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 
 #### Ledger
 
-`append-ledger.mjs` finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string, the outer list of a wave result) and appends only lines not already there, keeping the ledger's line endings. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines. `--create` starts a new ledger.
+`append-ledger.mjs` finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string, the outer list of a wave result) and appends only lines not already there, keeping the ledger's line endings. Every line ends with its run, `[<run label>@<base>]` (a wave's own lines: `[<wave>@<base>]`), so an equal line from another plan or a fresh run is appended, while re-appending one result, or a resumed run's result after its stop, writes only new lines. The read and the append run under `<ledger>.lock`, so two appenders at once lose no line; a held lock is waited for up to 15 seconds, and one older than a minute is cleared. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines. `--create` starts a new ledger.
 
 `run-cost.mjs` reads the folder the Workflow tool prints as "Transcript dir"; a wave's nested tasks are in the same folder. It needs usage-meter's call ledger.
 
@@ -161,7 +165,7 @@ claude plugin test tare             # /sdd: help, status, install
 - **LF only.** The runtime refuses CR as a hidden control character; the installer writes LF and `--repo` pins it in `.gitattributes`.
 - `/sdd install` only does the default install for the session's repo; `--to`, `--repo` and `--dry-run` mean running `install.mjs` by hand. It gives the installer 60 seconds.
 - Nothing pushes or talks to a code host. Every agent is told the `noRemote` commands; you merge.
-- Nothing else should edit the repo while a run is active, and the task's branch starts with a clean tree.
+- Nothing else should edit the repo while a run is active, and the task's branch starts with a clean tree. A commit another session makes in the same checkout is caught when it ends up on top: after a stage that commits, a git head that is neither the stage's base nor a commit its agent reported stops the run at `precondition:verifyHead` (sdd-task, branch-review's fix pass, and between a wave's tasks). One that lands beneath an agent's own commit is not caught.
 - Desktop app: real runs on a small test repo (a task, a two-task wave, a branch review) have completed there. `/sdd` itself has not been checked there yet; [`/tare check`](check-and-doctor.md) has a row for it.
 
 </details>

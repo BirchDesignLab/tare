@@ -10,15 +10,19 @@
 //       [--budget lean|standard|strict] [--tier <name>] [--ui] [--ticket <ref>] [--ids <ids>]
 //       [--spec-refs <text>] [--global-constraints <text|@file>] [--carries <text|@file>]
 //       [--trailer <text>] [--profile <json|file>] [--force] [--sdd-home <dir>]
-//     For each task: extracts the brief to <workDir>/task-<N>-brief.md and writes
-//     <workDir>/<label>-t<N>-args.json, then prints the launch line with the absolute scriptPath.
+//     For each task: extracts the brief to <workDir>/<label>-t<N>-brief.md and writes
+//     <workDir>/<label>-t<N>-args.json (report: <label>-t<N>-report.md), then prints the launch line
+//     with the absolute scriptPath. Every work file carries the label, so another --label is a
+//     separate run in the same folder.
 //     --wave <name>: one sdd-wave args file instead, <workDir>/<label>-<name>-wave-args.json, with a
 //     tasks entry per task in the order given (base is the first task's; the wave chains the rest).
 //     --kit omitted: the kit install.mjs put in <repo>/.claude/sdd-kit for the repo's own profile,
 //     ~/.claude/sdd/profiles/<repo folder>.json; a warning when that profile changed since the
 //     install. --profile stays the per-run override.
 //     base and branch come from git in repoDir (git rev-parse HEAD, git branch --show-current) unless
-//     given. workDir defaults to ~/.claude/sdd/runs/<repo folder>/<plan file name>, outside the repo.
+//     given. workDir defaults to ~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>, outside the
+//     repo; <key> is 8 hex of a hash of the repo's and the plan's absolute paths, so two plans with
+//     one file name, or two clones with one folder name, never share it.
 //     Optional fields are written only when given, so the profile supplies the rest at run time.
 //     An existing args file with different content is refused without --force: a resume needs the
 //     same args, and a changed file silently re-runs every agent from the first changed prompt.
@@ -28,6 +32,7 @@
 // (``` or ~~~, any length, any info string) are ignored; a fence closes only on a bare run of the
 // same character at least as long as the one that opened it (CommonMark).
 import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -96,13 +101,19 @@ export function findKit(o) {
   return { kitDir, warnings, profileFile: rp.file }
 }
 
+// The default work folder's key: two plans with one file name, or two clones with one folder name,
+// never share a folder. Windows paths compare without case.
+const pathKey = (p) => (process.platform === 'win32' ? fwd(path.resolve(p)).toLowerCase() : fwd(path.resolve(p)))
+export const runsKey = (repo, plan) => crypto.createHash('sha1').update(`${pathKey(repo)}\n${pathKey(plan)}`).digest('hex').slice(0, 8)
+const refusal = (file, what, label) => usage(`build: ${fwd(file)} exists with ${what}: a run with label "${label}" already used it, and a resume needs the same input. Use another --label for a separate run beside it, or pass --force to replace it for a fresh run of this label (never while that run is active)`)
+
 // Writes text to file unless an existing file differs (refused without force). Returns the status.
-function writeArgs(file, text, o) {
+function writeArgs(file, text, o, label) {
   let status = 'written'
   if (fs.existsSync(file)) {
     const old = readText(file)
     if (old === text) status = 'unchanged'
-    else if (!o.force) throw usage(`build: ${fwd(file)} exists with different args; a resume needs the same args. Pass --force to replace it (a fresh run), or use another --label`)
+    else if (!o.force) throw refusal(file, 'different args', label)
     else status = 'replaced'
   }
   if (!o.dryRun && status !== 'unchanged') {
@@ -151,7 +162,7 @@ export function build(o, git = gitDefault) {
   if (git(repo, ['status', '--porcelain'])) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
   const slug = path.basename(plan).replace(/\.md$/i, '')
   const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
-  const workDir = path.resolve(o.workDir || path.join(sddHome, 'runs', path.basename(repo), slug))
+  const workDir = path.resolve(o.workDir || path.join(sddHome, 'runs', path.basename(repo), `${slug}-${runsKey(repo, plan)}`))
   const label = o.label || slug
   const nums = String(o.task).split(',').map((s) => s.trim()).filter(Boolean)
   if (new Set(nums).size !== nums.length) throw usage(`build: --task repeats a task number (${nums.join(',')})`)
@@ -165,15 +176,14 @@ export function build(o, git = gitDefault) {
   for (const n of nums) {
     const brief = extractBrief(planText, n)
     if (brief === null) throw Object.assign(new Error(`task ${n} not found in ${fwd(plan)} (no heading matching 'Task ${n}')`), { exitCode: 3 })
-    const briefPath = path.join(workDir, `task-${n}-brief.md`)
-    const title = o.title && nums.length === 1 ? o.title : briefTitle(brief, n)
-    const reportPath = fwd(path.join(workDir, `task-${n}-report.md`))
+    // every work file of a task carries its run label, so another --label is another run's files
     const runLabel = `${label}-t${n}`
+    const briefPath = path.join(workDir, `${runLabel}-brief.md`)
+    const title = o.title && nums.length === 1 ? o.title : briefTitle(brief, n)
+    const reportPath = fwd(path.join(workDir, `${runLabel}-report.md`))
     const perTask = { ticket: o.ticket, ids: o.ids, specRefs: o.specRefs, carries: textArg(o.carries) }
     // an existing brief that differs is the cached run's input: same --force rule as the args file
-    if (fs.existsSync(briefPath) && readText(briefPath) !== brief && !o.force) {
-      throw usage(`build: ${fwd(briefPath)} exists with a different brief; a resume needs the same brief. Pass --force to replace it (a fresh run), or use another --label`)
-    }
+    if (fs.existsSync(briefPath) && readText(briefPath) !== brief && !o.force) throw refusal(briefPath, 'a different brief', label)
     if (!o.dryRun) {
       fs.mkdirSync(workDir, { recursive: true })
       fs.writeFileSync(briefPath, brief)
@@ -188,7 +198,7 @@ export function build(o, git = gitDefault) {
     const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, globalConstraints, trailer: o.trailer, profile: override || undefined }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     const argsFile = path.join(workDir, `${runLabel}-args.json`)
-    const status = writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o)
+    const status = writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o, label)
     tasks.push({ task: args.task, title, briefPath: args.briefPath, argsFile: fwd(argsFile), args, status })
   }
   const out = { scriptPath, budget, preset: PRESETS[budget], tasks, warnings }
@@ -198,7 +208,7 @@ export function build(o, git = gitDefault) {
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     args.tasks = tasks.map((t) => t.args)
     const argsFile = path.join(workDir, `${label}-${wave}-wave-args.json`)
-    out.wave = { argsFile: fwd(argsFile), args, status: writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o) }
+    out.wave = { argsFile: fwd(argsFile), args, status: writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o, label) }
   }
   return out
 }

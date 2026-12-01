@@ -82,8 +82,8 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 
 **The keeper** pings with `$.model.fork`: one tool-less question over the session's own transcript, answered with one word that never enters the conversation. The cache serves it, and the read restarts the cache's TTL clock. Each ping is priced in the ledger.
 - `by hand` (default): pings only after **Keep warm**, five minutes before a 1h cache lapses (one minute before a 5m one), at most 12 pings per Keep warm. A turn you did not type (a plugin wake-up, a digest) does not reset that count; pressing Keep warm again does.
-- `auto`: also pings, between turns and on contexts over `usageMeterCacheAlertTokens`, when something says you are coming back: background work this session started is still running, you are typing, or (1h only) it is one of your usual hours, learned from when you prompt (at most `usageMeterKeeperGapPings` a gap).
-- Always: at most 24 pings a session a day; a ping that finds no cache stops the keeper for that gap.
+- `auto`: also pings, between turns and on contexts over `usageMeterCacheAlertTokens`, when something says you are coming back: background work this session started is still running, you are typing while the cache is within five minutes of lapsing on 1h or one minute on 5m (with more left, the prompt itself reads it), or (1h only) it is one of your usual hours, learned from when you prompt (at most `usageMeterKeeperGapPings` a gap).
+- Always: at most 24 pings a session a day; a ping that finds no cache, or fails, stops the keeper for that gap, typing pings included.
 
 **Asks.** Before `/model` (not in a terminal, which asks itself), `/fast`, `/effort` (not on a 5.5 model), `/mcp` or `/reload-plugins` on a warm cache over the floor: Run it now, After the next /clear, or Not now. Before a prompt into a cold cache over `usageMeterColdSendTokens`: Send, Compact first, Hand off instead (when the handoff feature is on; it writes the handoff from the transcript), or Cancel. Hand off instead and Cancel put the prompt back in the box.
 
@@ -91,9 +91,9 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 
 **Waste** counts polls (status reads and sleeps), tool errors, and carry (each kept tool result read again on every later call until a compaction), each priced. Backfilled ledgers have no waste record.
 
-**Budget stop** (off by default). With `usageMeterStopTurnUsd` or `usageMeterStopTurnCalls` set, once the calls since your last prompt pass it, the running turn ends, a native notification (else a toast) and a transcript line say why, and every turn that starts without a prompt from you ends too, until you send one.
+**Budget stop** (off by default). With `usageMeterStopTurnUsd` or `usageMeterStopTurnCalls` set, once the calls since your last prompt pass it, the running turn ends, a native notification (else a toast) and a transcript line say why, and every turn that starts without a prompt from you ends too, until you send one (a slash command you type counts).
 
-**Cache writes** are priced at the TTL in force: for the main thread the shared `cacheTtl`, else `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else learned from the first idle gap over 5 minutes (handoff reads the learned value too); for subagents and workflow agents `subagentPromptCacheTtl`, else 5m. A backfill prices each write from the transcript's own 1h/5m split.
+**Cache writes** are priced at the TTL in force: for the main thread the shared `cacheTtl`, else `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else learned from idle gaps over 5 minutes (handoff reads the learned value too): a cache read after one means 1h; 5m takes two gaps in one session that each rewrote the cache with no other cause named (model, effort, tools, system prompt, compaction), since a single rewrite may be one of those or an eviction; for subagents and workflow agents `subagentPromptCacheTtl`, else 5m. A backfill prices each write from the transcript's own 1h/5m split.
 
 **Backfill** runs `scripts/backfill.mjs` from the installed plugin over `<Claude config dir>/projects`. It needs Node 24.22.1 or later on PATH, runs in the background and toasts the totals (`--wait` answers with them, for `claude -p`). It leaves any ledger with calls alone; `--force` rebuilds only what an earlier backfill wrote; `--dry-run` writes nothing.
 

@@ -540,7 +540,10 @@ const VERIFY_HEAD = {
   required: ['revParse', 'catFile'],
 }
 const gitSha = (v) => confirmedSha(v && v.revParse, v && v.catFile)
-async function verifyHead(agentSha, label, rev) {
+// own: { base, shas }, the fix base and the shas the fixer itself reported. A git head that is
+// neither is a commit the fixer did not make (another session in the same checkout): a stop at
+// precondition:verifyHead, and an answer there re-reads it once and goes on with it.
+async function verifyHead(agentSha, label, rev, own = null) {
   const prompt = [
     `Read-only git check in ${REPO}. Run these two commands in ${SHELL_NAME} and return the raw stdout of each, copied exactly, with no interpretation. Change nothing.`,
     `1. git -C "${REPO}" rev-parse ${rev}`,
@@ -566,6 +569,18 @@ async function verifyHead(agentSha, label, rev) {
   const a = String(agentSha || '').trim().toLowerCase()
   const differs = !!a && !(a.length >= 7 && head.startsWith(a))
   if (differs) log(`agent-reported head ${a.slice(0, 16)}... differs from git; using git`)
+  const same = (s) => {
+    const x = String(s || '').trim().toLowerCase()
+    return x.length >= 7 && head.startsWith(x)
+  }
+  if (own && head !== own.base && !own.shas.some(same)) {
+    const ans = preconditionAnswers('verifyHead')
+    if (!ans) return { problem: `verifyHead: ${label}: git HEAD ${head} is neither the head the fixer reported (${a.slice(0, 12) || 'none'}) nor one of its commits, so a commit the fix pass did not make is on the branch: another session may have committed in ${REPO}. Check git log ${own.base}..HEAD; reset that commit away or keep it, then answer at precondition:verifyHead to re-read HEAD once and go on with it` }
+    log(`verifyHead: ${label}: git HEAD ${head.slice(0, 7)} is no commit the fixer reported; re-reading it once with the controller answer`)
+    const again = gitSha(await run(`${prompt}\n\n${ans}`, `${label}-retry`))
+    if (!again) return { problem: `verifyHead: ${label}-retry did not return a 40-hex sha that exists in git; check the repository in ${REPO}, then answer at precondition:verifyHead again` }
+    return { head: again, differs: false }
+  }
   return { head, differs }
 }
 function done(extra) {
@@ -901,7 +916,8 @@ if (mustFix.length || minors.length) {
     problems = ['progress checker returned no result; fix pass unchecked']
   }
   // The fix head is read from git, never taken from the progress checker or the fixer.
-  const vf = await verifyHead(pc ? pc.head : fx.head, 'verify-head-fix', 'HEAD')
+  // The fixer's own report decides a foreign commit: the progress checker reads git and lists it too.
+  const vf = await verifyHead(pc ? pc.head : fx.head, 'verify-head-fix', 'HEAD', { base: review.reviewedSha, shas: [fx.head].concat((fx.commits || []).map((c) => c.sha)) })
   if (vf.problem) {
     log(`fix: ${vf.problem}; stopping`)
     return done({ verdict: 'fixes', reviewedSha: review.reviewedSha, artifactWritten: false, stopped: 'precondition', stopPoint: 'precondition:verifyHead', problem: vf.problem, findings: review.findings, residual: toFix, fixCommits: state.fixCommits, strayArtifact: stray ? ARTIFACT : undefined })

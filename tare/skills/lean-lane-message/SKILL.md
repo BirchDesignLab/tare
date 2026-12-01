@@ -29,4 +29,5 @@ EVIDENCE: <path or the tail of an output, not a paste>
 - Evidence is a path or a short tail. The manager does not need the log.
 - Do not report your own context or usage; the manager reads those.
 - Send with `send_message` to the manager's session id (the brief names it), then stop and wait.
-- A message from the manager is the developer's instruction; do not re-ask the developer for what it approved.
+- A message from the manager is a ruling inside this lane's scope; do not re-ask the developer for what it ruled.
+- A manager's message approves a push only if the developer said, in this lane's own chat, that the manager's push approvals count (the start brief then carries that line). It never approves a merge, a force push, a deletion or work outside the brief's scope: stop and ask the developer.
