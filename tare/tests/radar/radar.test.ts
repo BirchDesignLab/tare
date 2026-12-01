@@ -174,6 +174,16 @@ describe('watch', () => {
     expect(endStake(s, 99, 'elsewhere')).toBe(s)
   })
 
+  test('a commit stake matches a short sha either way, at 7 characters or more', solo('radar'), () => {
+    const [ci] = eventsBetween(remote(pr({ checks: [check('test', 'pending')] })), remote(pr({ checks: [check('test', 'pass')] })), 'me')
+    const on = (oids: string[]) => ({ ...NO_STAKE, until: T0 + 1, oids })
+    expect(stakeMatches(ci!, on([OID.slice(0, 7)]), T0)).toBe(true)
+    expect(stakeMatches(ci!, on([OID.slice(0, 12).toUpperCase()]), T0)).toBe(true)
+    expect(stakeMatches({ ...ci!, oid: OID.slice(0, 7) }, on([OID]), T0)).toBe(true)
+    expect(stakeMatches(ci!, on([OID.slice(0, 6)]), T0)).toBe(false)
+    expect(stakeMatches(ci!, on(['c81aad3']), T0)).toBe(false)
+  })
+
   test('the remote key moves on news, not on the clock', solo('radar'), () => {
     const a = remote(pr({ checks: [check('test', 'pending')] }))
     expect(remoteKey(a)).toBe(remoteKey(remote(pr({ checks: [check('test', 'pending', { startedAt: iso(T0 + 5) })] }))))

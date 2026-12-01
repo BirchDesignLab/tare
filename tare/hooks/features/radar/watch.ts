@@ -412,7 +412,15 @@ export const stakeMatches = (e: RadarEvent, s: Stake, now: number): boolean =>
   e.kind !== 'pr' &&
   e.kind !== 'bots' &&
   now < s.until &&
-  ((e.branch !== '' && e.branch === s.branch) || (e.pr !== null && s.prs.includes(e.pr)) || (e.oid !== '' && s.oids.includes(e.oid)))
+  ((e.branch !== '' && e.branch === s.branch) || (e.pr !== null && s.prs.includes(e.pr)) || s.oids.some(o => sameCommit(o, e.oid)))
+
+/** Shas that name one commit: equal, or one a prefix of the other, both at least 7 characters (git's short form). */
+const sameCommit = (a: string, b: string): boolean => {
+  if (a.length < 7 || b.length < 7) return false
+  const x = a.toLowerCase()
+  const y = b.toLowerCase()
+  return x.length <= y.length ? y.startsWith(x) : x.startsWith(y)
+}
 
 /**
  * A stake gained: a branch (a push, a PR, `/radar watch`) replaces the branch, a PR or a commit is added, and the stake
