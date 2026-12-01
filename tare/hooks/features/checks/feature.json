@@ -3,5 +3,5 @@
   "title": "Checks",
   "level": "flow",
   "order": 55,
-  "blurb": "runs the check you set (a type checker, a linter) after each Edit or Write on a matching file; a failure's last lines reach the model in the same turn. Inert until you set checksEdit."
+  "blurb": "runs the check you set (a type checker, a linter) after each Edit or Write on a matching file; a failure's last lines reach the model in the same turn. With checksDone set, runs your test command when a turn that edited ends, and a failure starts a follow-up turn (tokens you did not type, capped by checksDoneRetries). Inert until you set one."
 }

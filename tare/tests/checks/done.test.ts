@@ -66,15 +66,17 @@ type W = {
   /** While set, every run waits on it: a gate in flight. */
   hold: Promise<void> | undefined
   clock: ReturnType<typeof mock.clock>
+  /** session.cwd refuses: the folder cannot be known. */
+  noCwd: boolean
 }
 
 const world = (on: On, over: Partial<W> = {}): W => {
   const clock = mock.clock(on, { now: T0 })
-  const w: W = { runs: [], toasts: [], submits: [], answer: () => ({ exitCode: 0 }), hold: undefined, clock, ...over }
+  const w: W = { runs: [], toasts: [], submits: [], answer: () => ({ exitCode: 0 }), hold: undefined, clock, noCwd: false, ...over }
   mock.store(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
-  on('session.cwd', () => ({ value: ROOT }))
+  on('session.cwd', () => (w.noCwd ? ({ deny: 'no folder' } as never) : { value: ROOT }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
@@ -93,7 +95,8 @@ const world = (on: On, over: Partial<W> = {}): W => {
     w.runs.push({ argv: e.argv, cwd: e.init?.cwd, timeoutMs: e.init?.timeoutMs })
     if (w.hold !== undefined) await w.hold
     const a = w.answer()
-    if (a instanceof Error) throw a
+    // A rejection, as the engine's own would be (a hook that throws is skipped, and the real program would run).
+    if (a instanceof Error) return { deny: a.message } as never
     return { value: { exitCode: a.exitCode, stdout: a.stdout ?? '', stderr: a.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   return w
@@ -268,16 +271,19 @@ test('a broken done setting is toasted at session start and runs nothing', solo(
 })
 
 test('whatever goes wrong inside, the turn ends as it would have', solo('checks', { done: NPM }), async ($, on) => {
-  const w = world(on)
-  w.answer = () => {
-    throw new Error('worse')
-  }
-  await $.session.start(START)
+  const w = world(on, { answer: failing, noCwd: true })
+  // No session.start: the folder comes from session.cwd, which refuses, so the run throws inside the gate.
   await typed($)
   await $.turn.start({ text: '', turnId: 'x1' })
   await $.tool.call({ tool: 'Edit', file_path: FILE, old_string: 'a', new_string: 'b' })
   const done = await $.turn.complete({ answer: 'Done.', durationMs: 1, isAborted: false, turnId: 'x1', reason: 'answer' })
   await w.clock.settle()
   expect(done.text).toBe('')
+  expect(w.runs).toEqual([])
   expect(w.submits).toEqual([])
+  // The gate is not left stuck in flight.
+  w.noCwd = false
+  await turn($, w)
+  expect(w.runs).toHaveLength(1)
+  expect(w.submits).toHaveLength(1)
 })

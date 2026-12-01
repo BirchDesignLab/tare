@@ -1,5 +1,5 @@
 // The command runner: one check, argv only, with a time limit, and what came of it. Shared by the edit check and the
-// done gate that comes later, so it knows nothing of either.
+// done gate (done.ts), so it knows nothing of either.
 
 import type { EngineInterface } from 'claude-code'
 

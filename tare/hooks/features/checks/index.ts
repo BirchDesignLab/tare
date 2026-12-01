@@ -2,12 +2,14 @@
 // failure's last lines in front of the model in the same turn. Inert until `edit` is set; nothing is ever detected.
 // Main thread only: a subagent's edits are left to the subagent and to the person's own checks.
 // Every path fails open: whatever goes wrong here, the edit's own result reaches the model unchanged.
+// The done gate, which runs a command when a turn that edited ends, is done.ts.
 
 import type { EngineInterface, ToolCallResult } from 'claude-code'
 
 import type { Ctx, Feature } from '../../shared/feature'
 import { log } from '../../shared/guard'
 import { argvFor, caseless, configOf, globMatch, relativeTo, shown } from './config'
+import { registerDone } from './done'
 import type { Config, Rule } from './config'
 import { runCheck } from './run'
 
@@ -114,4 +116,7 @@ export const register: Feature = (on, options, ctx) => {
     if (next.called) throw new Error('checks: Write hook failed after the call')
     return next(e)
   })
+
+  // The done gate (done.ts): its own hooks, none while `done` is empty.
+  registerDone(on, options, ctx)
 }
