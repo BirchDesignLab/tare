@@ -1,6 +1,7 @@
 import type { Acc, AgentKind, Ledger } from './state'
 import { cacheHit, count, dayName, monthName, pct, tok, usd } from './format'
 import { emptyAcc, monthDays, repoLabel } from './ledger'
+import { PRICES_AS_OF } from '../../shared/prices'
 
 /** What `git log` says a repo produced in the month: the author's commits on every branch, merges left out. */
 export type RepoOutput = {
@@ -154,7 +155,7 @@ export const buildReport = (r: ReportInput): { md: string; csv: string; total: n
     `# Claude Code usage: ${monthName(r.month)} ${r.month.slice(0, 4)}`,
     '',
     `Generated ${localTime(r.generatedAt, r.tzOffset)} by usage-meter ${r.version} from ${parts.length} session ledgers in \`${r.ledgerRoot}\`.`,
-    'Spend is the list-price equivalent (platform.claude.com pricing, 10-22-26) of every model call the sessions made: main thread, subagents, workflow agents and the engine\'s own forks. Engine cost is what Claude Code reported for the same sessions, whole sessions, at the prices it was given.',
+    'Spend is the list-price equivalent (platform.claude.com pricing, ${PRICES_AS_OF}) of every model call the sessions made: main thread, subagents, workflow agents and the engine\'s own forks. Engine cost is what Claude Code reported for the same sessions, whole sessions, at the prices it was given.',
     '',
     '## Summary',
     '',
