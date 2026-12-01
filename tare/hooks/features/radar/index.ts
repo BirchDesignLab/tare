@@ -58,6 +58,7 @@ import {
   parseGit,
   parsePr,
   parseRuns,
+  prHeadBranch,
   remoteKey,
   renderChecks,
   stakeLive,
@@ -752,7 +753,7 @@ const ENDING_PR = ['merged', 'closed']
  * `az repos pr create`) the PR and the current branch, a commit its sha. A PR this session merged or closed ends the
  * stake for it, and its "was merged/closed" news is dropped as this session's own.
  */
-const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: boolean, now: number): Promise<void> => {
+const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: boolean, now: number, command: string): Promise<void> => {
   const until = now + stakeMs()
   const here = git?.branch ?? null
   if (op?.push !== undefined) {
@@ -761,7 +762,8 @@ const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: bo
   }
   const pr = op?.pr
   if (pr !== undefined && STAKING_PR.includes(pr.action)) {
-    await update($, stakeAtom, s => gainStake(s, { branch: here, pr: pr.number }, until, `${pr.action === 'created' ? 'opened' : pr.action === 'ready' ? 'marked ready' : 'reopened'} PR #${pr.number}`, now))
+    const head = prHeadBranch(command, op?.push?.branch ?? null, here)
+    await update($, stakeAtom, s => gainStake(s, { branch: head, pr: pr.number }, until, `${pr.action === 'created' ? 'opened' : pr.action === 'ready' ? 'marked ready' : 'reopened'} PR #${pr.number}`, now))
   }
   if (azCreate) await update($, stakeAtom, s => gainStake(s, { branch: here }, until, `opened a PR from ${here ?? 'HEAD'}`, now))
   if (op?.commit !== undefined && op.commit.sha !== '') {
@@ -935,7 +937,7 @@ export const register: Feature = (on, options, ctx) => {
       const azCreate = (e.tool === 'Bash' || e.tool === 'PowerShell') && /(^|[\s;&|(])az\s+repos\s+pr\s+create\b/.test(e.command)
       if (op?.push !== undefined || op?.pr !== undefined || azCreate) nextHost = now + 5_000
       if (op !== undefined) nextGit = now
-      await stakeFrom($, op, azCreate, now)
+      await stakeFrom($, op, azCreate, now, e.tool === 'Bash' || e.tool === 'PowerShell' ? e.command : '')
       // Another worktree's branch changed this file: one line, to whoever made the edit (a subagent too).
       const ov = cfg.overlap && r.isError !== true && (e.tool === 'Edit' || e.tool === 'Write') ? await overlapLine($, e.file_path).catch(() => null) : null
       const mine = ov === null ? [] : [ov]
