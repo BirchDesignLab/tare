@@ -1,0 +1,7 @@
+{
+  "name": "board",
+  "title": "Board",
+  "level": "fleet",
+  "order": 85,
+  "blurb": "an append-only board per repository: each session posts status, asks and rulings to its own file; /board and two deferred tools read them merged."
+}

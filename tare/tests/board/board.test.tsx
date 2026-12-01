@@ -174,7 +174,7 @@ test('board_read merges, filters by since and kind, and skips a torn line', solo
   expect(await call($, READ, { kind: 'ruling' })).not.toContain('a recent')
 })
 
-test('with files empty an Edit of STATUS.md runs; listed, it is refused with the post instruction', solo('board'), async ($, on) => {
+test('with files empty (the default) an Edit of STATUS.md runs', solo('board'), async ($, on) => {
   mock.clock(on, { now: NOW })
   const w = world(on)
   await $.session.start(START)
