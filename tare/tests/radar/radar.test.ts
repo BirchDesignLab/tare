@@ -258,6 +258,7 @@ const world = (
   mock.store(on)
   mock.env(on, {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('session.turns', () => ({ value: 1 }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.status', (_, e) => {
@@ -580,6 +581,41 @@ test('a work tree changed between turns (someone else, a checkout) is told besid
   expect((await $.prompt.submit(PROMPT)).context).toEqual([
     'radar, repo now: main +2 -1 · 4 dirty (the work tree changed since your last turn).',
   ])
+})
+
+const END = (reason: string) => ({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } }) as never
+
+test('a /clear does not end the watch: the stake and waiting news go with the old conversation, the new one hears the repo', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(8_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Waiting to tell the model: CI on PR #41')
+  await $.session.end(END('clear'))
+  // The process goes on under a new id with no session.start: radar keeps reading.
+  w.setGit(GIT_OUT.replace('# branch.head feat/x', '# branch.head main'))
+  await clock.advance(2 * 60_000)
+  expect(w.statuses.at(-1)).toContain('main')
+  expect(w.submits).toEqual([])
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+  const context = (await $.prompt.submit(PROMPT)).context ?? []
+  expect(context.join(' ')).not.toContain('CI on PR #41')
+  expect(context.at(-1)).toContain('radar, repo now: main')
+})
+
+test('any other session end stops the watch', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'signed-out' })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.session.end(END('prompt_input_exit'))
+  const reads = w.argvs.length
+  await clock.advance(5 * 60_000)
+  expect(w.argvs.length).toBe(reads)
 })
 
 describe('demo words', () => {

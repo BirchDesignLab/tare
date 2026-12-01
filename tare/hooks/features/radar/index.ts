@@ -724,6 +724,23 @@ const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: bo
   }
 }
 
+/**
+ * A `/clear`: the process goes on under a new session id with no session.start, so the watch goes on. What belonged
+ * to the old conversation goes with it: the stake (the new one pushed nothing), the news queued for it, and what it
+ * was told, so the new one gets the repo line beside its first prompt (and the note once it gains a stake).
+ */
+const cleared = async ($: EngineInterface): Promise<void> => {
+  await update($, stakeAtom, () => NO_STAKE)
+  await update($, toldAtom, () => ({ noted: false, remoteKey: '' }))
+  queue = []
+  stakeQueuedAt = 0
+  selfEnded = []
+  noteDue = remote !== null
+  nextTurnIsRadar = false
+  radarTurn = false
+  userActivity = await $.clock.now()
+}
+
 // A load (and a reload) starts the watch over: the first reads after it are baselines, not news.
 const reset = (): void => {
   ended = false
@@ -772,7 +789,8 @@ export const register: Feature = (on, options, ctx) => {
   })
 
   on('session.end', {}, async ($, e, next) => {
-    ended = true
+    if (e.reason === 'clear') await guard($, me, 'clear', () => cleared($))
+    else ended = true
     return next(e)
   })
 
