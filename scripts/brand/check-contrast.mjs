@@ -1,7 +1,7 @@
 // Prints the WCAG contrast ratio of every text and glyph colour on the background it sits on, and fails
 // (exit 1) if text drops under 4.5:1 or an icon tile under 3:1 against either GitHub page theme.
 // Usage: node scripts/brand/check-contrast.mjs
-import { contrast, GLYPH, LEVELS, THEME } from './lib/palette.mjs'
+import { contrast, GLYPH, LEVELS, MARK_EDGE, THEME } from './lib/palette.mjs'
 
 const rows = []
 const check = (what, fg, bg, min) => rows.push({ what, fg, bg, ratio: contrast(fg, bg), min })
@@ -23,6 +23,9 @@ for (const L of Object.values(LEVELS)) {
 // the mark: dark-theme ink and amber on the ink tile
 check('mark letter on ink tile', THEME.dark.ink, THEME.dark.bg, 4.5)
 check('mark bar on ink tile', THEME.dark.accent, THEME.dark.bg, 3)
+// the ink tile is the dark page's colour within a hair, so its edge line carries the tile's outline there
+check('mark edge on GitHub dark page', MARK_EDGE, '#0d1117', 3)
+check('mark edge on ink tile', MARK_EDGE, THEME.dark.bg, 3)
 let failed = 0
 for (const r of rows) {
   const ok = r.ratio >= r.min

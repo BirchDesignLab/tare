@@ -12,6 +12,9 @@ export const THEME = {
 // Glyphs on icon tiles are this tinted white, never pure #fff.
 export const GLYPH = '#FAFAF7'
 
+// The hairline at the edge of the mark's ink tile: clears 3:1 against the tile and GitHub's dark page.
+export const MARK_EDGE = '#6B7280'
+
 // One colour per level. light / dark are the pair for text and lines on each page theme; tile is the
 // icon tile's mid tone, chosen so the glyph clears 4.5:1 on it and the tile clears 3:1 against both
 // GitHub page themes (#ffffff, #0d1117).
