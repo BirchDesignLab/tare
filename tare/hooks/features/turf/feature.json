@@ -1,0 +1,7 @@
+{
+  "name": "turf",
+  "title": "Turf",
+  "level": "flow",
+  "order": 45,
+  "blurb": "notes when a live session in the same work tree touched the file you edit, or when a git command can take its work; asks only if set."
+}
