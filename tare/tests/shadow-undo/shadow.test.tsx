@@ -106,6 +106,10 @@ describe('classify', () => {
       'Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 5173,3000 } | Select-Object LocalAddress',
       '$p = Get-Process -Id 1; if ($p) { "found" }',
       '$env:PATH = "C:/x;" + $env:PATH; git status',
+      'sort -u a.txt | uniq -c',
+      'uniq a.txt',
+      'cat a | sort -n -r',
+      'Get-ChildItem | sort -Property Length',
     ]) {
       expect({ cmd, ro: isReadOnlyCommand(cmd) }).toEqual({ cmd, ro: true })
     }
@@ -139,6 +143,13 @@ describe('classify', () => {
       'Set-Content a.txt "x"',
       '(Get-Item x).Delete()',
       'git diff $(rm -rf x)',
+      'sort -o out.txt in.txt',
+      'sort --output=out.txt in.txt',
+      'sort -uo out.txt in.txt',
+      'uniq in.txt out.txt',
+      'gh pr merge 3 -d',
+      'gh pr merge --squash',
+      'gh repo sync',
     ]) {
       expect({ cmd, ro: isReadOnlyCommand(cmd) }).toEqual({ cmd, ro: false })
     }

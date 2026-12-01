@@ -36,7 +36,8 @@ const GIT_SAFE = new Set([
 // `git stash list|show`, `git worktree list` read; the rest of those families write.
 const GIT_SAFE_PAIRS = new Set(['stash list', 'stash show', 'worktree list', 'submodule status', 'lfs ls-files', 'lfs status'])
 // gh writes the work tree only through these.
-const GH_WRITERS = new Set(['pr checkout', 'repo clone', 'run download', 'release download', 'gist clone', 'repo fork'])
+// `pr merge` can delete the branch and switch to the default one (-d); `repo sync` pulls into the work tree.
+const GH_WRITERS = new Set(['pr checkout', 'repo clone', 'run download', 'release download', 'gist clone', 'repo fork', 'pr merge', 'repo sync'])
 
 // Literal strings out of the way: single quotes always; double quotes when nothing runs inside them.
 const stripQuotes = (cmd: string): string =>
@@ -138,6 +139,10 @@ const segmentIsReadOnly = (segment: string): boolean => {
   if (lower === 'gh' || lower === 'gh.exe') return !GH_WRITERS.has(`${ws[1] ?? ''} ${ws[2] ?? ''}`)
   if (lower === 'sed') return !ws.some(w => /^-[a-zA-Z]*i/.test(w) || w.startsWith('--in-place'))
   if (lower === 'find') return !ws.some(w => /^-(delete|exec|execdir|ok|okdir|fprint|fprintf|fls)$/.test(w))
+  // `sort -o out` writes its output file; `uniq in out` writes the second file it names.
+  // (-o after a cluster of sort's flags: -uo; PowerShell's `sort -Property` is not one.)
+  if (lower === 'sort') return !ws.some(w => /^-[bcCdfghiMnrRsuVz]*o/.test(w) || w.startsWith('--output'))
+  if (lower === 'uniq') return ws.slice(1).filter(w => !w.startsWith('-')).length < 2
   if (lower === 'tee') return ws.slice(1).every(w => w.startsWith('-') || NULL_TARGETS.has(w))
   if (/^(npm|pnpm|yarn)$/.test(lower)) return /^(ls|list|view|info|outdated|why|explain|config|root|bin|-v|--version)$/.test(ws[1] ?? '')
   if (/^(node|python|python3|py|dotnet|tsc|npx)$/.test(lower)) return ws.length === 2 && /^(-v|--version|-V)$/.test(ws[1] ?? '')
