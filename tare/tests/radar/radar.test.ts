@@ -1,9 +1,13 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { On, UiNotifyResult } from 'claude-code'
 
 import {
+  NO_STAKE,
   bucketOf,
+  endStake,
   eventsBetween,
+  gainStake,
   matchAsk,
   movesCwd,
   parseGit,
@@ -12,6 +16,8 @@ import {
   remoteText,
   renderChecks,
   renderShort,
+  stakeLive,
+  stakeMatches,
   statusText,
 } from '../../hooks/features/radar/watch'
 import type { Check, Pr, Remote } from '../../hooks/features/radar/watch'
@@ -148,6 +154,26 @@ describe('watch', () => {
     expect(eventsBetween(before, remote(pr({ headOid: 'other', checks: [check('test', 'pass')] })), 'me').map(f => f.kind)).toEqual([])
   })
 
+  test('events carry branch, head and PR; a stake matches on any, never a merge, and only until it lapses', solo('radar'), () => {
+    const before = remote(pr({ checks: [check('test', 'pending')] }))
+    const [ci] = eventsBetween(before, remote(pr({ checks: [check('test', 'pass')] })), 'me')
+    expect(ci).toMatchObject({ kind: 'checks', branch: 'feat/x', oid: OID, pr: 41 })
+    const [merged] = eventsBetween(remote(pr()), remote(pr({ state: 'MERGED' })), 'me')
+    const on = (s: Partial<typeof NO_STAKE>) => ({ ...NO_STAKE, until: T0 + 1, ...s })
+    expect(stakeMatches(ci!, on({ branch: 'feat/x' }), T0)).toBe(true)
+    expect(stakeMatches(ci!, on({ prs: [41] }), T0)).toBe(true)
+    expect(stakeMatches(ci!, on({ oids: [OID] }), T0)).toBe(true)
+    expect(stakeMatches(ci!, on({ branch: 'other' }), T0)).toBe(false)
+    expect(stakeMatches(ci!, on({ branch: 'feat/x' }), T0 + 1)).toBe(false)
+    expect(stakeMatches(merged!, on({ branch: 'feat/x', prs: [41] }), T0)).toBe(false)
+    // Gained on a lapsed stake: starts over. Ended by a merge on its branch: none left.
+    const s = gainStake(on({ branch: 'old', prs: [7] }), { branch: 'feat/x', pr: 41 }, T0 + 10, 'opened PR #41', T0 + 5)
+    expect(s).toEqual({ branch: 'feat/x', prs: [41], oids: [], until: T0 + 10, why: 'opened PR #41' })
+    expect(stakeLive(s, T0 + 9)).toBe(true)
+    expect(endStake(s, 41, 'feat/x')).toEqual(NO_STAKE)
+    expect(endStake(s, 99, 'elsewhere')).toBe(s)
+  })
+
   test('the remote key moves on news, not on the clock', solo('radar'), () => {
     const a = remote(pr({ checks: [check('test', 'pending')] }))
     expect(remoteKey(a)).toBe(remoteKey(remote(pr({ checks: [check('test', 'pending', { startedAt: iso(T0 + 5) })] }))))
@@ -168,6 +194,12 @@ type World = {
   setPr: (p: Pr | null) => void
   /** What `git status` prints next. */
   setGit: (out: string) => void
+  /** What `gh run list` answers next. */
+  setRuns: (runs: Remote['runs']) => void
+  /** The `gitOperation` the next engine tool result carries (a push, a commit, a PR action). */
+  setOp: (op: Record<string, unknown>) => void
+  /** The context tokens `session.usage` reports; undefined: no handler (the call fails). */
+  setTokens: (tokens: number) => void
 }
 
 const START = { cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true } as const
@@ -187,17 +219,42 @@ const rawPr = (p: Pr): string =>
 
 const world = (
   on: On,
-  opts: { gh: 'on' | 'missing' | 'signed-out'; notify?: UiNotifyResult } = { gh: 'on' },
+  opts: { gh: 'on' | 'missing' | 'signed-out'; notify?: UiNotifyResult; usage?: boolean } = { gh: 'on' },
 ): World => {
-  const w: World = { argvs: [], statuses: [], submits: [], notifies: [], toasts: [], engineCalls: [], setPr: () => undefined, setGit: () => undefined }
+  const w: World = {
+    argvs: [],
+    statuses: [],
+    submits: [],
+    notifies: [],
+    toasts: [],
+    engineCalls: [],
+    setPr: () => undefined,
+    setGit: () => undefined,
+    setRuns: () => undefined,
+    setOp: () => undefined,
+    setTokens: () => undefined,
+  }
   let current: Pr | null = null
   let gitOut = GIT_OUT
+  let runs: Remote['runs'] = []
+  let op: Record<string, unknown> | undefined
+  let tokens = 0
   w.setPr = p => {
     current = p
   }
   w.setGit = out => {
     gitOut = out
   }
+  w.setRuns = r => {
+    runs = r
+  }
+  w.setOp = o => {
+    op = o
+  }
+  w.setTokens = t => {
+    tokens = t
+  }
+  if (opts.usage === true) on('session.usage', () => ({ value: { startedAt: 0, context: { tokens, window: 200_000 }, rateLimits: [] } }))
   mock.store(on)
   mock.env(on, {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -224,7 +281,9 @@ const world = (
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', (_, e) => {
     w.engineCalls.push(e.tool === 'Bash' ? e.command : e.tool)
-    return { result: { stdout: 'engine', stderr: '', interrupted: false } }
+    const gitOperation = op
+    op = undefined
+    return { result: { stdout: 'engine', stderr: '', interrupted: false, ...(gitOperation === undefined ? {} : { gitOperation }) } as never }
   })
   on('process.run', (_, e) => {
     const argv = [...e.argv]
@@ -235,7 +294,7 @@ const world = (
     if (opts.gh === 'missing') throw new Error('spawn gh ENOENT')
     if (argv[1] === 'api') return opts.gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
-    if (argv[1] === 'run') return ok('[]')
+    if (argv[1] === 'run') return ok(JSON.stringify(runs.map(r => ({ databaseId: r.id, name: r.name, status: r.status, conclusion: r.conclusion, headSha: r.headSha, url: r.url, createdAt: r.createdAt }))))
     return fail('unexpected')
   })
   return w
@@ -243,7 +302,23 @@ const world = (
 
 const PROMPT = { text: 'hi', wait: false, origin: { kind: 'composer' } } as const
 
-test('watches git and the PR at no tokens; the first prompt gets the note and the repo line', solo('radar'), async ($, on) => {
+const radarCmd = (args: string) =>
+  ({ command: 'radar', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as const
+
+/** A user's turn: the prompt, the turn, and in it the tool call carrying `op` (a push, a commit, a PR action) if given. */
+const userTurn = async ($: Engine, w: World, id: string, op?: Record<string, unknown>): Promise<void> => {
+  await $.prompt.submit(PROMPT)
+  await $.turn.start({ text: 'hi', turnId: id })
+  if (op !== undefined) {
+    w.setOp(op)
+    await $.tool.call({ tool: 'Bash', command: 'git push' })
+  }
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: id, reason: 'answer' })
+}
+
+const PUSH = { push: { branch: 'feat/x' } }
+
+test('watches git and the PR at no tokens; with a stake, the first prompt gets the note and the repo line', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = world(on)
   w.setPr(pr({ checks: [check('build', 'pass'), check('test', 'pending')] }))
@@ -251,6 +326,7 @@ test('watches git and the PR at no tokens; the first prompt gets the note and th
   await clock.advance(5_000)
   expect(w.argvs.map(a => a.slice(0, 3).join(' '))).toEqual(['git --no-optional-locks status', 'gh api user', 'gh pr view'])
   expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 4 dirty · PR #41 checks 1/2 0m')
+  await $.command.run(radarCmd('watch'))
 
   const sent = await $.prompt.submit(PROMPT)
   const context = sent.context ?? []
@@ -261,15 +337,13 @@ test('watches git and the PR at no tokens; the first prompt gets the note and th
   expect((await $.prompt.submit(PROMPT)).context).toBeUndefined()
 })
 
-test('CI finishing while idle wakes the session once, and notifies when the user is away', solo('radar'), async ($, on) => {
+test('a push stakes the branch: CI finishing while idle wakes the session once, and notifies when the user is away', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = world(on)
   w.setPr(pr({ checks: [check('test', 'pending')] }))
   await $.session.start(START)
   await clock.advance(5_000)
-  await $.prompt.submit(PROMPT)
-  await $.turn.start({ text: 'hi', turnId: 't1' })
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await userTurn($, w, 't1', PUSH)
 
   // Six idle minutes: the user is away when the checks finish.
   await clock.advance(6 * 60_000)
@@ -281,6 +355,155 @@ test('CI finishing while idle wakes the session once, and notifies when the user
   expect(w.notifies[0]).toContain('CI on PR #41')
   await clock.advance(10 * 60_000)
   expect(w.submits).toHaveLength(1)
+})
+
+test('no stake: CI finishing while idle starts no turn and sends no notification; the next prompt carries it once', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1')
+  await clock.advance(6 * 60_000)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toEqual([])
+  expect(w.notifies).toEqual([])
+  expect(w.toasts.filter(t => t.includes('CI on'))).toEqual([])
+  // The event line alone: no one-time note (no stake) and no second "repo now" line saying the same.
+  expect((await $.prompt.submit(PROMPT)).context).toEqual(['radar: CI on PR #41 (feat/x at c81aad2) finished: 1 passed.'])
+  expect((await $.prompt.submit(PROMPT)).context).toBeUndefined()
+})
+
+test('a stake on another branch does not wake; a commit stakes its sha, and CI on it wakes', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', { push: { branch: 'other' } })
+  await clock.advance(60_000)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toEqual([])
+
+  await userTurn($, w, 't2', { commit: { sha: OID, kind: 'committed' } })
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await clock.advance(4 * 60_000)
+  w.setPr(pr({ checks: [check('test', 'fail')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('finished: 1 failed (test)')
+})
+
+test('a PR merged ends the stake without a wake-up; runs then finishing on the default branch do not wake', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Stake: feat/x (pushed feat/x); lapses in 4h')
+  w.setPr(pr({ state: 'MERGED', checks: [check('test', 'pass')] }))
+  await clock.advance(4 * 60_000)
+  expect(w.submits).toEqual([])
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+
+  // The owner pulls the default branch: its runs finish, and nothing wakes.
+  const MAIN = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+  const run = { id: 9, name: 'ci', status: 'in_progress', conclusion: '', headSha: MAIN, url: 'U', createdAt: iso(T0) }
+  w.setPr(null)
+  w.setRuns([run])
+  w.setGit(GIT_OUT.replace(OID, MAIN).replace('# branch.head feat/x', '# branch.head main').replace('origin/feat/x', 'origin/main'))
+  await clock.advance(3 * 60_000)
+  w.setRuns([{ ...run, status: 'completed', conclusion: 'success' }])
+  await clock.advance(2 * 60_000)
+  expect(w.statuses.at(-1)).toContain('main')
+  expect(w.statuses.at(-1)).toContain('CI passed')
+  expect(w.submits).toEqual([])
+  // The merge still reaches the model, beside the next prompt.
+  expect((await $.prompt.submit(PROMPT)).context?.join(' ')).toContain('PR #41 was merged.')
+})
+
+test('a PR this session merged: the stake ends and its "was merged" news is dropped', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  await userTurn($, w, 't2', { pr: { number: 41, action: 'merged' } })
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+  w.setPr(pr({ state: 'MERGED', checks: [check('test', 'pass')] }))
+  await clock.advance(4 * 60_000)
+  expect(w.statuses.at(-1)).toContain('PR #41 merged')
+  expect((await $.prompt.submit(PROMPT)).context?.join(' ') ?? '').not.toContain('was merged')
+})
+
+test('a stake lapses after stakeHours: CI finishing then starts no turn', solo('radar', { stakeHours: 0.25 }), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  await clock.advance(16 * 60_000)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toEqual([])
+  expect(w.notifies).toEqual([])
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+})
+
+test('no wake-up past wakeIdleMinutes since the user, and a wake-up turn does not count as the user', solo('radar', { wakeIdleMinutes: 5 }), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(80_000)
+  expect(w.submits).toHaveLength(1)
+  // The wake-up turn runs three minutes; its end is not the user's activity.
+  await $.turn.start({ text: '', turnId: 'w1' })
+  await clock.advance(3 * 60_000)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'w1', reason: 'answer' })
+  // A review lands at minute 7 since the user: past the ceiling, so it waits for the next prompt.
+  w.setPr(pr({ checks: [check('test', 'pass')], notes: [{ author: 'bob', at: iso(T0 + 5 * 60_000), kind: 'APPROVED' }] }))
+  await clock.advance(4 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect((await $.prompt.submit(PROMPT)).context?.join(' ')).toContain('bob approved')
+})
+
+test('no wake-up while the context is over wakeContextK; under it, the waiting news wakes', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, { gh: 'on', usage: true })
+  w.setTokens(200_000)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toEqual([])
+  w.setTokens(100_000)
+  await clock.advance(10_000)
+  expect(w.submits).toHaveLength(1)
+})
+
+test('/radar watch stakes the current branch, /radar watch off drops it, and /radar shows which', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  world(on, { gh: 'signed-out' })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake: radar starts no turn here')
+  expect((await $.command.run(radarCmd('watch'))).text).toBe(
+    'Watching feat/x: CI and reviews on it start a turn here while the session is idle; lapses in 4h.',
+  )
+  expect((await $.command.run(radarCmd(''))).text).toContain('Stake: feat/x (/radar watch); lapses in 4h.')
+  expect((await $.command.run(radarCmd('watch off'))).text).toContain('Stake dropped')
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
 })
 
 test('news during a turn rides on the next tool result, not a wake-up', solo('radar'), async ($, on) => {
@@ -304,11 +527,12 @@ test("the model's own git status and gh pr checks are answered in place", solo('
   w.setPr(pr({ checks: [check('test', 'pending')] }))
   await $.session.start(START)
   await clock.advance(5_000)
+  await $.command.run(radarCmd('watch'))
 
   const st = await $.tool.call({ tool: 'Bash', command: 'git status -sb' })
   expect((st.result as { stdout: string }).stdout).toStartWith('## feat/x...origin/feat/x [ahead 2, behind 1]\n M src/a.ts')
   expect(st.context?.[0]).toContain('the command did not run')
-  // The one-time note was due (gh found a PR): it rides on the first answer.
+  // The one-time note was due (gh found a PR, the session has a stake): it rides on the first answer.
   expect(st.context?.[1]).toContain('radar (a plugin) watches this repo')
   const checks = await $.tool.call({ tool: 'Bash', command: 'gh pr checks' })
   expect((checks.result as { stdout: string }).stdout).toStartWith('test\tpending\t')
@@ -358,9 +582,6 @@ test('a work tree changed between turns (someone else, a checkout) is told besid
   ])
 })
 
-const radarCmd = (args: string) =>
-  ({ command: 'radar', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }) as const
-
 describe('demo words', () => {
   test('ids, off, nothing and strangers; anything else is the report', solo('radar'), () => {
     expect(parseDemo('')).toBeNull()
@@ -404,9 +625,7 @@ test('the real away notification also falls back to a toast when none is sent', 
   w.setPr(pr({ checks: [check('test', 'pending')] }))
   await $.session.start(START)
   await clock.advance(5_000)
-  await $.prompt.submit(PROMPT)
-  await $.turn.start({ text: 'hi', turnId: 't1' })
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await userTurn($, w, 't1', PUSH)
   await clock.advance(6 * 60_000)
   w.setPr(pr({ checks: [check('test', 'pass')] }))
   await clock.advance(2 * 60_000)

@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"
@@ -248,8 +248,26 @@
     "radarWake": {
       "type": "boolean",
       "title": "Radar: Wake the session",
-      "description": "Start a turn when watched CI finishes, a review or comment arrives, or the PR is merged, while the session is idle.",
+      "description": "Start a turn when watched CI finishes or a review or comment arrives while the session is idle, only in the session with a stake (it pushed, opened the PR, or ran /radar watch). Other sessions hear the news beside their next prompt.",
       "default": true
+    },
+    "radarStakeHours": {
+      "type": "number",
+      "title": "Radar: Stake lasts (hours)",
+      "description": "How long a push, a PR this session opened, or /radar watch keeps the branch's news able to start a turn. A quarter of an hour at least.",
+      "default": 4
+    },
+    "radarWakeIdleMinutes": {
+      "type": "number",
+      "title": "Radar: No wake-up after idle (minutes)",
+      "description": "No turn of its own once you have been away this long since your last prompt; the news waits for your next one.",
+      "default": 60
+    },
+    "radarWakeContextK": {
+      "type": "number",
+      "title": "Radar: No wake-up above context (thousand tokens)",
+      "description": "No turn of its own while the session's context is larger than this; the news waits for your next prompt.",
+      "default": 150
     },
     "radarAnswerInPlace": {
       "type": "boolean",

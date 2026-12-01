@@ -1,7 +1,8 @@
 # Starts an interactive session with radar answered by fake-gh.mjs (beside this script), to see a wake-up turn without pushing.
 # Why: a real wake-up needs CI to finish on a pushed branch. Here the PR's checks come from a state file: start the
-# session, send one prompt, let it go idle, then flip the pending check to COMPLETED in the state file. Within a
-# minute or so radar should start a turn of its own ("radar: CI on PR #841 ... finished").
+# session, run /radar watch (only a session with a stake gets a turn of its own), send one prompt, let it go idle,
+# then flip the pending check to COMPLETED in the state file. Within a minute or so radar should start a turn of its
+# own ("radar: CI on PR #841 ... finished").
 # Usage: .\tare\scripts\radar\live-wake.ps1 -State <state json> [-Repo <git repo, default: the current folder>] [-Model haiku]
 # The repo needs a branch with an upstream (radar reads gh only then); nothing in it is changed.
 param(

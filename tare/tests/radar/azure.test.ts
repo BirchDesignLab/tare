@@ -582,7 +582,7 @@ const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<stri
 
 const head = (a: string[]): string => a.slice(0, a[0] === 'az' ? 4 : 3).join(' ')
 
-test('PR found, pipeline running, pipeline failed: the model is told and an idle session wakes', solo('radar'), async ($, on) => {
+test('PR found, pipeline running, pipeline failed: the model is told and an idle session with a stake wakes', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = azWorld(on)
   w.set({ pr: prJson(), policies: [ciBuild('running'), reviewers('queued')] })
@@ -602,6 +602,7 @@ test('PR found, pipeline running, pipeline failed: the model is told and an idle
   ])
   expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 2 dirty · PR #7 checks 0/1 0m')
   expect((await $.command.run(radarCmd)).text).toContain('az on as Dana Rivera (Azure DevOps contoso/Fabrikam Web)')
+  await $.command.run({ ...radarCmd, args: 'watch' })
 
   const sent = await $.prompt.submit(PROMPT)
   expect(sent.context?.[0]).toContain("PR #7's policies, votes and comments every 60s")

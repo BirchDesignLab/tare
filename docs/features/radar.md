@@ -13,7 +13,7 @@ Level: **flow** · on by default at that level and above · override with the `r
 | Status segment | Its part of Tare's one status entry: `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed` |
 | Line beside your next prompt | For the model, only when something changed: `radar, repo now: feat/x · clean · PR #41 merged.` |
 | Line on a tool result | What finished while the model worked: `CI on PR #41 (feat/x at c81aad2) finished: 1 failed (test), 5 passed.` |
-| Turn of its own | When idle and watched CI finishes, a review lands, or the PR merges; at most one per 2 minutes. |
+| Turn of its own | Only in the session with a stake (it pushed, opened the PR, or ran `/radar watch`): when idle and watched CI finishes or a review lands; at most one per 2 minutes. Never for a merge. |
 | In-place answers | The model's plain `git status` and `gh pr checks 41` answered from radar's copy, no shell started. |
 
 ## What it saves
@@ -51,7 +51,9 @@ Built against Microsoft's documented az commands and REST response shapes and a 
 
 | Command | Does |
 |---|---|
-| `/radar` | What radar sees: the repo line, when it last read git and the PR, whether gh (or az, with the Azure DevOps org and project) is on, what waits to be told. |
+| `/radar` | What radar sees: the repo line, when it last read git and the PR, whether gh (or az, with the Azure DevOps org and project) is on, what waits to be told, and the stake (branch, PRs, commits, when it lapses) or that there is none. |
+| `/radar watch` | Stakes the current branch, so its CI and reviews can start a turn here, for `radarStakeHours`. For a branch someone else pushed, or a session that should keep watching. |
+| `/radar watch off` | Drops the stake: no turn of its own and no notification here; news waits for the next prompt. |
 | `/radar demo notify` | Sends a sample notification through the real path and says how it went: `notify: sent via <channel>` or `not sent (<reason>)`. |
 | `/radar demo status` | Shows a sample status segment marked `(demo)` for 2 minutes. |
 | `/radar demo off` | Clears the demo. `/radar demo` alone lists the ids. |
@@ -68,13 +70,16 @@ In `/config`, under tare. The rows show while radar is on.
 | `radarGitSeconds` | `30` | git status interval while a turn runs; doubled while idle (5 seconds at least) |
 | `radarGhSeconds` | `60` | PR and CI interval while checks or runs are going; tripled when quiet (20 seconds at least on GitHub, 60 on Azure DevOps) |
 | `radarProvider` | `auto` | Where the PR and CI come from: `auto` (GitHub, or Azure DevOps when the remote is there), `github`, `azure`, or `off` (git only) |
-| `radarWake` | `true` | Start a turn when watched things finish while the session is idle |
+| `radarWake` | `true` | Start a turn when watched CI finishes or a review lands while the session is idle; only in the session with a stake |
+| `radarStakeHours` | `4` | How long a push, a PR the session opened, a commit or `/radar watch` keeps the stake (a quarter of an hour at least) |
+| `radarWakeIdleMinutes` | `60` | No turn of its own once you have been away this long since your last prompt (5 at least) |
+| `radarWakeContextK` | `150` | No turn of its own while the context is over this many thousand tokens (20 at least) |
 | `radarAnswerInPlace` | `true` | Answer the model's plain `git status` and `gh pr checks` (on Azure DevOps, its plain `az` polls) from radar's copy |
-| `radarAwayMinutes` | `5` | Idle this long, news also raises a native notification |
+| `radarAwayMinutes` | `5` | Idle this long, news on the stake also raises a native notification |
 
-`RADAR_GH` (environment) replaces the `gh` command: a gh outside PATH, or a stand-in for a live wake-up check without pushing (`tare/scripts/radar/` holds one, `fake-gh.mjs`, and the check, `live-wake.ps1`).
+`RADAR_GH` (environment) replaces the `gh` command: a gh outside PATH, or a stand-in for a live wake-up check without pushing (`tare/scripts/radar/` holds one, `fake-gh.mjs`, and the check, `live-wake.ps1`; run `/radar watch` in that session first, since nothing was pushed).
 
-`RADAR_AZ` (environment) does the same for `az`: an az outside PATH, or the stand-in `tare/scripts/radar/fake-az.mjs` (with `radarProvider` set to `azure`; edit its state file while a session idles, flip a policy from `running` to `rejected`, and radar should start a turn). Without it radar starts `az`, then `az.cmd` once if that does not start (Windows).
+`RADAR_AZ` (environment) does the same for `az`: an az outside PATH, or the stand-in `tare/scripts/radar/fake-az.mjs` (with `radarProvider` set to `azure`; run `/radar watch`, edit its state file while the session idles, flip a policy from `running` to `rejected`, and radar should start a turn). Without it radar starts `az`, then `az.cmd` once if that does not start (Windows).
 
 </details>
 
@@ -90,25 +95,30 @@ In `/config`, under tare. The rows show while radar is on.
 
 **Only changes radar saw happen count.** A first read, a reload or a new head is a baseline; a check finishing counts only if radar saw it running on the same head.
 
+**The stake.** Every open session of a project watches the same repo, but only the one with a stake gets a turn of its own. A session gains a stake by pushing (the pushed branch), by creating, marking ready or reopening a PR (the PR and the current branch), by `az repos pr create` (the current branch), by committing (that commit, wherever its CI runs), or with `/radar watch` (the current branch). It lasts `radarStakeHours` from the last of these. A PR merged or closed ends the stake for that PR and its branch; when this session merged or closed it itself, the "was merged" news is dropped as its own.
+
 **What the model hears**:
-- Beside your next prompt, only when something changed: git while no turn ran (someone else's edits, a checkout), or the PR and CI at all. The first time radar finds a PR or a run, a one-time note says radar watches CI, so the model can end its turn instead of sleeping.
+- Beside your next prompt, only when something changed: git while no turn ran (someone else's edits, a checkout), or the PR and CI at all. When the prompt carries a line of news, the "repo now" line comes only if git moved too. The first time radar finds a PR or a run in a session with a stake, a one-time note says radar watches CI, so the model can end its turn instead of sleeping; a session without a stake does not get it until it gains one.
 - On the next tool result mid-turn: what finished, with the failed checks' names and the first failure's link.
-- A turn of its own, when the session is idle: checks or runs it saw running finish, a new comment or review by someone else, the PR merged or closed. Events 10 seconds apart make one turn; at most one wake-up per 2 minutes. The prompt asks the model to carry on if the work was waiting on it, else to say so in a line.
+- A turn of its own, in the session with a stake, when it is idle: checks or runs it saw running finish, or a new comment or review by someone else, on the staked branch, PR or commit. A PR merged or closed never starts one; it goes beside the next prompt. No wake-up once you have been away `radarWakeIdleMinutes` since your last prompt, nor while the context is over `radarWakeContextK` thousand tokens (a context radar cannot read counts as under). A wake-up turn's own end does not count as you being there. Events 10 seconds apart make one turn; at most one wake-up per 2 minutes. The prompt asks the model to carry on if the work was waiting on it, else to say so in a line.
+- A session without a stake gets no turn and no notification: the news waits for its next prompt or tool result.
 - Everything goes in prompt context or a tool result's context, after the cached prefix, so the prompt cache stays intact.
 
 **The status segment** comes second in Tare's one status entry, after usage-meter's, so a footer that cuts a long entry keeps it.
 
-**Native notification**: the same news when you have been idle `radarAwayMinutes` or more (`$.ui.notify`). Where none is sent, a toast carries it instead.
+**Native notification**: news on the stake when you have been idle `radarAwayMinutes` or more (`$.ui.notify`), in the session with a stake only, so several open sessions do not each send one. Where none is sent, a toast carries it instead.
 
 **In-place answers**: plain `git status` (with any of `-s`, `--short`, `-b`, `--branch`, `-sb`, `--porcelain[=v1|v2]`) and `gh pr checks [<n>]`. On Azure DevOps: `az repos pr policy list --id <n>`, `az repos pr show --id <n>`, `az repos pr list --source-branch <branch> [--status active]`, `az pipelines runs list --branch <branch> [--top <n>]` and `az pipelines runs show --id <n>`, with at most `--org`/`--project`/`--repository` naming radar's own repo and `-o json`, answered with az's own JSON as radar last read it. The model reads a note saying the output came from radar. A pipe, a path, `--long`, `--watch` or any other flag runs the real command. After a `cd` in the shell radar stops answering until the engine resets the shell to the project. An answered call never reaches the features after radar (shadow-undo, papercut), which is fine for a read.
 
-**State**: `$.state` keeps whether the one-time note went out and what the model last heard, so a reload does not repeat them.
+**State**: `$.state` keeps whether the one-time note went out and what the model last heard, so a reload does not repeat them, and the session's stake (`stake`: branch, PRs, commits, when it lapses, what gave it), so a reload keeps it.
 
 </details>
 
 <details><summary><b>Limits</b></summary>
 
-- A wake-up turn reads the whole context once (one cached read of the session's prefix), so radar wakes only on news it watched start.
+- A wake-up turn reads the whole context once (one cached read of the session's prefix, or a full write when the cache has gone cold), so radar wakes only the session with a stake, only on news it watched start, and not past the idle and context ceilings.
+- The stake is per session and knows nothing of other sessions: two sessions that both pushed the branch both wake. A branch pushed from a terminal outside any session gives no session a stake until one runs `/radar watch` (or made the commit CI runs on).
+- The stake's branch is radar's last git read when the push or PR was not named by the engine; a PR made with `az repos pr create` stakes the branch, not the PR number.
 - CI failure detail is the failed checks' names and the first failure's link, not the failing tests (that needs the job log).
 - In-place answers assume the shell is in the session's repo; nested repos under the project root are not told apart.
 - Inline review comments count through their review (`gh pr view` lists reviews, not each inline comment).

@@ -1,6 +1,8 @@
 // radar's pure side: parse what git and gh print, sum it up, find what finished, and answer a model's own poll.
 // Nothing here touches `$`; index.ts runs the commands and feeds the text in.
 
+import type { Stake } from './state'
+
 export type Git = {
   /** HEAD's commit, null before the first commit. */
   oid: string | null
@@ -41,8 +43,11 @@ export type Run = { id: number; name: string; status: string; conclusion: string
 /** What radar knows of the remote side for one branch head. `pr` null: no PR; `runs` only read while there is none. */
 export type Remote = { branch: string; oid: string; pr: Pr | null; runs: Run[] }
 
-/** Something a session may be waiting on that just finished. */
-export type RadarEvent = { kind: 'checks' | 'runs' | 'notes' | 'pr'; text: string }
+/**
+ * Something a session may be waiting on that just finished: what, in words, and where (the branch, the head it was
+ * about, the PR's number or null), which is what a stake is matched against.
+ */
+export type RadarEvent = { kind: 'checks' | 'runs' | 'notes' | 'pr'; text: string; branch: string; oid: string; pr: number | null }
 
 // ---- git ----
 
@@ -355,14 +360,15 @@ export const eventsBetween = (prev: Remote | null, next: Remote, self: string): 
   const a = prev.pr
   const b = next.pr
   if (a !== null && b !== null && a.number === b.number) {
-    if (a.state === 'OPEN' && b.state !== 'OPEN') out.push({ kind: 'pr', text: `PR #${b.number} was ${b.state.toLowerCase()}.` })
+    const at = { branch: next.branch, oid: b.headOid, pr: b.number }
+    if (a.state === 'OPEN' && b.state !== 'OPEN') out.push({ kind: 'pr', text: `PR #${b.number} was ${b.state.toLowerCase()}.`, ...at })
     if (a.headOid === b.headOid && pendingOf(a).length > 0 && pendingOf(b).length === 0 && b.checks.length > 0) {
-      out.push({ kind: 'checks', text: `CI on PR #${b.number} (${next.branch} at ${short(b.headOid)}) finished: ${tally(b.checks)}.` })
+      out.push({ kind: 'checks', text: `CI on PR #${b.number} (${next.branch} at ${short(b.headOid)}) finished: ${tally(b.checks)}.`, ...at })
     }
     const seen = new Set(a.notes.map(noteKey))
     const fresh = b.notes.filter(n => !seen.has(noteKey(n)) && n.author !== self)
     if (fresh.length > 0) {
-      out.push({ kind: 'notes', text: `New on PR #${b.number}: ${fresh.map(noteText).join('; ')}. ${b.url}` })
+      out.push({ kind: 'notes', text: `New on PR #${b.number}: ${fresh.map(noteText).join('; ')}. ${b.url}`, ...at })
     }
   }
   if (a === null && b === null && prev.oid === next.oid && prev.runs.some(runPending) && next.runs.length > 0 && !next.runs.some(runPending)) {
@@ -372,9 +378,64 @@ export const eventsBetween = (prev: Remote | null, next: Remote, self: string): 
       .filter(Boolean)
       .join(', ')
     const link = failed[0]?.url ?? ''
-    out.push({ kind: 'runs', text: `CI on ${next.branch} (${short(next.oid)}) finished: ${what}${link === '' ? '' : `. ${link}`}.` })
+    out.push({
+      kind: 'runs',
+      text: `CI on ${next.branch} (${short(next.oid)}) finished: ${what}${link === '' ? '' : `. ${link}`}.`,
+      branch: next.branch,
+      oid: next.oid,
+      pr: null,
+    })
   }
   return out
+}
+
+// ---- the session's stake ----
+
+export const NO_STAKE: Stake = { branch: '', prs: [], oids: [], until: 0, why: '' }
+
+/** Commits kept per stake: the newest win. */
+const MAX_OIDS = 20
+
+/** True while the session has a stake: something named, and `until` not yet reached. */
+export const stakeLive = (s: Stake, now: number): boolean => now < s.until && (s.branch !== '' || s.prs.length > 0 || s.oids.length > 0)
+
+/**
+ * True when an event may start a turn of its own in a session with this stake: checks, runs or notes (never a PR
+ * merged or closed) on the staked branch, a staked PR or a staked commit, before the stake lapses.
+ */
+export const stakeMatches = (e: RadarEvent, s: Stake, now: number): boolean =>
+  e.kind !== 'pr' &&
+  now < s.until &&
+  ((e.branch !== '' && e.branch === s.branch) || (e.pr !== null && s.prs.includes(e.pr)) || (e.oid !== '' && s.oids.includes(e.oid)))
+
+/**
+ * A stake gained: a branch (a push, a PR, `/radar watch`) replaces the branch, a PR or a commit is added, and the stake
+ * runs to at least `until`. A lapsed stake starts over rather than carry yesterday's PRs.
+ */
+export const gainStake = (
+  s: Stake,
+  add: { branch?: string | null; pr?: number | null; oid?: string | null },
+  until: number,
+  why: string,
+  now: number,
+): Stake => {
+  const base = stakeLive(s, now) ? s : NO_STAKE
+  const branch = add.branch !== undefined && add.branch !== null && add.branch !== '' ? add.branch : base.branch
+  const prs = add.pr !== undefined && add.pr !== null && !base.prs.includes(add.pr) ? [...base.prs, add.pr] : base.prs
+  const oids = add.oid !== undefined && add.oid !== null && add.oid !== '' && !base.oids.includes(add.oid) ? [...base.oids, add.oid].slice(-MAX_OIDS) : base.oids
+  return { branch, prs, oids, until: Math.max(base.until, until), why }
+}
+
+/**
+ * A PR merged or closed ends the stake for it and for its branch (the branch's commits too). Nothing left: no stake.
+ * A PR or branch the stake does not hold changes nothing.
+ */
+export const endStake = (s: Stake, pr: number | null, branch: string | null): Stake => {
+  const hasPr = pr !== null && s.prs.includes(pr)
+  const hasBranch = branch !== null && branch !== '' && branch === s.branch
+  if (!hasPr && !hasBranch) return s
+  const next: Stake = { ...s, prs: hasPr ? s.prs.filter(p => p !== pr) : s.prs, branch: hasBranch ? '' : s.branch, oids: hasBranch ? [] : s.oids }
+  return next.branch === '' && next.prs.length === 0 ? NO_STAKE : next
 }
 
 // ---- answering the model's own poll ----
@@ -453,7 +514,7 @@ const GH_WORDS: NoteWords = {
 export const noteText1 = (r: Remote | null, gitSeconds: number, ghSeconds: number, wakes: boolean, words: NoteWords = GH_WORDS): string => {
   const what = r?.pr !== null && r?.pr !== undefined ? words.prWhat(r.pr.number) : words.runsWhat
   const tell = wakes
-    ? 'beside the next prompt, in the next tool result while you work, or with a turn of its own when the session is idle'
+    ? 'beside the next prompt, or in the next tool result while you work; a turn of its own when the session is idle comes only in the session that pushed or opened the PR (or ran `/radar watch`)'
     : 'beside the next prompt, or in the next tool result while you work'
   return (
     `radar (a plugin) watches this repo at no token cost: git status every ${gitSeconds}s, and ${what} every ${ghSeconds}s while something runs. ` +
