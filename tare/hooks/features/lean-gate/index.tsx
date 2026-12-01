@@ -615,8 +615,11 @@ async function setState($: Engine, key: string, where: Where): Promise<string> {
   await ensureLoaded($)
   if ((where === 'repo' || where === 'off-repo') && repoRoot === null) return 'No repository here; add all to say everywhere.'
   const wasOn = isOnState(stateOf(key))
+  // Another session may have changed the stored list since this one loaded it. The change goes onto the stored
+  // list as it stands now, so it does not undo theirs; this session keeps its own view plus this one change.
+  const stored = parseOnList(await $.store.get('on')) ?? onList
+  await $.store.set('on', withKey(stored, key, where, repoRoot))
   onList = withKey(onList, key, where, repoRoot)
-  await $.store.set('on', onList)
   enabled = enabledKeys(onList, repoRoot)
   const isOn = isOnState(stateOf(key))
   const kind = kindOf(key)
