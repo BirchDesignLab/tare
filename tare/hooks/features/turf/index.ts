@@ -133,6 +133,9 @@ async function check($: Engine, e: ToolCallInput): Promise<Decision> {
   }
   const command = commandOf(e)
   if (OK_MARK.test(command)) return NONE
+  // A command that cds to (or git -C's) a folder outside this tree works on another repository's peers.
+  const dir = P.shellDir(command, cwd ?? t)
+  if (dir !== null && !P.inTree(t, dir)) return NONE
   const g = cfg.git === 'off' ? null : classifyGit(command)
   if (g === null && (cfg.edits === 'off' || isReadOnlyCommand(command))) return NONE
   const here = await peersHere($, t)

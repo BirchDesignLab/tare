@@ -28,6 +28,38 @@ export const relPath = (tree: string, file: string): string | undefined => {
   return f.slice(t.length + 1)
 }
 
+/** Whether `dir` is the tree itself or a folder inside it. Case-insensitive (Windows). */
+export const inTree = (tree: string, dir: string): boolean => samePath(slash(dir).replace(/\/+$/, ''), slash(tree).replace(/\/+$/, '')) || relPath(tree, dir) !== undefined
+
+/** `a/./b/../c` to `a/c`; a Git Bash `/c/...` to `C:/...`. */
+const normalize = (p: string): string => {
+  const drive = /^\/([A-Za-z])(\/|$)/.exec(p)
+  const s = drive !== null ? `${(drive[1] ?? '').toUpperCase()}:/${p.slice(drive[0].length)}` : p
+  const out: string[] = []
+  for (const part of s.split('/')) {
+    if (part === '.' || (part === '' && out.length > 0)) continue
+    if (part === '..' && out.length > 1) out.pop()
+    else out.push(part)
+  }
+  return out.join('/')
+}
+
+const isAbsolute = (p: string): boolean => /^(?:[A-Za-z]:\/|\/)/.test(p)
+
+/**
+ * The folder a shell command's git runs in, when it is not the session's: a leading `cd`, `pushd` or `Set-Location`
+ * chained with `&&`, `;` or `||`, or `git -C <dir>`; resolved against `cwd`. Null: none named, the session's folder.
+ * A command that works in another repository says nothing about this tree's peers.
+ */
+export const shellDir = (command: string, cwd: string): string | null => {
+  const lead = /^\s*(?:cd(?:\s+\/d)?|pushd|Set-Location(?:\s+-(?:Literal)?Path)?|sl)\s+(["']?)([^"';&|]+?)\1\s*(?:&&|;|\|\|)/i.exec(command)
+  const gitC = /(?:^|[\s;&|(])git\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command)
+  const raw = lead?.[2] ?? gitC?.[1] ?? gitC?.[2] ?? gitC?.[3]
+  if (raw === undefined || raw.trim() === '') return null
+  const dir = slash(raw.trim())
+  return normalize(isAbsolute(dir) ? dir : `${slash(cwd).replace(/\/+$/, '')}/${dir}`)
+}
+
 /** The map with `rel` touched at `at` and moved last; past `max` paths the oldest go. */
 export const touch = (map: Readonly<Record<string, number>>, rel: string, at: number, max = MAX_TOUCHED): Record<string, number> => {
   const entries = Object.entries(map).filter(([k]) => k !== rel)

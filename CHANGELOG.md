@@ -4,6 +4,18 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.3.2] 2026-12-01: turf leaves other repositories alone
+
+### Fixed
+
+- turf: a shell command that worked in another repository (`cd C:\git\other && git stash`, or `git -C <dir> ...`) was checked against the peers of the session's own tree, so it drew "the session on master is live in this work tree" notes about a repository nobody else was in. A leading `cd`, `pushd` or `Set-Location`, or `git -C`, to a folder outside the tree now skips the check; a `cd` inside the tree is still checked.
+
+## [1.3.1] 2026-12-01: radar stakes a PR's own branch
+
+### Fixed
+
+- radar: opening a PR staked "the current branch" from radar's last git read. A `gh pr create --head feat/y` run on master staked master, and a merge only ended the PR's part, so every CI run on master woke that session for the rest of the stake. A PR now stakes its head branch: `--head`/`-H` in the command, else the branch the same command pushed, else the current branch, and never `main` or `master` (then the PR alone).
+
 ## [1.3.0] 2026-12-01: sdd installs once, for every repo
 
 ### Changed

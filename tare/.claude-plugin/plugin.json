@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.3.0",
+  "version": "1.3.2",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"

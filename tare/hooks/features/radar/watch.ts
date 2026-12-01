@@ -440,6 +440,22 @@ export const gainStake = (
   return { branch, prs, oids, until: Math.max(base.until, until), why }
 }
 
+/** Branches a PR is never opened from: staking one would wake the session on every CI run there. */
+const DEFAULT_BRANCHES: readonly string[] = ['main', 'master']
+
+/**
+ * The branch a PR just opened (or marked ready, or reopened) stakes, besides the PR: the command's `--head`/`-H`
+ * (an `owner:` prefix dropped), else the branch the same command pushed, else the current branch. Never main or
+ * master: `gh pr create --head feat/y` run on master named master as "the current branch", so master's CI woke the
+ * session for hours. Null: stake the PR alone.
+ */
+export const prHeadBranch = (command: string, pushed: string | null, here: string | null): string | null => {
+  const m = /(?:^|\s)(?:--head|-H)(?:=|\s+)(["']?)([^\s"']+)\1/.exec(command)
+  const named = m?.[2]?.replace(/^[^:]+:/, '')
+  const branch = named !== undefined && named !== '' ? named : pushed !== null && pushed !== '' ? pushed : here
+  return branch === null || branch === '' || DEFAULT_BRANCHES.includes(branch) ? null : branch
+}
+
 /**
  * A PR merged or closed ends the stake for it and for its branch (the branch's commits too). Nothing left: no stake.
  * A PR or branch the stake does not hold changes nothing.

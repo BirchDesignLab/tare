@@ -12,6 +12,7 @@ import {
   movesCwd,
   parseGit,
   parsePr,
+  prHeadBranch,
   remoteKey,
   remoteText,
   renderChecks,
@@ -828,4 +829,36 @@ test('demo status shows a sample entry for two minutes or until demo off, then t
   expect(w.argvs.length).toBeGreaterThanOrEqual(argvsBefore)
   expect((await $.command.run(radarCmd('demo'))).text).toBe('demo ids: /radar demo notify | status | off')
   expect((await $.command.run(radarCmd('demo zzz'))).text).toBe('"zzz" is not a demo id. /radar demo notify | status | off')
+})
+
+describe('the branch a PR stakes', () => {
+  test('--head or -H names it (owner prefix dropped); else the push in the same command; else the current branch', () => {
+    expect(prHeadBranch('gh pr create --base master --head feat/y --title t', null, 'master')).toBe('feat/y')
+    expect(prHeadBranch('gh pr create -H me:feat/y', null, 'master')).toBe('feat/y')
+    expect(prHeadBranch('gh pr create --head=feat/z', null, 'feat/x')).toBe('feat/z')
+    expect(prHeadBranch('git push -u origin feat/p && gh pr create --fill', 'feat/p', 'master')).toBe('feat/p')
+    expect(prHeadBranch('gh pr create --fill', null, 'feat/x')).toBe('feat/x')
+  })
+
+  test('never a default branch: a PR is not opened from main or master, so the PR alone is staked', () => {
+    expect(prHeadBranch('gh pr create --fill', null, 'master')).toBeNull()
+    expect(prHeadBranch('gh pr create --fill', null, 'main')).toBeNull()
+    expect(prHeadBranch('gh pr create --fill', null, null)).toBeNull()
+  })
+})
+
+test('a PR opened with --head from master stakes its head branch, never master: master CI does not wake the session', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setGit(GIT_OUT.replace('# branch.head feat/x', '# branch.head master').replace('# branch.upstream origin/feat/x', '# branch.upstream origin/master'))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.prompt.submit(PROMPT)
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  w.setOp({ pr: { number: 41, action: 'created' } })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --base master --head feat/y --title t --body b' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  const text = (await $.command.run(radarCmd(''))).text ?? ''
+  expect(text).toContain('Stake: feat/y, PR #41 (opened PR #41)')
+  expect(text).not.toContain('Stake: master')
 })
