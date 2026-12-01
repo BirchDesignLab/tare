@@ -11,7 +11,7 @@
     "level": {
       "type": "string",
       "title": "Level",
-      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, fleet-skills, sdd.",
+      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, board, fleet-skills, sdd.",
       "default": "core",
       "options": [
         "core",
@@ -310,6 +310,57 @@
       "description": "Idle this long, news also raises a native notification.",
       "default": 5
     },
+    "radarOverlap": {
+      "type": "boolean",
+      "title": "Radar: Warn on overlapping worktrees",
+      "description": "Every 10 minutes, read which files the repo's other worktrees changed against the base; the first Edit or Write here on one of them gets one line naming the branch and worktree. File names only, not hunks.",
+      "default": true
+    },
+    "radarOverlapBase": {
+      "type": "string",
+      "title": "Radar: Overlap base branch",
+      "description": "What the other worktrees' branches are compared against. Empty: origin/HEAD, else main, else master.",
+      "default": ""
+    },
+    "turf": {
+      "type": "string",
+      "title": "Turf",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Notes when a live session in the same work tree touched the file you edit, or when a git command can take its work; asks only if set.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "turfEdits": {
+      "type": "string",
+      "title": "Turf: A path a peer touched",
+      "description": "Before an Edit, Write, NotebookEdit or a writing shell command on a path a live session in this work tree touched recently. note (the default): the call runs and its result carries one line naming the peer. ask: you are asked first; with nobody to ask the call is refused once (a shell command ending '# turf-ok' runs). off: no check.",
+      "default": "note",
+      "options": [
+        "note",
+        "ask",
+        "off"
+      ]
+    },
+    "turfGit": {
+      "type": "string",
+      "title": "Turf: A git command that can take a peer's work",
+      "description": "git stash, reset --hard, clean -f, checkout -- <path>, restore, pull --rebase, rebase, add -A, commit -a, switching branch, while a live session works in this tree. note (the default): it runs and its result says what it may take from the peer. ask: you are asked first; with nobody to ask it is refused (add '# turf-ok' to run it). off: no check.",
+      "default": "note",
+      "options": [
+        "note",
+        "ask",
+        "off"
+      ]
+    },
+    "turfMinutes": {
+      "type": "number",
+      "title": "Turf: Recent means within (minutes)",
+      "description": "A peer's touch older than this is not news.",
+      "default": 15
+    },
     "fanout": {
       "type": "string",
       "title": "Fan-out",
@@ -471,7 +522,7 @@
     "checks": {
       "type": "string",
       "title": "Checks",
-      "description": "auto: on from level flow. on or off: always, whatever the level. Runs the check you set (a type checker, a linter) after each Edit or Write on a matching file; a failure's last lines reach the model in the same turn. Inert until you set checksEdit.",
+      "description": "auto: on from level flow. on or off: always, whatever the level. Runs the check you set (a type checker, a linter) after each Edit or Write on a matching file; a failure's last lines reach the model in the same turn. With checksDone set, runs your test command when a turn that edited ends, and a failure starts a follow-up turn (tokens you did not type, capped by checksDoneRetries). Inert until you set one.",
       "default": "auto",
       "options": [
         "auto",
@@ -490,6 +541,24 @@
       "title": "Checks: Check time limit (seconds)",
       "description": "Each check may run this long; past it the edit stands and the model is told once per command per session. Every Edit on a matching file waits for its check, up to this long.",
       "default": 20
+    },
+    "checksDone": {
+      "type": "string",
+      "title": "Checks: Check when a turn is done",
+      "description": "JSON: a command as an argv array, for example [\"npm\", \"test\"]. When a turn that edited a file ends with an answer, it runs in the session's folder, with no shell. A pass is a toast. A failure starts a follow-up turn carrying its last 40 lines: that turn costs tokens you did not type, at most checksDoneRetries of them per prompt you type. Empty: nothing runs.",
+      "default": ""
+    },
+    "checksDoneTimeoutSeconds": {
+      "type": "number",
+      "title": "Checks: Done check time limit (seconds)",
+      "description": "The done check may run this long; past it you are told once per session and no turn starts.",
+      "default": 120
+    },
+    "checksDoneRetries": {
+      "type": "number",
+      "title": "Checks: Done check follow-up turns",
+      "description": "At most this many follow-up turns per prompt you type (0 to 5), each costing tokens you did not type; then a toast says the check still fails. 0: a failure is only a toast.",
+      "default": 1
     },
     "shadowUndo": {
       "type": "string",
@@ -634,6 +703,23 @@
       "title": "Inbox batcher: Check lane messages",
       "description": "Check a lane's stop message (LANE, BRANCH, HEAD, ASK, OPTIONS) before it leaves; add git's branch and head and name what is missing.",
       "default": true
+    },
+    "board": {
+      "type": "string",
+      "title": "Board",
+      "description": "auto: on from level fleet. on or off: always, whatever the level. An append-only board per repository: each session posts status, asks and rulings to its own file; /board and two deferred tools read them merged.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "boardFiles": {
+      "type": "string",
+      "title": "Board: Files the board replaces",
+      "description": "Globs, separated by commas (relative to the session's folder; no slash matches the file name anywhere), e.g. STATUS.md. An Edit or Write to a matching file is refused with one line telling the model to post to the board instead. Empty: nothing is refused.",
+      "default": ""
     },
     "fleetSkills": {
       "type": "string",

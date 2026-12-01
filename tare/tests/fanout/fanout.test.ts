@@ -95,7 +95,7 @@ const world = (on: On, usageThrows = false): W => {
   on('ui.log', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '0', stderr: '' } }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '0', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('ui.toast', (_, e) => {
     w.toasts.push(e.text)
     return { value: undefined }

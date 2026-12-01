@@ -4,6 +4,7 @@
 // Demo surfaces come from the features' own demo modules (their exported DEMO_IDS): a feature that adds a demo adds a
 // row here without an edit. `open` rows run a feature's real command; `look` rows say where to look.
 
+import { DEMO_IDS as boardDemos } from './features/board/index'
 import { DEMO_IDS as handoffDemos } from './features/handoff/index'
 import { DEMO_IDS as inboxDemos } from './features/inbox-batcher/index'
 import { DEMO_IDS as leanDemos } from './features/lean-gate/index'
@@ -55,6 +56,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'handoff/toast-cold': 'Cold-resume toast',
   'inbox-batcher/band': 'Held-messages band, Deliver now',
   'inbox-batcher/status': 'Manager status entry',
+  'board/pane': 'Board pane, newest first, a button per kind',
 }
 
 const demos = (feature: string, command: string, ids: readonly string[]): Check[] =>
@@ -97,6 +99,8 @@ export const CHECKS: readonly Check[] = [
   ...demos('radar', 'radar', radarDemos),
   open('radar', 'radar', 'answer', '/radar answer'),
 
+  look('turf', 'tare', 'note', 'Path note', 'with a second session live in the same work tree, edit a file there, then ask Claude here to edit it: the result carries one turf: line naming the session and how long ago; the entry shows 1 peer here'),
+
   look('fanout', 'tare', 'note', 'Report-size note', 'ask Claude to dispatch an agent that returns a report over 6,000 tokens: its result carries one fanout line asking for a summary plus a file path'),
 
   look('papercut', 'tare', 'hint', 'Waste hint line', 'ask Claude to run sleep 1 three times in a row: the third result carries one papercut hint line'),
@@ -110,6 +114,9 @@ export const CHECKS: readonly Check[] = [
   ...demos('handoff', 'handoff', handoffDemos),
 
   ...demos('inbox-batcher', 'inbox', inboxDemos),
+
+  ...demos('board', 'board', boardDemos),
+  open('board', 'board', 'open', "/board pane with this repository's posts"),
 
   look('fleet-skills', 'tare', 'skills', 'Skills listed', 'type /tare:lean- : five lean-* skills in the typeahead while fleet-skills is on, none while off'),
   open('sdd', 'sdd', 'help', '/sdd help'),
