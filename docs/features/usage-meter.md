@@ -113,7 +113,7 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 - The budget stop ends the main turn and its running tools; a background subagent or shell started earlier may keep spending (counted, not stopped). A reload restarts its count.
 - A receipt counts calls made while the turn ran, so a background agent's calls land in whichever turn is running. Keeper pings and `/meter ask` are left out.
 - `/meter ask` sees only the ledgers, not transcripts: it answers what, when and where, not which prompt.
-- A long status entry is cut from the right at 240 characters; the meter's segment leads, so it is the last to go.
+- A long status entry is cut from the right at 200 characters, where the VS Code panel cuts it too; the meter's segment leads, so it is the last to go. A narrow VS Code panel also stops at two rows.
 - In a terminal the pane opens inline above the prompt; focus it (click, or ctrl+x tab) and scroll with the arrows.
 - Desktop app: the status entry (in the footer's popover), the band and `/meter` were seen working there before the meter joined Tare; `/tare check` walks each surface again. `$.ui.notify` reaches no surface there, so the budget-stop notice falls back to a toast. A session has no process after an app restart until its first prompt (`keeper off (no process)`). The model picker is not a command, so it gets no price tag; the rebuild is still named afterwards.
 - VS Code draws no mod UI.

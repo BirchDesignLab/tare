@@ -59,7 +59,7 @@ b. **Hook order.** Features register in catalog order (core first, then `order`)
 
 c. **`$` goes only into function declarations across files.** The engine's static scan follows `$` past an import only into a `function name($, ...)` declaration; a `const f = ($) => ...` exported from another file, a closure or an object's method refuses the module. Within one file a top-level const arrow is fine. Any helper in another file that takes `$` must be `export function` / `export async function`, and so must every same-file helper it passes `$` on to (rule 7). This is why `ctx` holds data only.
 
-d. **Status entry.** `status($, ctx, text)` (`import { status } from '../../shared/status'`) sets your segment; `undefined` clears it. The composer joins the segments with ` | ` into the plugin's one status entry in `STATUS_RANK` order, most important first (usage-meter, radar, inbox-batcher, tiering-guard, lean-gate; any other after, in catalog order), and cuts the line at 240 characters from the right, so a footer that truncates loses the least important segment first.
+d. **Status entry.** `status($, ctx, text)` (`import { status } from '../../shared/status'`) sets your segment; `undefined` clears it. The composer joins the segments with ` | ` into the plugin's one status entry in `STATUS_RANK` order, most important first (usage-meter, radar, inbox-batcher, tiering-guard, lean-gate; any other after, in catalog order), and cuts the line at 200 characters from the right (the VS Code panel's own cut is 200 characters or two rows), so a footer that truncates loses the least important segment first.
 
 e. **No welcome toast.** The entry module toasts once for every feature newly on (the `welcomed` store key is its own), and `/tare` shows each feature's blurb (feature.json).
 
@@ -109,7 +109,7 @@ A feature's tests live in `tare/tests/<name>/`. Mount tare with only your featur
 - options take the bare names: `test(name, solo('radar', { gitSeconds: 10 }), body)`; extra test options go in the third argument; `also(solo('papercut'), 'radar')` turns more features on beside it;
 - `$.state` refs say `plugin: 'tare'` and use the prefixed keys (3g); mount and press sites say `plugin: 'tare'`;
 - import from `../../hooks/features/<name>/x`;
-- status assertions stand: with one feature on, the entry is your segment as is (cut past 240 characters);
+- status assertions stand: with one feature on, the entry is your segment as is (cut past 200 characters);
 - the entry's own `session.start` registers `/tare` and may toast, so a test that counts `command.register` or toasts expects `tare` among them.
 
 `tests/solo.ts` also exports `world(on)` (store, commands, status, toasts, log) and `START`, `CMD`.
