@@ -36,7 +36,9 @@ import {
 import type { AzAsk, AzPr, AzRepo, AzSelf } from './azure'
 import { DEMO_NOTIFY_TEXT, DEMO_STATUS_MS, demoHelp, demoStatusText, parseDemo } from './demo'
 import type { DemoAsk } from './demo'
+import { OVERLAP_FIRST_MS, forgetOverlapTold, overlapDue, overlapLine, overlapReport, refreshOverlap, resetOverlap } from './overlap'
 import { AZURE, GITHUB, hostedSeconds, providerOf } from './provider'
+import { publishRemote, resetPub } from './pub'
 import type { ProviderChoice, ProviderId } from './provider'
 import type { Stake, Told } from './state'
 import {
@@ -74,6 +76,8 @@ type Config = {
   stakeHours: number
   wakeIdleMinutes: number
   wakeContextK: number
+  overlap: boolean
+  overlapBase: string
 }
 
 const num = (v: unknown, def: number, min: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : def)
@@ -90,6 +94,8 @@ const configOf = (o: Record<string, unknown>): Config => ({
   stakeHours: num(o.stakeHours, 4, 0.25),
   wakeIdleMinutes: num(o.wakeIdleMinutes, 60, 5),
   wakeContextK: num(o.wakeContextK, 150, 20),
+  overlap: o.overlap !== false,
+  overlapBase: typeof o.overlapBase === 'string' ? o.overlapBase.trim() : '',
 })
 
 const toldAtom = atom({ plugin: 'tare', key: 'told' } as const, { noted: false, remoteKey: '' } as Told)
@@ -183,6 +189,7 @@ let selfEnded: number[] = []
 const showStatus = async ($: EngineInterface): Promise<void> => {
   const now = await $.clock.now()
   status($, me, demoStatusUntil > now ? demoStatusText(now) : statusText(git, remote, now))
+  publishRemote(remote, now)
 }
 
 /** A native notification; where none is sent (the desktop has no surface for it), a toast with the same news. */
@@ -506,6 +513,8 @@ const tick = async ($: EngineInterface): Promise<void> => {
     // The next read follows what this one found: soon while something runs, slower when all is quiet.
     if (!isPending(remote)) nextHost = now + (sleepy ? 600 : hostSeconds() * 3) * 1000
   }
+  // The other worktrees, read in the background: a slow git never holds the tick.
+  if (cfg.overlap && git !== null && overlapDue(now)) void guard($, me, 'overlap', () => refreshOverlap($, cfg.overlapBase))
   await wake($, now)
 }
 
@@ -631,6 +640,7 @@ const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
 const start = async ($: EngineInterface): Promise<void> => {
   ended = false
   userActivity = await $.clock.now()
+  resetOverlap(userActivity + OVERLAP_FIRST_MS)
   const override = (await $.env.get('RADAR_GH'))?.trim() ?? ''
   ghCmd = override === '' ? ['gh'] : override.split(/\s+/)
   const azOverride = (await $.env.get('RADAR_AZ'))?.trim() ?? ''
@@ -721,6 +731,7 @@ const report = async ($: EngineInterface): Promise<string> => {
     queue.length > 0 ? `Waiting to tell the model: ${queue.map(q => q.text).join(' ')}` : '',
     stakeLine(stake, now),
     `Wake-ups ${cfg.wake ? 'on' : 'off'}; in-place answers ${cfg.answer ? 'on' : 'off'}.`,
+    cfg.overlap ? overlapReport(from => age(from, now)) : '',
   ]
     .filter(Boolean)
     .join('\n')
@@ -774,6 +785,7 @@ const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: bo
 const cleared = async ($: EngineInterface): Promise<void> => {
   await update($, stakeAtom, () => NO_STAKE)
   await update($, toldAtom, () => ({ noted: false, remoteKey: '' }))
+  if (cfg.overlap) await forgetOverlapTold($)
   queue = []
   stakeQueuedAt = 0
   selfEnded = []
@@ -819,6 +831,8 @@ const reset = (): void => {
   lastWake = 0
   noteDue = false
   selfEnded = []
+  resetOverlap()
+  resetPub()
 }
 
 export const register: Feature = (on, options, ctx) => {
@@ -922,9 +936,11 @@ export const register: Feature = (on, options, ctx) => {
       if (op?.push !== undefined || op?.pr !== undefined || azCreate) nextHost = now + 5_000
       if (op !== undefined) nextGit = now
       await stakeFrom($, op, azCreate, now)
+      // Another worktree's branch changed this file: one line, to whoever made the edit (a subagent too).
+      const ov = cfg.overlap && r.isError !== true && (e.tool === 'Edit' || e.tool === 'Write') ? await overlapLine($, e.file_path).catch(() => null) : null
+      const mine = ov === null ? [] : [ov]
       // News that came mid-turn rides on the main thread's next tool result.
-      if (e.agentId !== undefined) return r
-      const lines = await takeLines($)
+      const lines = e.agentId !== undefined ? mine : [...(await takeLines($)), ...mine]
       return lines.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...lines] }
     } catch (err) {
       log($, me, `after call: ${String(err)}`)

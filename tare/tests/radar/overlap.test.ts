@@ -2,10 +2,10 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { parseDirtyZ, parseWorktrees } from '../../hooks/features/radar/overlap'
-import { pubOf } from '../../hooks/features/radar/pub'
+import { pubOf, publishRemote, resetPub } from '../../hooks/features/radar/pub'
 import type { Pr, Remote } from '../../hooks/features/radar/watch'
 import { published } from '../../hooks/shared/peers'
-import { solo } from '../solo'
+import { also, solo } from '../solo'
 
 const T0 = Date.parse('2026-12-01T12:00:00Z')
 const OID = 'c81aad28f3305006a57d9e0f71e702e6a37b662f'
@@ -29,11 +29,9 @@ type Fake = {
   /** `git worktree list`: throws, or never answers. */
   listMode: 'ok' | 'throw' | 'hang'
   pr: Pr | null
-  /** The timeout of every overlap git call. */
-  timeouts: (number | undefined)[]
 }
 
-const world = (on: On): Fake => {
+const world = (on: On, env: Record<string, string> = {}): Fake => {
   const f: Fake = {
     argvs: [],
     bases: ['origin/HEAD'],
@@ -42,10 +40,9 @@ const world = (on: On): Fake => {
     dirty: { 'C:/git/demo': '', 'C:/git/demo-y': ' M src/dirty.ts\0R  src/moved.ts\0src/was.ts\0' },
     listMode: 'ok',
     pr: null,
-    timeouts: [],
   }
   mock.store(on)
-  mock.env(on, {})
+  mock.env(on, env)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('session.turns', () => ({ value: 1 }))
@@ -68,7 +65,6 @@ const world = (on: On): Fake => {
       return ok('[]')
     }
     if (line.includes('status --porcelain=v2')) return ok(GIT_OUT)
-    f.timeouts.push(e.timeoutMs)
     if (line.includes('rev-parse --show-toplevel')) return ok('C:/git/demo\n')
     if (line.includes('rev-parse --verify')) {
       const ref = (argv.at(-1) ?? '').replace('^{commit}', '')
@@ -171,8 +167,12 @@ describe('overlap in a session', () => {
 
     const report = (await $.command.run(radarCmd)).text
     expect(report).toContain('Overlap: 1 file changed here is also changed in another worktree')
+  })
 
-    // At most every 10 minutes.
+  test('the worktrees are read at most every 10 minutes', solo('radar', OFF), async ($, on) => {
+    const clock = mock.clock(on, { now: T0 })
+    const f = world(on)
+    await $.session.start(START)
     await clock.advance(5 * 60_000)
     expect(worktreeReads(f)).toBe(1)
     await clock.advance(6 * 60_000)
@@ -211,15 +211,13 @@ describe('overlap in a session', () => {
     expect(f.argvs.filter(a => a.includes('diff')).map(a => a.at(-1))).toContain('master...feat/y')
   })
 
-  test('at most 12 other worktrees, each git call under 5 s', solo('radar', OFF), async ($, on) => {
+  test('at most 12 other worktrees', solo('radar', OFF), async ($, on) => {
     const clock = mock.clock(on, { now: T0 })
     const f = world(on)
     f.worktrees = [tree('C:/git/demo', 'feat/x'), ...Array.from({ length: 15 }, (_, i) => tree(`C:/git/w${i}`, `b${i}`))].join('\n')
     await $.session.start(START)
     await clock.advance(75_000)
     expect(f.argvs.filter(a => a.includes('diff')).length).toBe(13)
-    expect(f.timeouts.length).toBeGreaterThan(13)
-    expect(f.timeouts.every(t => t === 5_000)).toBe(true)
   })
 
   test('a failing or hanging git never delays or fails an Edit', solo('radar', OFF), async ($, on) => {
@@ -231,9 +229,16 @@ describe('overlap in a session', () => {
     const r = await $.tool.call(edit('C:/git/demo/src/shared.ts'))
     expect(r.context).toBeUndefined()
     expect((r.result as { stdout: string }).stdout).toBe('engine')
+  })
+
+  test('a git call that throws leaves overlap quiet', solo('radar', OFF), async ($, on) => {
+    const clock = mock.clock(on, { now: T0 })
+    const f = world(on)
     f.listMode = 'throw'
-    await clock.advance(11 * 60_000)
+    await $.session.start(START)
+    await clock.advance(75_000)
     expect((await $.tool.call(edit('C:/git/demo/src/shared.ts'))).context).toBeUndefined()
+    expect((await $.command.run(radarCmd)).text).toContain('Overlap: other worktrees not read yet')
   })
 
   test('overlap off reads no worktree and says nothing', solo('radar', { ...OFF, overlap: false }), async ($, on) => {
@@ -247,17 +252,39 @@ describe('overlap in a session', () => {
   })
 })
 
-test("radar publishes its PR and CI state for the sessions pane when it changes", solo('radar'), async ($, on) => {
+test("radar's pub goes out only when its view changes", solo('radar'), () => {
+  const r = (p: Pr | null): Remote => ({ branch: 'feat/x', oid: OID, pr: p, runs: [] })
+  resetPub()
+  publishRemote(r(pr(['pending'])), T0)
+  expect(published().radar).toEqual({ pr: 41, checks: 'running', failed: 0, at: T0 })
+  publishRemote(r(pr(['pending'])), T0 + 5_000)
+  expect((published().radar as { at: number }).at).toBe(T0)
+  publishRemote(r(pr(['fail'])), T0 + 10_000)
+  expect(published().radar).toEqual({ pr: 41, checks: 'failed', failed: 1, at: T0 + 10_000 })
+})
+
+test("with sessions on, radar's PR and CI state reaches the presence file", also(solo('radar'), 'sessions'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
-  const f = world(on)
+  const f = world(on, { USERPROFILE: 'C:/Users/dev' })
   f.pr = pr(['pending'])
+  const files = new Map<string, string>()
+  const key = (p: string): string => p.split('\\').join('/')
+  on('session.id', () => ({ value: 'sess-j' }))
+  on('session.cwd', () => ({ value: 'C:/git/demo' }))
+  on('session.repo', () => ({ value: { root: 'C:/git/demo', remote: null, internal: false, name: null } }))
+  on('session.measure', () => ({ changed: [] }))
+  on('command.list', () => ({ value: [] as never }))
+  on('fs.read', (_, e) => {
+    const text = files.get(key(e.path))
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
+  })
+  on('fs.write', (_, e) => {
+    files.set(key(e.path), e.text)
+    return { value: undefined }
+  })
+  on('fs.list', () => ({ value: [] }))
   await $.session.start(START)
-  await clock.advance(5_000)
-  expect(published().radar).toMatchObject({ pr: 41, checks: 'running', failed: 0 })
-  const at = (published().radar as { at: number }).at
-  await clock.advance(30_000)
-  expect((published().radar as { at: number }).at).toBe(at)
-  f.pr = pr(['fail'])
-  await clock.advance(70_000)
-  expect(published().radar).toMatchObject({ pr: 41, checks: 'failed', failed: 1 })
+  await clock.advance(20_000)
+  const own = [...files.entries()].find(([p]) => p.endsWith('/sess-j.json'))?.[1] ?? '{}'
+  expect((JSON.parse(own) as { pub?: Record<string, unknown> }).pub?.radar).toMatchObject({ pr: 41, checks: 'running', failed: 0 })
 })

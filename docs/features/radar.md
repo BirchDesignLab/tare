@@ -15,6 +15,8 @@ Level: **flow** · on by default at that level and above · override with the `r
 | Line on a tool result | What finished while the model worked: `CI on PR #41 (feat/x at c81aad2) finished: 1 failed (test), 5 passed.` |
 | Turn of its own | Only in the session with a stake (it pushed, opened the PR, or ran `/radar watch`): when idle and watched CI finishes or a review lands; at most one per 2 minutes. Never for a merge. |
 | In-place answers | The model's plain `git status` and `gh pr checks 41` answered from radar's copy, no shell started. |
+| Overlap line on an Edit or Write | The first time this session edits a file another worktree's branch also changed: `radar: src/parser.ts is also changed on feat/y (worktree C:/git/demo-y), against origin/HEAD. radar compares file names only, not hunks: look at that change before building on this file.` Once per file per session. |
+| Sessions pane | With the sessions feature on, the PR number and how its checks stand (`running`, `passed`, `failed`, how many failed) go into this session's presence file whenever radar's view of them changes. |
 
 ## What it saves
 
@@ -51,7 +53,7 @@ Built against Microsoft's documented az commands and REST response shapes and a 
 
 | Command | Does |
 |---|---|
-| `/radar` | What radar sees: the repo line, when it last read git and the PR, whether gh (or az, with the Azure DevOps org and project) is on, what waits to be told, and the stake (branch, PRs, commits, when it lapses) or that there is none. |
+| `/radar` | What radar sees: the repo line, when it last read git and the PR, whether gh (or az, with the Azure DevOps org and project) is on, what waits to be told, the stake (branch, PRs, commits, when it lapses) or that there is none, and how many files changed here are also changed in another worktree. |
 | `/radar watch` | Stakes the current branch, so its CI and reviews can start a turn here, for `radarStakeHours`. For a branch someone else pushed, or a session that should keep watching. |
 | `/radar watch off` | Drops the stake: no turn of its own and no notification here; news waits for the next prompt. |
 | `/radar demo notify` | Sends a sample notification through the real path and says how it went: `notify: sent via <channel>` or `not sent (<reason>)`. |
@@ -76,6 +78,8 @@ In `/config`, under tare. The rows show while radar is on.
 | `radarWakeContextK` | `150` | No turn of its own while the context is over this many thousand tokens (20 at least) |
 | `radarAnswerInPlace` | `true` | Answer the model's plain `git status` and `gh pr checks` (on Azure DevOps, its plain `az` polls) from radar's copy |
 | `radarAwayMinutes` | `5` | Idle this long, news on the stake also raises a native notification |
+| `radarOverlap` | `true` | Read the repo's other worktrees every 10 minutes and add one line to the first Edit or Write on a file one of them changed; `false` reads nothing and says nothing |
+| `radarOverlapBase` | empty | What the other branches are compared against; empty: `origin/HEAD`, else `main`, else `master` (none found: overlap stays quiet) |
 
 `RADAR_GH` (environment) replaces the `gh` command: a gh outside PATH, or a stand-in for a live wake-up check without pushing (`tare/scripts/radar/` holds one, `fake-gh.mjs`, and the check, `live-wake.ps1`; run `/radar watch` in that session first, since nothing was pushed).
 
@@ -110,6 +114,8 @@ In `/config`, under tare. The rows show while radar is on.
 
 **In-place answers**: plain `git status` (with any of `-s`, `--short`, `-b`, `--branch`, `-sb`, `--porcelain[=v1|v2]`) and `gh pr checks [<n>]`. On Azure DevOps: `az repos pr policy list --id <n>`, `az repos pr show --id <n>`, `az repos pr list --source-branch <branch> [--status active]`, `az pipelines runs list --branch <branch> [--top <n>]` and `az pipelines runs show --id <n>`, with at most `--org`/`--project`/`--repository` naming radar's own repo and `-o json`, answered with az's own JSON as radar last read it. The model reads a note saying the output came from radar. `git status` is never answered from a read that started before the session's last write: radar waits for a read already under way, and if that one is older than the write the real command runs. A pipe, a path, `--long`, `--watch` or any other flag runs the real command. After a `cd` in the shell radar stops answering until the engine resets the shell to the project. A subagent's call always runs: it may work in a worktree of its own. An answered call never reaches the features after radar (shadow-undo, papercut), which is fine for a read.
 
+**Branch overlap**: a minute after the start and then at most every 10 minutes, on radar's git tick and in the background (the tick does not wait for it): `git worktree list --porcelain`; for up to 12 other worktrees on a branch, `git diff --name-only <base>...<branch>` and `git status --porcelain -z` (their uncommitted names, both sides of a rename); the same for this worktree, for `/radar`'s count. Every git call has 5 seconds; one that fails or times out leaves the last read standing, and an Edit never waits on git: it only looks the file up in what was last read. The line goes on the edit's result (a subagent's too, to whoever made it), never beside a prompt, and costs no tokens beyond itself. Files told of are kept in `$.state` (`radarOverlapTold`), so a reload does not repeat them; a `/clear` starts the list over.
+
 **State**: `$.state` keeps whether the one-time note went out and what the model last heard, so a reload does not repeat them, and the session's stake (`stake`: branch, PRs, commits, when it lapses, what gave it), so a reload keeps it. A `/clear` (handoff's Start fresh runs one) keeps the watch going; the stake, the news waiting to be told and what the model heard belong to the old conversation and are dropped, so the new one hears the repo line beside its first prompt and has no stake until it gains one.
 
 </details>
@@ -125,6 +131,7 @@ In `/config`, under tare. The rows show while radar is on.
 - `gh pr checks --watch` and `gh run watch` still run; the one-time note asks the model not to use them.
 - Azure DevOps is built against Microsoft's documented output and a stand-in; not yet run against a live organization. Who is signed in comes from `_apis/connectionData` through `az devops invoke`, which the public REST reference does not list: if it fails, your own comments count as news. On-premises Azure DevOps Server URLs are not detected.
 - Desktop app: not yet checked by eye (`/tare check` walks the status segment and `/radar`). `$.ui.notify` reaches no surface there (only your own Notification hooks see it), so a toast stands in. The app's own PR and CI monitor overlaps radar's PR watch.
+- Branch overlap sees file names only, never hunks: an overlap is a prompt to look, not a conflict, and two edits to different parts of one file both raise it. Branches with no worktree are skipped, as are detached and missing worktrees and any past the twelfth. A branch changed after the last read is seen up to 10 minutes late. Names compare without case (right for Windows, loose on a case-sensitive disk).
 - VS Code draws no mod UI.
 
 </details>
