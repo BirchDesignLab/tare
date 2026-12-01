@@ -121,6 +121,9 @@ const short = (s, n) => {
   return t.length > n ? `${t.slice(0, n - 3)}...` : t
 }
 const h7 = (s) => String(s || '').slice(0, 7)
+// The wave's own ledger lines name their run, as sdd-task's do: "[<run label>@<base>]".
+const runTag = (label, b) => ` [${label}@${h7(b)}]`
+const taskLabel = (t) => t.runLabel || `${W}-t${t.task}`
 
 // ---------- roles ----------
 // The wave's only agent is verifyHead; the same rules as sdd-task's role() (no effort on Haiku).
@@ -159,7 +162,7 @@ function childArgs(t, base, flow) {
   for (const k of TASK_KEYS) put(k, t[k])
   for (const k of DEFAULT_KEYS) if (!(k in out)) put(k, A[k])
   // the report carries the run label, as every work file does, so two waves never share one
-  const runLabel = t.runLabel || `${W}-t${t.task}`
+  const runLabel = taskLabel(t)
   put('reportPath', t.reportPath || `${fwd(A.workDir).replace(/\/+$/, '')}/${runLabel}-report.md`)
   put('runLabel', runLabel)
   put('base', base)
@@ -248,7 +251,7 @@ for (const t of A.tasks) {
     problem = problem || 'sdd-task returned no result'
     results.push({ task: t.task, status: 'stopped', base, head: base, problem })
     stop = { task: t.task, status: 'stopped', problem }
-    ledger.push(`- Task ${t.task}: stopped at sdd-task (${short(problem, 300)}); controller action needed`)
+    ledger.push(`- Task ${t.task}: stopped at sdd-task (${short(problem, 300)}); controller action needed${runTag(taskLabel(t), base)}`)
     break
   }
   const { ledgerLines, ...summary } = res
@@ -282,7 +285,7 @@ for (const t of A.tasks) {
     if (v.problem) {
       log(`wave ${W}: ${v.problem}`)
       stop = { task: t.task, status: 'stopped', stopped: 'precondition', stopPoint: 'precondition:verifyHead', problem: v.problem, questions: [], escalated: [], parked: [] }
-      ledger.push(`- Task ${t.task}: complete, but the wave stopped: ${short(v.problem, 300)}; controller action needed`)
+      ledger.push(`- Task ${t.task}: complete, but the wave stopped: ${short(v.problem, 300)}; controller action needed${runTag(taskLabel(t), base)}`)
       break
     }
     base = v.head
@@ -304,9 +307,9 @@ const totals = {
 const head = results.length ? results[results.length - 1].head || base : base
 if (stop) {
   log(`wave ${W}: stopped at Task ${stop.task} (${stop.status}${stop.stopped ? `: ${stop.stopped}` : ''}); answer with answers["${stop.task}"] and re-run with the full args`)
-  ledger.push(`- Wave ${W}: stopped at Task ${stop.task} (${stop.status}${stop.stopped ? `: ${stop.stopped}` : ''}; ${done.length} of ${A.tasks.length} task(s) complete, head ${h7(head)}); controller action needed`)
+  ledger.push(`- Wave ${W}: stopped at Task ${stop.task} (${stop.status}${stop.stopped ? `: ${stop.stopped}` : ''}; ${done.length} of ${A.tasks.length} task(s) complete, head ${h7(head)}); controller action needed${runTag(W, A.base)}`)
   return { wave: W, status: stop.status === 'parked' ? 'parked' : 'stopped', stoppedTask: stop.task, stop, base: A.base, head, tasks: results, totals, carried: flow, ledgerLines: ledger }
 }
 log(`wave ${W}: complete, ${done.length} task(s), ${totals.rounds} fix round(s), ${totals.deferredMinors} deferred minor(s), ${totals.agents} agent(s)`)
-ledger.push(`- Wave ${W}: complete (Tasks ${A.tasks.map((t) => t.task).join(', ')}; commits ${h7(A.base)}..${h7(head)}; ${totals.rounds} fix round(s); ${totals.agents} agent(s))`)
+ledger.push(`- Wave ${W}: complete (Tasks ${A.tasks.map((t) => t.task).join(', ')}; commits ${h7(A.base)}..${h7(head)}; ${totals.rounds} fix round(s); ${totals.agents} agent(s))${runTag(W, A.base)}`)
 return { wave: W, status: 'complete', base: A.base, head, tasks: results, totals, carried: flow, ledgerLines: ledger }

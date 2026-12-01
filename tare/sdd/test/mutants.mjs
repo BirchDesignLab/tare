@@ -25,6 +25,7 @@ const REVIEW = 'branch-review.js'
 // A file with a folder (scripts/...) is a script mutant: the whole kit is copied, with the plugin
 // manifest the installer reads, and the copy's own harness runs.
 const ARGS = 'scripts/sdd-args.mjs'
+const LEDGER = 'scripts/append-ledger.mjs'
 const lines = (...l) => l.join(NL)
 
 // [name, file, find, replace, scenario fragment that must fail]
@@ -49,6 +50,11 @@ const MUTANTS = [
   ['the fixer reads review files by pattern', TASK, 'and the implementer report ${A.reportPath} as you need them.${reviewFilesText()}`', 'and the implementer report ${A.reportPath} as you need them. Review files: ${A.workDir}/task-${N}-review*.md.`', 'review files: named by the run label'],
   ['a re-review file is not listed for the next fixer', TASK, '  if (rr) state.reviewFiles.push(out)', '', 'review files: named by the run label'],
   ['the wave names a default report by task number', WAVE, '/${runLabel}-report.md`)', '/task-${t.task}-report.md`)', 'wave: tasks run in order through the stamped'],
+  ['sdd-task ledger lines name no run', TASK, "' ')} [${A.runLabel}@${b7}]`)", "' ')}`)", 'append-ledger: each line names its run'],
+  ["the wave's own ledger lines name no run", WAVE, 'const runTag = (label, b) => ` [${label}@${h7(b)}]`', "const runTag = () => ''", 'append-ledger: each line names its run'],
+  // append-ledger
+  ['append-ledger takes the lock without excluding another appender', LEDGER, "const fd = fs.openSync(file, 'wx')", "const fd = fs.openSync(file, 'w')", 'append-ledger CLI: one appender at a time'],
+  ['append-ledger waits out a stale lock', LEDGER, '    if (age > LOCK_STALE_MS) {', '    if (false) {', 'append-ledger CLI: one appender at a time'],
   // sdd-args
   ['sdd-args keys the work folder by plan file name only', ARGS, '`${slug}-${runsKey(repo, plan)}`', 'slug', 'build: two plans with one file name'],
   ['sdd-args names a brief by task number only', ARGS, 'path.join(workDir, `${runLabel}-brief.md`)', 'path.join(workDir, `task-${n}-brief.md`)', 'build: two plans with one file name'],

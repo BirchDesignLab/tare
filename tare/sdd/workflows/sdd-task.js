@@ -722,7 +722,9 @@ function ledgerLines(result) {
   if (result.status === 'complete') out.push(`- Task ${N}: complete (commits ${b7}..${h7}, review clean, gate green${ag})`)
   else if (result.status === 'parked') out.push(`- Task ${N}: complete (commits ${b7}..${h7}, ${result.parked.length} parked${ag})`)
   else out.push(`- Task ${N}: stopped at ${result.stopped} (head ${h7}); controller action needed`)
-  return out.map((l) => l.replace(/[\r\n]+/g, ' '))
+  // Each line names its run (run label and base): append-ledger skips a line already in the ledger,
+  // so an equal line from another plan or a fresh run must differ; a resume keeps both, so it dedupes.
+  return out.map((l) => `${l.replace(/[\r\n]+/g, ' ')} [${A.runLabel}@${b7}]`)
 }
 async function finish(result) {
   if (ANSWERS) {

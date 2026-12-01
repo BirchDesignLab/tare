@@ -44,7 +44,7 @@ The scripts behind it, in the plugin's `sdd` folder (`<kit>` below), run with `n
 | `scripts/install.mjs` | What `/sdd install` runs; by hand for `--to`, `--repo`, `--sdd-home` or `--dry-run` |
 | `scripts/sdd-args.mjs build` | Build a task's or a wave's args: extract the brief, read `base` and `branch` from git |
 | `scripts/sdd-args.mjs brief <plan> <N> <out>` | Extract one task's brief alone |
-| `scripts/append-ledger.mjs <result> <ledger.md>` | Append a result's `ledgerLines` to the ledger, skipping lines already there |
+| `scripts/append-ledger.mjs <result> <ledger.md>` | Append a result's `ledgerLines` to the ledger, skipping lines of the same run already there |
 | `scripts/run-cost.mjs <run transcript dir>` | One line per agent (label, model, calls, tokens, cost) and the total |
 
 <details><summary><b>Settings</b></summary>
@@ -135,7 +135,7 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 
 #### Ledger
 
-`append-ledger.mjs` finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string, the outer list of a wave result) and appends only lines not already there, keeping the ledger's line endings. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines. `--create` starts a new ledger.
+`append-ledger.mjs` finds the `ledgerLines` of the last result in any text (bare JSON, a fenced block, an escaped string, the outer list of a wave result) and appends only lines not already there, keeping the ledger's line endings. Every line ends with its run, `[<run label>@<base>]` (a wave's own lines: `[<wave>@<base>]`), so an equal line from another plan or a fresh run is appended, while re-appending one result, or a resumed run's result after its stop, writes only new lines. The read and the append run under `<ledger>.lock`, so two appenders at once lose no line; a held lock is waited for up to 15 seconds, and one older than a minute is cleared. UTF-16 input (PowerShell 5.1 `>`) is read; a UTF-16 ledger is refused. Exit 0 appended or already there, 2 usage or unreadable, 3 no lines. `--create` starts a new ledger.
 
 `run-cost.mjs` reads the folder the Workflow tool prints as "Transcript dir"; a wave's nested tasks are in the same folder. It needs usage-meter's call ledger.
 

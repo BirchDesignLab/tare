@@ -16,7 +16,7 @@
 // verify-head agent. A Map plays the runtime's cache so a resumed run can be shown to replay.
 // Exit code 0 when every scenario passes, 1 otherwise.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -1056,6 +1056,52 @@ scenario('append-ledger: the outermost lines of a wave result win, in text and e
   assert.equal(appendText('- a\r\n', ['- a']), null)
   assert.equal(appendText('- a', ['- b']), '\n- b\n')
   assert.equal(appendText('- a\r\n', ['- b']), '- b\r\n')
+})
+
+scenario("append-ledger: each line names its run; another run's equal line is appended, a re-append is not", async () => {
+  const review = () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] })
+  const lines = async (extra) => (await run(task, baseArgs(extra), responder(new Git(), { review }))).res.ledgerLines
+  const a = await lines({ runLabel: 'plan-t7' })
+  const b = await lines({ runLabel: 'plan-t7', base: sha(77) }) // a fresh run from a later head
+  const c = await lines({ runLabel: 'other-t7' }) // a second plan's Task 7
+  assert.ok(a.every((l) => l.endsWith(` [plan-t7@${BASE.slice(0, 7)}]`)), a.join('\n'))
+  assert.ok(b.every((l) => l.endsWith(` [plan-t7@${sha(77).slice(0, 7)}]`)) && c.every((l) => l.endsWith(` [other-t7@${BASE.slice(0, 7)}]`)))
+  let led = appendText('', a)
+  for (const more of [b, c]) led += appendText(led, more)
+  assert.equal(led.split('\n').filter((l) => l.startsWith('- Task 7: fix round 1/1')).length, 3)
+  assert.equal(appendText(led, b), null)
+  // the wave's own lines name the wave and its base
+  const w = await mod('sdd-wave.js')
+  const { res } = await run(w, waveArgs({ sddTaskPath: 'C:/k/sdd-task.js', tasks: [{ task: 1, title: 'One', briefPath: 'C:/w/b.md' }] }), none(), { workflow: nest({ 'C:/k/sdd-task.js': stub }) })
+  assert.ok(res.ledgerLines.at(-1).endsWith(` [w1@${BASE.slice(0, 7)}]`), res.ledgerLines.at(-1))
+})
+
+scenario('append-ledger CLI: one appender at a time: a held lock waits, a stale lock is cleared', async () => {
+  const cli = path.join(KIT, 'scripts', 'append-ledger.mjs')
+  const dir = path.join(TMP, 'ledger-lock')
+  fs.mkdirSync(dir, { recursive: true })
+  const out = path.join(dir, 'out.json')
+  const led = path.join(dir, 'ledger.md')
+  const lock = `${led}.lock`
+  fs.writeFileSync(out, JSON.stringify({ ledgerLines: ['- one [r@abc1234]'] }))
+  fs.writeFileSync(led, '# ledger\n')
+  fs.writeFileSync(lock, 'held')
+  const child = spawn(process.execPath, [cli, out, led], { stdio: 'pipe' })
+  const exited = new Promise((resolve) => child.on('exit', resolve))
+  await new Promise((r) => setTimeout(r, 600))
+  assert.equal(child.exitCode, null, 'the appender did not wait for the held lock')
+  assert.equal(fs.readFileSync(led, 'utf8'), '# ledger\n')
+  fs.rmSync(lock)
+  assert.equal(await exited, 0)
+  assert.equal(fs.readFileSync(led, 'utf8'), '# ledger\n- one [r@abc1234]\n')
+  assert.ok(!fs.existsSync(lock), 'the appender left its lock behind')
+  // a lock a crashed appender left long ago is cleared
+  fs.writeFileSync(lock, 'stale')
+  const old = new Date(Date.now() - 10 * 60 * 1000)
+  fs.utimesSync(lock, old, old)
+  fs.writeFileSync(out, JSON.stringify({ ledgerLines: ['- two [r@abc1234]'] }))
+  execFileSync(process.execPath, [cli, out, led], { stdio: 'pipe' })
+  assert.ok(fs.readFileSync(led, 'utf8').endsWith('- two [r@abc1234]\n') && !fs.existsSync(lock))
 })
 
 scenario('run-cost: sums usage-meter ledger rows per agent of one run transcript dir; exit 3 without a ledger', () => {

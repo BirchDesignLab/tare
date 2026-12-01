@@ -11,9 +11,11 @@
 // holds the whole wave's lines at the top). The ledger must exist unless --create is given. Lines
 // are appended with the ledger's own line ending and a trailing newline. A line already in the
 // ledger is skipped, so re-running with the same result, or appending a resumed run's result after
-// its stop, writes only new lines. Stop lines ("...: stopped at ...") are events, not facts: the same
-// stop twice is ledgered twice. Input written as UTF-16 (PowerShell 5.1 Out-File or >) is decoded by
-// its BOM; a UTF-16 ledger is refused.
+// its stop, writes only new lines. The workflows end each line with its run, "[<run label>@<base>]",
+// so an equal line from another plan or a fresh run is a different line and is appended. Stop lines
+// ("...: stopped at ...") are events, not facts: the same stop twice is ledgered twice. Input
+// written as UTF-16 (PowerShell 5.1 Out-File or >) is decoded by its BOM; a UTF-16 ledger is refused.
+// The read and the append run under <ledger>.lock, so two appenders at once lose no line.
 // Exit codes: 0 appended or already appended, 2 usage or an unreadable file, 3 no ledgerLines.
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -143,6 +145,22 @@ export function main(argv) {
     console.error(`append-ledger: no ledgerLines found in ${input}`)
     return 3
   }
+  let lock
+  try {
+    lock = acquireLock(ledger)
+  } catch (e) {
+    console.error(`append-ledger: ${e.message}`)
+    return 2
+  }
+  try {
+    return appendLocked(ledger, lines, create)
+  } finally {
+    releaseLock(lock)
+  }
+}
+
+// The read and the append happen under the lock, so a second appender reads what the first wrote.
+function appendLocked(ledger, lines, create) {
   let raw
   if (create && !fs.existsSync(ledger)) raw = Buffer.alloc(0)
   else {
@@ -168,6 +186,41 @@ export function main(argv) {
   const skipped = lines.length - fresh.length
   console.log(`append-ledger: appended ${fresh.length} line(s) to ${ledger}${skipped ? ` (${skipped} already present, skipped)` : ''}`)
   return 0
+}
+
+// One appender at a time: <ledger>.lock, created exclusively (no dependency). A held lock is waited
+// for up to LOCK_WAIT_MS; one older than LOCK_STALE_MS is a crashed appender's and is removed.
+const LOCK_WAIT_MS = 15000
+const LOCK_STALE_MS = 60000
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+export function acquireLock(ledger) {
+  const file = `${ledger}.lock`
+  const until = Date.now() + LOCK_WAIT_MS
+  for (;;) {
+    try {
+      const fd = fs.openSync(file, 'wx')
+      fs.writeSync(fd, `${process.pid}\n`)
+      return { file, fd }
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw new Error(`cannot create the lock ${file}: ${e.message}`)
+    }
+    let age = 0
+    try {
+      age = Date.now() - fs.statSync(file).mtimeMs
+    } catch {
+      continue // released between the two calls
+    }
+    if (age > LOCK_STALE_MS) {
+      fs.rmSync(file, { force: true })
+      continue
+    }
+    if (Date.now() > until) throw new Error(`the ledger is locked by ${file} (another append-ledger is running); delete that file if none is`)
+    pause(50)
+  }
+}
+function releaseLock(lock) {
+  fs.closeSync(lock.fd)
+  fs.rmSync(lock.file, { force: true })
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) process.exit(main(process.argv.slice(2)))
