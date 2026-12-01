@@ -41,18 +41,31 @@ const peer = (o: Partial<Peer> & { sessionId: string }): Peer => ({
 /** A peer in this tree that touched src/a.ts `ago` ms before NOW. */
 const toucher = (ago: number, o: Partial<Peer> = {}): Peer => peer({ sessionId: 'a', pub: { turf: { touched: { 'src/a.ts': NOW - ago }, hits: 0 } }, ...o })
 
-type World = { files: Map<string, string>; ran: string[]; asked: string[]; toasts: string[]; status: (string | undefined)[] }
+type World = {
+  files: Map<string, string>
+  ran: string[]
+  asked: string[]
+  toasts: string[]
+  status: (string | undefined)[]
+  /** Tools the engine refuses. */
+  refuse: Set<string>
+  /** session.id throws once set (the engine failing under turf). */
+  boom: boolean
+}
 
 /** `answer`: the person's pick, or null for nobody to ask. */
 const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => null): World => {
   forgetPeers()
-  const w: World = { files: new Map(), ran: [], asked: [], toasts: [], status: [] }
+  const w: World = { files: new Map(), ran: [], asked: [], toasts: [], status: [], refuse: new Set(), boom: false }
   for (const p of peers) w.files.set(`${ROOT}/2026-12/${p.sessionId}.json`, JSON.stringify(p))
   mock.store(on, { welcomed: ['sessions', 'turf'] })
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('session.id', () => ({ value: 'sess-1' }))
+  on('session.id', () => {
+    if (w.boom) throw new Error('boom')
+    return { value: 'sess-1' }
+  })
   on('session.cwd', () => ({ value: START.cwd }))
   on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
   on('command.list', () => ({ value: [] as never }))
@@ -88,6 +101,7 @@ const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => n
       const pick = answer()
       return pick === null ? { deny: 'nobody to ask' } : { result: { questions: e.questions, answers: { [question]: pick } } }
     }
+    if (w.refuse.has(e.tool)) return { deny: 'refused' }
     w.ran.push(e.tool === 'Bash' ? `Bash ${e.command}` : e.tool)
     return { result: {}, text: 'ok' } as never
   })
@@ -177,7 +191,7 @@ test('publish reaches the presence file: an Edit puts the path and its time unde
 test('a failed or refused write is not recorded; shell writes are checked, not recorded', turf(), async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)
-  on('tool.call', { tool: 'Edit' }, () => ({ deny: 'no such string' }))
+  w.refuse.add('Edit')
   await $.session.start(START)
   await edit($)
   await bash($, 'echo x > src/b.ts')
@@ -292,9 +306,7 @@ test('a throw inside turf fails open: the call runs', turf({ edits: 'ask', git: 
   mock.clock(on, { now: NOW })
   const w = world(on, [toucher(3 * MINUTE)])
   await $.session.start(START)
-  on('session.id', () => {
-    throw new Error('boom')
-  })
+  w.boom = true
   forgetPeers()
   expect((await edit($)).deny).toBeUndefined()
   expect((await bash($, 'git stash')).deny).toBeUndefined()
