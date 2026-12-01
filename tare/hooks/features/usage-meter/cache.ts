@@ -196,6 +196,8 @@ export const planPing = (p: PlanInput): Plan => {
     p.typedAgoMs !== undefined &&
     p.typedAgoMs < 60_000 &&
     left < leadOf(p.ttl) &&
+    // A ping that found no cache, failed or had nothing to fork stopped the keeper for this gap: typing too.
+    p.gapPings < STOPPED &&
     (p.lastPingAt === undefined || p.now - p.lastPingAt > 2 * MINUTE)
   if (isTyping) return { ping: true, willPing: true, reason: 'typing', at: p.now }
   if (reason === undefined) {

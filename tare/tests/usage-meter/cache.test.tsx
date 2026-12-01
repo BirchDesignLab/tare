@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import { also, solo } from '../solo'
 
 import type { Hold, Ledger } from '../../hooks/features/usage-meter/state'
-import { chargeCarry, dropCarry, emptyWaste, holdCarry, isUsualHour, missOf, planPing, toolKey } from '../../hooks/features/usage-meter/cache'
+import { STOPPED, chargeCarry, dropCarry, emptyWaste, holdCarry, isUsualHour, missOf, planPing, toolKey } from '../../hooks/features/usage-meter/cache'
 import type { PlanInput, Shape } from '../../hooks/features/usage-meter/cache'
 import { paneSections, rowText, wasteRows } from '../../hooks/features/usage-meter/format'
 import { buildMonthView, newLedger } from '../../hooks/features/usage-meter/ledger'
@@ -93,6 +93,12 @@ describe('keeper plan', () => {
     expect(plan({ ...typing, now: OCT_22 + MINUTE }).ping).toBe(false)
     expect(plan({ ...typing, now: OCT_22 + 3.5 * MINUTE }).ping).toBe(false)
     expect(plan({ ...typing, now: OCT_22 + 4.5 * MINUTE })).toMatchObject({ ping: true, reason: 'typing' })
+  })
+
+  test('a ping that found no cache stops typing pings too, for that gap', solo('usage-meter'), () => {
+    const typing = { now: OCT_22 + 57 * MINUTE, typedAgoMs: 5000, isUsualHour: false }
+    expect(plan(typing).ping).toBe(true)
+    expect(plan({ ...typing, gapPings: STOPPED }).ping).toBe(false)
   })
 
   test('usual hours come from the prompt counts once there are enough', solo('usage-meter'), () => {
