@@ -905,6 +905,16 @@ scenario('wave: wave defaults fill task gaps, a task value wins, roles merge per
   assert.ok(!('carries' in c) && !('answers' in c) && !('tier' in c))
 })
 
+scenario('wave: maxAgents caps each task, not the wave: two tasks at maxAgents 4 run 9 agents', async () => {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const { res, calls } = await run(w, waveArgs({ maxAgents: 4 }), responder(new Git()), { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }) })
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(res.tasks.map((x) => x.agents), [4, 4])
+  assert.equal(calls.length, 9) // the documented worst case: tasks x maxAgents + one verifyHead per boundary
+  assert.equal(res.totals.agents, 9)
+})
+
 scenario('wave: dotnet profile: the git read between tasks is PowerShell, no coupling', async () => {
   const w = await stampedMod('sdd-wave.js', DOTNET, 'C:/kits/dotnet/workflows')
   const { res, find } = await run(w, waveArgs(), none(), { workflow: nest({ 'C:/kits/dotnet/workflows/sdd-task.js': stub }), forbid: COUPLING.concat([/Git Bash/, /mkdir -p/]) })

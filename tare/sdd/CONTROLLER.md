@@ -7,7 +7,7 @@ One page for the session that launches the workflows. `<kit>` below is the `sdd`
 - Profile: `~/.claude/sdd/profiles/<repo folder>.json` (copy `profiles/ts-pnpm.json` or `profiles/dotnet.json`). Install once per profile change: `node <kit>/scripts/install.mjs --for <repo>`. It writes `<repo>/.claude/sdd-kit/` (git-excluded) and prints absolute script paths; use them as printed.
 - The controller session runs in the repo, or has it added as a folder: Workflow loads a script only from the session's folders.
 - The task's branch is checked out, the tree is clean, nothing else edits the repo while a run is active.
-- Say the role plan and the worst-case agent count before you launch (the budget preset's `maxAgents` per task; cheap roles count too).
+- Say the role plan and the worst-case agent count before you launch (cheap roles count too). `maxAgents` caps one task, never a wave: a wave's worst case is the sum of its tasks' caps plus one verifyHead between each two tasks (three `standard` tasks: 3 × 18 + 2 = 56), and each `budget` answer raises the stopped task's cap by its preset's `maxAgents` again.
 
 ## Launch
 

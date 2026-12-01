@@ -89,6 +89,8 @@ Every workflow is stamped: the profile and `KIT` (version, profile name, absolut
 | `standard` | 1 | 18 | Checker and progress checker as their own agents |
 | `strict` | 2 | 24 | Opus implementer, ruler and re-reviewer; Opus high escalated fixer; the guarded ruler rule |
 
+`maxAgents` caps one `sdd-task` run, and each `budget` answer raises it by the preset's value once. There is no wave-wide cap: a wave passes the cap to each task, so its worst case is the sum of its tasks' caps plus one verifyHead between each two tasks (three `standard` tasks: 3 × 18 + 2 = 56 agents).
+
 The task reviewer is Opus at medium effort in all three; the presets cut agent count first. Precedence: `args.budget`, then the tier's `budget`, then `profile.budget`, then `standard`. Roles: preset, then `profile.roles`, then tier `roles`, then `args.roles`.
 
 </details>
@@ -120,7 +122,7 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 
 - Each task runs as a nested `sdd-task` by the absolute path stamped at install. `args.sddTaskPath` overrides it and must be absolute; a relative one throws before anything runs.
 - Between tasks one Haiku verifyHead reads git; the next base is that sha, never a head an agent reported. A git head that is not the head the task finished at is a commit no task made, and the wave stops at `precondition:verifyHead`. Each completed task's carry-forward lines and its stands and verified rulings go into the next tasks' `carries` (the 30 most recent rulings).
-- Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
+- Wave-level `budget`, `tier`, `ui`, `maxAgents`, `maxRounds` fill a task's gaps; a task's own value wins. A wave `maxAgents` is each task's cap, not the wave's total. `roles` merge per role; `globalConstraints`, `trailer`, `requirementsDoc`, `ledgerPath` and `profile` pass to every task.
 - It stops at the first task that does not complete. Answer with `answers: { "<task>": [...] }` and the same args; earlier tasks replay from cache. After a parked task, rule on it and start a new wave with `base: head` and `carried` from the result.
 
 #### Branch review
