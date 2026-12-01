@@ -9,7 +9,7 @@
 
 [![Claude Code 2.1.308 or later](https://img.shields.io/badge/Claude%20Code-2.1.308%2B-d97757)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.3.1](https://img.shields.io/badge/version-1.3.1-555)](CHANGELOG.md)
+[![Version 1.3.2](https://img.shields.io/badge/version-1.3.2-555)](CHANGELOG.md)
 
 </div>
 
