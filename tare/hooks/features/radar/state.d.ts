@@ -28,4 +28,6 @@ export type Stake = {
 export interface State {
   told: Told
   stake: Stake
+  /** Files (repo-relative, lower case) whose overlap with another worktree this session was already told of. */
+  radarOverlapTold: string[]
 }
