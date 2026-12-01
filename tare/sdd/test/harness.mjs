@@ -23,7 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledger.mjs'
-import { install } from '../scripts/install.mjs'
+import { install, userInstall } from '../scripts/install.mjs'
 import { PRESETS, PROFILE_MARKER, checkProfile, kitVersion, loadProfile, stamp } from '../scripts/lib/profile.mjs'
 import { costOf, runAgents } from '../scripts/run-cost.mjs'
 import { briefTitle, build, extractBrief, runsKey } from '../scripts/sdd-args.mjs'
@@ -739,9 +739,10 @@ const waveArgs = (extra = {}) =>
 // Plays the runtime's nested workflow(): scriptPath -> module; records each call.
 function nest(map, seen = []) {
   return async (ref, a, h) => {
-    seen.push({ path: ref.scriptPath, args: structuredClone(a) })
-    const m = map[ref.scriptPath]
-    if (!m) throw new Error(`Workflow script file not found: ${ref.scriptPath}`)
+    const key = typeof ref === 'string' ? ref : ref.scriptPath
+    seen.push({ path: key, args: structuredClone(a) })
+    const m = map[key]
+    if (!m) throw new Error(`Workflow script file not found: ${key}`)
     return m.default(h.agent, h.parallel, () => {}, h.log, a, null)
   }
 }
@@ -1345,7 +1346,7 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   fs.writeFileSync(pf, JSON.stringify(Object.assign({}, TS, { budget: 'lean' })))
   assert.ok(build(o, fakeGit).warnings.some((w) => w.includes('changed since the kit was installed')))
   fs.writeFileSync(path.join(home, 'profiles', 'fresh.json'), JSON.stringify(TS))
-  assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /sdd-kit has no sdd-kit.json; run install.mjs --for .*fresh first/)
+  assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /no sdd install: run \/sdd install .*install.mjs --for .*fresh for this repo only/)
   assert.throws(() => build(Object.assign({}, o, { repo: path.join(TMP, 'repos', 'nope') }), fakeGit), /no profile for repo "nope"/)
 })
 
@@ -1376,6 +1377,69 @@ scenario('build --wave: one sdd-wave args file, tasks in order, runs through the
   const { res } = await run(w, a, responder(git), { workflow: nest({ [inst.scriptPaths['sdd-task']]: stub }, seen) })
   assert.equal(res.status, 'complete')
   assert.deepEqual(seen.map((s) => s.args.task), [12, 1])
+})
+
+// ---------- user-level install ----------
+scenario('user install: stamps no profile, writes the three workflows by name and a kit.json in the sdd home; refuses a profile', async () => {
+  const home = path.join(TMP, 'uhome1')
+  const wfDir = path.join(TMP, 'uconfig1', 'workflows')
+  const r = userInstall({ sddHome: home, workflowsDir: wfDir })
+  assert.equal(r.dir, fwdp(wfDir))
+  assert.deepEqual(Object.keys(r.names), ['sdd-task', 'sdd-wave', 'branch-review'])
+  for (const f of ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']) {
+    const text = fs.readFileSync(path.join(wfDir, f), 'utf8')
+    assert.ok(text.includes('const STAMPED_PROFILE = null // sdd-kit:profile') && text.includes('"scope":"user"') && !text.includes('\r'), f)
+  }
+  assert.deepEqual(fs.readdirSync(wfDir).sort(), ['branch-review.js', 'sdd-task.js', 'sdd-wave.js'])
+  const kit = JSON.parse(fs.readFileSync(path.join(home, 'kit.json'), 'utf8'))
+  assert.equal(kit.scope, 'user')
+  assert.equal(kit.version, kitVersion())
+  assert.equal(kit.dir, fwdp(wfDir))
+  assert.throws(() => userInstall({ sddHome: home, workflowsDir: wfDir, profile: JSON.stringify(TS) }), /takes no profile/)
+  // the user wave nests sdd-task by name, never by path
+  const w = await loadText(fs.readFileSync(path.join(wfDir, 'sdd-wave.js'), 'utf8'))
+  const seen = []
+  const { res } = await run(w, waveArgs({ profile: TS, tasks: [{ task: 1, title: 'One', briefPath: 'C:/w/b.md' }] }), none(), { workflow: nest({ 'sdd-task': stub }, seen) })
+  assert.equal(res.status, 'complete')
+  assert.equal(seen[0].path, 'sdd-task')
+  // sddTaskPath still wins over the name
+  const seen2 = []
+  await run(w, waveArgs({ profile: TS, sddTaskPath: 'C:/k/sdd-task.js', tasks: [{ task: 1, title: 'One', briefPath: 'C:/w/b.md' }] }), none(), { workflow: nest({ 'C:/k/sdd-task.js': stub }, seen2) })
+  assert.equal(seen2[0].path, 'C:/k/sdd-task.js')
+})
+
+scenario('user install: sdd-args build launches by name and carries the repo profile whole; a repo install still wins', () => {
+  const home = path.join(TMP, 'uhome2')
+  fs.mkdirSync(path.join(home, 'profiles'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'profiles', 'store.json'), JSON.stringify(Object.assign({}, TS, { name: undefined })))
+  userInstall({ sddHome: home, workflowsDir: path.join(TMP, 'uconfig2', 'workflows') })
+  const repo = gitRepo(path.join(TMP, 'repos', 'store'))
+  const plan = path.join(TMP, 'store-plan.md')
+  fs.writeFileSync(plan, PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/u', 'rev-parse HEAD': sha(4), 'status --porcelain': '' })[a.join(' ')]
+  const o = { plan, task: '1', repo, sddHome: home }
+  const r = build(o, fakeGit)
+  assert.equal(r.name, 'sdd-task')
+  assert.equal(r.scriptPath, undefined)
+  assert.deepEqual(r.tasks[0].args.profile.verify, TS.verify)
+  assert.equal(r.tasks[0].args.profile.name, 'store')
+  // a per-run --profile merges over the repo profile; null removes a key
+  const r2 = build(Object.assign({}, o, { label: 'b', trailer: 'Run: b', profile: JSON.stringify({ budget: 'lean', trailer: null }) }), fakeGit)
+  assert.equal(r2.tasks[0].args.profile.budget, 'lean')
+  assert.ok(!('trailer' in r2.tasks[0].args.profile))
+  assert.equal(build(Object.assign({}, o, { label: 'w', wave: 'w1' }), fakeGit).name, 'sdd-wave')
+  // a bad repo profile is refused before anything is written
+  fs.writeFileSync(path.join(home, 'profiles', 'store.json'), JSON.stringify({ verify: {} }))
+  assert.throws(() => build(Object.assign({}, o, { label: 'c' }), fakeGit), /verify: needs at least one command/)
+  fs.writeFileSync(path.join(home, 'profiles', 'store.json'), JSON.stringify(TS))
+  // a repo-local install, when present, is used as before
+  install({ forRepo: repo, sddHome: home })
+  assert.equal(build(Object.assign({}, o, { label: 'd' }), fakeGit).scriptPath, fwdp(path.join(repo, '.claude', 'sdd-kit', 'sdd-task.js')))
+  // no install at all names both ways to install
+  const bare = path.join(TMP, 'uhome3')
+  fs.mkdirSync(path.join(bare, 'profiles'), { recursive: true })
+  fs.writeFileSync(path.join(bare, 'profiles', 'store2.json'), JSON.stringify(TS))
+  assert.throws(() => build({ plan, task: '1', repo: gitRepo(path.join(TMP, 'repos', 'store2')), sddHome: bare }, fakeGit), /no sdd install: run \/sdd install/)
 })
 // ---------- run ----------
 let failed = 0

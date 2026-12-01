@@ -12,8 +12,9 @@ export const meta = {
  *
  * The profile and the kit are stamped by scripts/install.mjs, like sdd-task. The nested sdd-task is
  * KIT.dir/sdd-task.js, an absolute path stamped at install: a relative scriptPath resolves against
- * the session cwd, which a cd moves. args.sddTaskPath overrides it and must be absolute (a relative
- * one throws before anything runs). Build the args with scripts/sdd-args.mjs build --wave <name>.
+ * the session cwd, which a cd moves. A user-level install (install.mjs --user, KIT.scope "user")
+ * nests sdd-task by name instead, and its profile comes whole in args.profile. args.sddTaskPath
+ * overrides either and must be absolute (a relative one throws before anything runs). Build the args with scripts/sdd-args.mjs build --wave <name>.
  *
  * Invoke: Workflow({ scriptPath: "<abs>/sdd-wave.js", args: {
  *   wave: "w4", repoDir, branch, base: "<full sha, HEAD before the first task>",
@@ -96,13 +97,14 @@ if (A.carried !== undefined && A.carried !== null && (!Array.isArray(A.carried) 
   fail('carried must be a list of strings (the carried of an earlier sdd-wave result)')
 }
 
-// ---------- the nested sdd-task: always an absolute path ----------
+// ---------- the nested sdd-task: an absolute path, or by name for a user-level install ----------
 const isAbsolute = (p) => /^(?:[A-Za-z]:[\\/]|[\\/])/.test(String(p))
 let SDD_TASK
 if (!blank(A.sddTaskPath)) {
   if (!isAbsolute(A.sddTaskPath)) fail(`sddTaskPath "${A.sddTaskPath}" is relative; pass an absolute path (a relative scriptPath resolves against the session cwd, not this script's folder)`)
   SDD_TASK = fwd(A.sddTaskPath)
-} else if (KIT && !blank(KIT.dir)) SDD_TASK = `${fwd(KIT.dir).replace(/\/+$/, '')}/sdd-task.js`
+} else if (KIT && KIT.scope === 'user') SDD_TASK = 'sdd-task'
+else if (KIT && !blank(KIT.dir)) SDD_TASK = `${fwd(KIT.dir).replace(/\/+$/, '')}/sdd-task.js`
 else fail('no sdd-task path: this sdd-wave is not stamped (install it with scripts/install.mjs) and args.sddTaskPath is not given')
 
 // ---------- profile pieces the wave uses ----------
@@ -248,7 +250,7 @@ for (const t of A.tasks) {
   let res = null
   let problem = ''
   try {
-    res = await workflow({ scriptPath: SDD_TASK }, ca)
+    res = await workflow(isAbsolute(SDD_TASK) ? { scriptPath: SDD_TASK } : SDD_TASK, ca)
   } catch (e) {
     const msg = e && e.message ? e.message : String(e)
     // A run the user stopped is not a task result; sdd-task's own argument errors are.

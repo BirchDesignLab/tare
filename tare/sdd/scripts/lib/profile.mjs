@@ -15,6 +15,24 @@ export const defaultSddHome = () => path.join(os.homedir(), '.claude', 'sdd')
 // from folders the session can read, and ~/.claude cannot be added as one).
 export const localKitDir = (repoDir) => path.join(path.resolve(repoDir), '.claude', 'sdd-kit')
 export const WORKFLOW_FILES = ['sdd-task.js', 'sdd-wave.js', 'branch-review.js']
+// The user-level install: Claude Code finds named workflows in <config dir>/workflows/ when a session
+// starts (probe 12-01-26: a fresh session found one there, a running session did not). A Workflow
+// launch by scriptPath still cannot load from there, so a user install is launched by name, and its
+// manifest lives in the sdd home (kit.json), never beside the workflows.
+export const claudeConfigDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
+export const userWorkflowsDir = () => path.join(claudeConfigDir(), 'workflows')
+export const userKitFile = (sddHome = defaultSddHome()) => path.join(sddHome, 'kit.json')
+// Objects merge, arrays and scalars replace, null removes the key: the workflows' own rule, so a
+// per-run override means the same in sdd-args as at run time.
+export function mergeProfile(base, over) {
+  const out = Object.assign({}, isObjP(base) ? base : {})
+  for (const [k, v] of Object.entries(isObjP(over) ? over : {})) {
+    if (v === null) delete out[k]
+    else out[k] = isObjP(v) && isObjP(out[k]) ? mergeProfile(out[k], v) : v
+  }
+  return out
+}
+const isObjP = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 export const PROFILE_MARKER = 'const STAMPED_PROFILE = null // sdd-kit:profile'
 export const KIT_MARKER = 'const KIT = null // sdd-kit:kit'
 // Mirrors PRESETS in workflows/sdd-task.js (the harness checks they agree).

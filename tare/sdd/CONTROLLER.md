@@ -1,10 +1,10 @@
 # tare sdd: controller card
 
-One page for the session that launches the workflows. `<kit>` below is the `sdd` folder of the installed tare plugin; `/sdd install [profile]` runs the installer for the current repo and `/sdd status` shows what is installed.
+One page for the session that launches the workflows. `<kit>` below is the `sdd` folder of the installed tare plugin; `/sdd install` installs once for every repo (`/sdd install repo [profile]` for one repo only) and `/sdd status` shows what is installed.
 
 ## Before a launch
 
-- Profile: `~/.claude/sdd/profiles/<repo folder>.json` (copy `profiles/ts-pnpm.json` or `profiles/dotnet.json`). Install once per profile change: `node <kit>/scripts/install.mjs --for <repo>`. It writes `<repo>/.claude/sdd-kit/` (git-excluded) and prints absolute script paths; use them as printed.
+- Profile: `~/.claude/sdd/profiles/<repo folder>.json` (copy `profiles/ts-pnpm.json` or `profiles/dotnet.json`). Install once: `/sdd install` (`node <kit>/scripts/install.mjs --user`) writes the workflows to `<config dir>/workflows/`; launch by name. Start a new session after it: a running one does not list them. A profile change needs no reinstall. Per repo instead: `/sdd install repo` (`install.mjs --for <repo>`) writes `<repo>/.claude/sdd-kit/` (git-excluded) and prints absolute script paths; use them as printed. A repo install wins where present.
 - The controller session runs in the repo, or has it added as a folder: Workflow loads a script only from the session's folders.
 - The task's branch is checked out, the tree is clean, nothing else edits the repo while a run is active.
 - Say the role plan and the worst-case agent count before you launch (cheap roles count too). `maxAgents` caps one task, never a wave: a wave's worst case is the sum of its tasks' caps plus one verifyHead between each two tasks (three `standard` tasks: 3 × 18 + 2 = 56), and each `budget` answer raises the stopped task's cap by its preset's `maxAgents` again.
@@ -13,9 +13,9 @@ One page for the session that launches the workflows. `<kit>` below is the `sdd`
 
 | What | Build the args | Launch |
 |---|---|---|
-| One task | `node <kit>/scripts/sdd-args.mjs build --plan <plan> --task 3 --repo .` | `Workflow({ scriptPath: "<abs>/sdd-task.js", args: <args file> })` |
-| A wave (tasks in order) | same, `--task 3,4,5 --wave w2` | `Workflow({ scriptPath: "<abs>/sdd-wave.js", args: <wave args file> })` |
-| Branch review | write by hand: `base` (merge-base), `head`, `repoDir`, `branch`, `workDir`, `scratchRoot`, `runLabel`, `planPath` | `Workflow({ scriptPath: "<abs>/branch-review.js", args })` |
+| One task | `node <kit>/scripts/sdd-args.mjs build --plan <plan> --task 3 --repo .` | `Workflow({ name: "sdd-task", args: <args file> })` (repo install: `scriptPath: "<abs>/sdd-task.js"`) |
+| A wave (tasks in order) | same, `--task 3,4,5 --wave w2` | `Workflow({ name: "sdd-wave", args: <wave args file> })` (repo install: `scriptPath: "<abs>/sdd-wave.js"`) |
+| Branch review | write by hand: `base` (merge-base), `head`, `repoDir`, `branch`, `workDir`, `scratchRoot`, `runLabel`, `planPath`; on a user install `args.profile` is the output of `node <kit>/scripts/sdd-args.mjs profile --repo .` | `Workflow({ name: "branch-review", args })` (repo install: `scriptPath: "<abs>/branch-review.js"`) |
 
 Add `--budget lean|standard|strict` or `--tier <name>` when the task needs it. Keep the args file: a resume needs the same args. Each plan and repo gets its own work folder; two runs of one plan side by side need their own `--label` each (`--force` is for a fresh run of the same label, never while it runs).
 
