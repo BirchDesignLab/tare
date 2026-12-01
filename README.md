@@ -9,7 +9,7 @@
 
 [![Claude Code 2.1.308 or later](https://img.shields.io/badge/Claude%20Code-2.1.308%2B-d97757)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.1.2](https://img.shields.io/badge/version-1.1.2-555)](CHANGELOG.md)
+[![Version 1.1.3](https://img.shields.io/badge/version-1.1.3-555)](CHANGELOG.md)
 
 </div>
 
@@ -99,6 +99,17 @@ No overall saving is claimed: a before-and-after census of real sessions has not
 - **Node** 24.22.1 or later (24.x) for `/meter backfill`, `/sdd install` and the repo scripts.
 - **Platform.** Built and checked on Windows 11. The terminal is checked; the desktop app in part ([what each check covers](docs/desktop-check-steps.md)). macOS and Linux are not checked yet. papercut's Windows rules (command length, Python encoding, PowerShell 5.1 syntax) fire only on Windows.
 - **What goes out.** Tare runs no server and sends no telemetry. Its model calls go through Claude Code and are priced in the ledger: tiering-guard's small Haiku router call, the cache ping when you press **Keep warm** (or on its own, if you set the keeper to auto), `/meter ask`, and handoff's writing call. Two features start a turn you did not type: radar's wake-up when a PR or CI you have a stake in has news, and inbox-batcher's digest in a manager session. radar and `/meter-report` call `gh`; on an Azure DevOps repo radar calls `az`. Details in [SECURITY.md](SECURITY.md).
+
+## On a Team or Enterprise seat
+
+Claude Code loads a built-in guard (`cc-plugin-sec-default`) ahead of every mod you install when the session runs on a Team or Enterprise `/login`, or when the machine has managed settings or a `managed-mcp.json` file. Where it loads, a user-installed mod's hooks on some events never run: settings-hook events (`classic.*`), the system prompt (`prompt.compose`), the messages Claude Code adds for Claude (`prompt.attachment`), compaction (`session.compact`) and a few more, and the descriptions of the organization's own tools (`tool.describe`); the full list is under "Know which hooks of a user's mod don't run" in [Manage mods for your organization](https://code.claude.com/docs/en/plugins/mods/admin). Tare cannot tell from inside whether that is so; on Claude Code 2.1.299 or later, the **Errors** tab of `/plugin` notes it and names the hooks. `/tare doctor` points here. What stops there:
+
+- **lean-gate**: the skill listing, the deferred-tools notice, MCP server instructions and classic plugins' hook context are no longer filtered, so an off group's skills, tool names, instructions and hook text still reach Claude (calls to its skills and MCP tools are still refused). It cannot defer or count the tools of the organization's managed MCP servers. Built-in tool deferral and trims, and other MCP servers, work as before.
+- **fleet-skills**, while lean-gate is off: below the fleet level the fleet skills stay in the skill listing; a Skill call to one is still refused.
+- **usage-meter**: a rebuild is never named `tools changed`, `system prompt changed` or `compaction` (it reads another cause or `unknown`), and carry is not reset after a compaction, so `/meter waste` counts it too high.
+- **handoff**: compaction is Claude Code's own, with no handoff-shaped summary and no saved span for recall. The toast pricing a cold resume against a handoff does not show.
+
+Everything else runs as usual. An administrator can let these hooks run by installing Tare as the organization's own mod, listed in `prependPlugins` with `sec-default@builtin` ([how](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods)). Where the organization sets `allowManagedModsOnly`, no hook of a Tare you installed yourself runs at all.
 
 ## Developing
 

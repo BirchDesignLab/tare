@@ -43,6 +43,16 @@ describe('pricing', () => {
     near(callCost(LIST_PRICES, 'mystery-model', USAGE, '5m'), 0.06004, 6)
   })
 
+  test('retired Opus 4 and 4.1 have their own price; Opus 4.5 and later keep the opus row', solo('usage-meter'), () => {
+    const at = (inP: number, outP: number, readP: number): number => (10 * inP + 2000 * inP * 1.25 + 150_000 * readP + 1000 * outP) / 1e6
+    for (const model of ['claude-opus-4-20250514', 'claude-opus-4-1-20250805', 'claude-opus-4-1', 'claude-opus-4-0', 'claude-opus-4-1@20250805']) {
+      near(callCost(LIST_PRICES, model, USAGE, '5m'), at(15, 75, 1.5), 9)
+    }
+    for (const model of ['claude-opus-4-5', 'claude-opus-4-8-20260101', 'claude-opus-5']) {
+      near(callCost(LIST_PRICES, model, USAGE, '5m'), at(5, 25, 0.5), 9)
+    }
+  })
+
   test('overrides go ahead of the list; bad JSON is ignored', solo('usage-meter'), () => {
     const table = [...parseOverrides('{"opus-5-5":{"in":1,"out":1,"read":1}}'), ...LIST_PRICES]
     near(callCost(table, 'claude-opus-5-5', USAGE, '5m'), (10 + 2500 + 150_000 + 1000) / 1e6, 9)
@@ -154,6 +164,41 @@ describe('format and report', () => {
     // The seven-day window has reset since: it is left out.
     expect(month.rateLimits).toEqual([other.engine.rateLimits[0]])
     expect(statusText({ ledger: fresh, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06 · 5h 23%')
+  })
+
+  test('once its own measure reports no limits (no subscription), the status shows none, not another session\'s', solo('usage-meter'), () => {
+    const fresh = newLedger({ sessionId: 's2', path: '/m/2026-10/s2.json', startedAt: OCT_22, cwd: 'C:/git/demo' })
+    const measured = withEngine(fresh, { context: { window: 200_000 }, rateLimits: [] })
+    const other = {
+      ...ledgerWith(1),
+      updatedAt: OCT_22 - 60_000,
+      engine: { rateLimits: [{ kind: 'five_hour', percentUsed: 23 }], rateLimitKinds: ['five_hour'] },
+    }
+    const month = buildMonthView('2026-10', [other], OCT_22)
+    expect(statusText({ ledger: measured, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06')
+  })
+
+  test('the pane says once why no rate limits show', solo('usage-meter'), () => {
+    const fresh = withEngine(newLedger({ sessionId: 's0', path: '/m/2026-10/s0.json', startedAt: OCT_22, cwd: 'C:/git/demo' }), {
+      context: { window: 200_000 },
+      rateLimits: [],
+    })
+    const rows = paneSections({
+      ledger: fresh,
+      month: null,
+      monthKey: '2026-10',
+      now: OCT_22 + 5000,
+      tzOffset: 0,
+      budget: 0,
+      ttl: '1h',
+      ttlSource: 'learned',
+      subagentTtl: '5m',
+      subagentTtlSource: 'default',
+      prices: LIST_PRICES,
+    }).flatMap(section => section.rows.map(rowText))
+    expect(rows.filter(row => row.startsWith('rate limits'))).toEqual([
+      'rate limits: none reported (only on Pro, Max and Ultra plans, or behind a gateway spend limit)',
+    ])
   })
 
   test('engine versus estimate says how far apart they are', solo('usage-meter'), () => {

@@ -4,6 +4,22 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.1.3] 2026-12-01: in step with the current engine
+
+From a check of the plugin against Claude Code's current docs. Nothing here uses an engine API newer than 2.1.311.
+
+### Fixed
+
+- usage-meter: off a subscription the status segment shows no rate limits, not another session's last figures; `/meter` says limits come only on Pro, Max and Ultra plans or behind a gateway spend limit.
+- usage-meter: retired Opus 4 and 4.1 are priced at their list price, 15/75/1.50, not the opus row's 5/25/0.50.
+
+### Changed
+
+- doctor: a "work seat" line points to what stops on a Team or Enterprise seat or with managed settings, which a mod cannot detect; the README and the lean-gate, usage-meter, handoff and fleet-skills pages say what.
+- status: Tare's status entry is cut at 200 characters, where the VS Code panel cuts it, so the count of dropped segments shows there. It was 240.
+- usage-meter: the price-tag option's text says which commands ask, as the sentinel already did.
+- docs: check-and-doctor gains "When Tare is not running" (`--safe-mode`, three crashes of the hooks worker, the rollout switch). usage-meter's page notes that fast-mode calls are priced at the normal rate, since a ledger entry cannot tell them apart.
+
 ## [1.1.2] 2026-12-01: fixes from an adversarial review
 
 Found by three review passes over the whole plugin. Each code fix has a test that failed first.

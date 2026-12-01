@@ -24,8 +24,12 @@ export const statusOrder = (catalogOrder: readonly string[]): string[] => [
   ...STATUS_RANK.filter(name => catalogOrder.includes(name)),
   ...catalogOrder.filter(name => !STATUS_RANK.includes(name)),
 ]
-/** The line is cut to this many characters; the engine draws the first 2000 on a terminal, but a status line is one row. */
-export const MAX_CHARS = 240
+/**
+ * The line is cut to this many characters. The engine draws the first 2000 on a terminal, where a status line is one
+ * row anyway; the VS Code panel cuts it at 200 characters or two rows (code.claude.com/docs/en/plugins/mods/interface,
+ * "Draw in the VS Code extension"). At 200 the composer makes the cut, at a segment, and keeps its ` +n`.
+ */
+export const MAX_CHARS = 200
 const ELLIPSIS = '…'
 /** A segment cut shorter than this is dropped instead (and counted in the `+n`). */
 const MIN_CUT = 8

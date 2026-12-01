@@ -67,7 +67,7 @@ The levers are smaller contexts (hand over near 150k tokens and keep state in fi
 - These are instructions; the model follows them or not. The thresholds are working defaults, soft by design.
 - `tare:lean-manager` relies on the session tools `get_usage`, `send_message`, `list_sessions` and `list_events`. Where a session lacks them, the manager cannot read a lane's context or message it.
 - The paths in the templates (`docs/handoffs/`, `docs/decisions/`, `STATUS.md`) are conventions; adapt them to your repository.
-- The five descriptions add about 1k characters to the skill listing in every session where they are on. While the feature is off (below the fleet level on `auto`, or set to `off`), they cost nothing.
+- The five descriptions add about 1k characters to the skill listing in every session where they are on. While the feature is off (below the fleet level on `auto`, or set to `off`), they cost nothing, except on a Team or Enterprise seat or with managed settings, where Claude Code's guard passes the listing filter by and they stay listed (a Skill call to one is still refused; [why](../../README.md#on-a-team-or-enterprise-seat)).
 - Desktop app: the skill listing has not been checked there yet; [`/tare check`](check-and-doctor.md) has a row for it.
 
 </details>

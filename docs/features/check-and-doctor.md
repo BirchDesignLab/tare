@@ -33,6 +33,17 @@ It comes with Tare; there is nothing separate to install. Both commands work at 
 
 The pane's own buttons: **Write results** (same as `/tare check results`), Clear, Close.
 
+## When Tare is not running
+
+If `/tare` is not a command, Tare's hooks module is not loaded, so neither command can answer. Claude Code turns installed mods off, Tare among them, in these cases:
+
+- **`--safe-mode` or `--bare`**: a session started with either runs no installed mod.
+- **The hooks worker crashed three times**: installed mods share one worker. If it stops three times and Claude Code cannot trace the stops to one mod, it unloads every mod that is not built in, with the line `hooks: mods that run in the hooks worker are off for this session: it crashed 3 times`. `/reload-plugins` loads them again. A crash traced to one mod unloads that mod alone (`<mod> was unloaded: it crashed the hooks worker`).
+- **The rollout switch**: Anthropic can turn installed mods off remotely. `claude plugin test`, run in your shell from a folder that holds no mod, says so (`the rollout switch served off`).
+- **Settings and policy**: `disableAllHooks`, an organization's `allowManagedModsOnly` or `allowManagedHooksOnly`, or a folder whose trust prompt you have not answered.
+
+To read the reason, start Claude Code with `--debug` and search the log for `hooks module tare`. [Troubleshoot a mod](https://code.claude.com/docs/en/plugins/mods/troubleshoot) lists every message.
+
 <details><summary><b>Settings</b></summary>
 
 None.
@@ -63,6 +74,7 @@ Results are kept in Tare's store by check and by surface (terminal or desktop, f
 | ledger | usage-meter's ledger folder (`usageMeterLedgerDir`, else `<Claude config dir>/usage-meter`) is writable |
 | old plugins | The separately installed plugins Tare replaces: still enabled, their hooks run beside Tare's |
 | prices | The date of the list-price table the cost figures use |
+| work seat | Always `ok`: a pointer, not a probe. On a Team or Enterprise login, or with managed settings, some of Tare's hooks do not run, and a mod cannot tell; it points to [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat) |
 
 </details>
 

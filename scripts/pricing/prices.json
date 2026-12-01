@@ -1,10 +1,11 @@
 {
-  "note": "List prices per million tokens (input, output, cache read). A cache write costs 1.25x input (5m TTL) or 2x (1h TTL). Checked against platform.claude.com/docs/en/about-claude/pricing on 11-30-26. Edit here, then run: node scripts/pricing/sync.mjs",
+  "note": "List prices per million tokens (input, output, cache read). A cache write costs 1.25x input (5m TTL) or 2x (1h TTL). Checked against platform.claude.com/docs/en/about-claude/pricing on 12-01-26. Edit here, then run: node scripts/pricing/sync.mjs",
   "rows": [
     { "match": "fable-5-2|mythos-5-2", "in": 8, "out": 40, "read": 0.2 },
     { "match": "fable-5-1|mythos-5-1", "in": 10, "out": 50, "read": 0.25 },
     { "match": "fable|mythos", "in": 10, "out": 50, "read": 1 },
     { "match": "opus-5-5", "in": 4, "out": 20, "read": 0.2 },
+    { "match": "opus-4(-[01])?(-\\d{8}|\\b(?!-\\d))", "in": 15, "out": 75, "read": 1.5 },
     { "match": "opus", "in": 5, "out": 25, "read": 0.5 },
     { "match": "sonnet-5-5", "in": 2, "out": 10, "read": 0.1 },
     { "match": "sonnet-5\\b", "in": 2, "out": 10, "read": 0.2 },

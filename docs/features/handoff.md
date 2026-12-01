@@ -81,6 +81,7 @@ In `/config`, under tare. The rows show while handoff is on.
 - Write again overwrites the file and there is no Discard: remove an unwanted file by hand.
 - The date in the file name comes from the model on the fork path (today's date in its context) and from the machine's clock and time zone on the transcript path.
 - Prices come from Tare's list prices; a model no row matches is priced as Opus 5.5 and its figure reads `est.`.
+- **On a Team or Enterprise seat**, or with managed settings, Claude Code's guard passes handoff's `session.compact` and `classic.SessionStart` hooks by: compaction is Claude Code's own (no handoff-shaped summary, no span saved for recall) and the cold-resume toast does not show. `/handoff` itself works. See [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat).
 - Desktop app: not yet checked by eye (the pane, Start fresh, Write again, the fork path); `/tare check` walks the pane and toasts with sample data. The app has its own hand-off to a new session, which overlaps.
 - VS Code draws no mod UI.
 

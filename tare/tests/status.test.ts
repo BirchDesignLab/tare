@@ -31,10 +31,15 @@ describe('compose', () => {
   })
 
   test('within the limit the line is whole', () => {
-    const a = 'a'.repeat(100)
-    const b = 'b'.repeat(100)
+    const a = 'a'.repeat(98)
+    const b = 'b'.repeat(99)
     expect(compose(segs([['usage-meter', a], ['radar', b]]), ORDER)).toBe(`${a}${SEPARATOR}${b}`)
-    expect(MAX_CHARS).toBeGreaterThanOrEqual(200 + SEPARATOR.length)
+  })
+
+  test('the limit is the VS Code panel\'s 200, so the composer makes the cut and its +n is kept', () => {
+    expect(MAX_CHARS).toBe(200)
+    const line = compose(segs([['usage-meter', 'a'.repeat(120)], ['lean-gate', 'c'.repeat(70)], ['radar', 'b'.repeat(60)]]), ORDER)
+    expect(line).toBe(`${'a'.repeat(120)}${SEPARATOR}${'c'.repeat(70)} +1`)
   })
 
   test('past the limit the segment that does not fit is cut and the rest counted', () => {

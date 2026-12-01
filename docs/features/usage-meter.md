@@ -67,7 +67,7 @@ In `/config`, under tare. The rows show while the usage meter is on.
 
 **Spend** is the list-price equivalent, with the cost the engine reports kept beside it. A resumed session adds the engine's figure from its earlier processes (the engine counts each process from zero). A model no price row matches is priced as Opus 5.5; the first call on such a model says so once in a toast, so its figures read as estimates. `usageMeterPriceOverrides` sets a real price.
 
-**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits, and the cache's minutes left once the context is over 20k.
+**The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits, and the cache's minutes left once the context is over 20k. Claude Code reports rate limits only on Pro, Max and Ultra plans, or behind a gateway spend limit; elsewhere the segment leaves them out and the `/meter` pane says why. Until a session's first measure, the segment shows the limits another session last saw.
 
 **The band** shows only when something needs action, one toast per crossing, and Hide dismisses a row until it crosses again:
 - context past the handover line, with **Hand off** when the handoff feature is on (it runs handoff directly);
@@ -106,13 +106,15 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 <details><summary><b>Limits</b></summary>
 
 - The estimate and the engine's figure can differ by a few percent per session. Quote the engine's figure where it exists.
+- Fast mode is priced at the normal rate in the estimate: the usage a call reports does not say it ran in fast mode, which costs twice the normal rate on Fable 5.2, Mythos 5.2, Opus 5.5 and Opus 5. The engine's figure includes it, so with `/fast` on the two part further.
 - Rebuild causes are likely, not certain: tools and system prompt are compared as hashes; a cause the engine keeps to itself reads `unknown`.
+- **On a Team or Enterprise seat**, or with managed settings, Claude Code's guard passes the meter's `prompt.compose` and `session.compact` hooks by: no rebuild is named `tools changed`, `system prompt changed` or `compaction`, and carry is not reset after a compaction, so `/meter waste` counts it too high. See [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat).
 - The keeper can ping only its own session, and only while its process runs. A resumed session has nothing to fork until its first turn.
 - In a terminal on the 1h TTL, Claude Code's own idle compaction may act before the keeper; turn `idleCompaction` off to let the keeper hold the cache.
 - The budget stop ends the main turn and its running tools; a background subagent or shell started earlier may keep spending (counted, not stopped). A reload restarts its count.
 - A receipt counts calls made while the turn ran, so a background agent's calls land in whichever turn is running. Keeper pings and `/meter ask` are left out.
 - `/meter ask` sees only the ledgers, not transcripts: it answers what, when and where, not which prompt.
-- A long status entry is cut from the right at 240 characters; the meter's segment leads, so it is the last to go.
+- A long status entry is cut from the right at 200 characters, where the VS Code panel cuts it too; the meter's segment leads, so it is the last to go. A narrow VS Code panel also stops at two rows.
 - In a terminal the pane opens inline above the prompt; focus it (click, or ctrl+x tab) and scroll with the arrows.
 - Desktop app: the status entry (in the footer's popover), the band and `/meter` were seen working there before the meter joined Tare; `/tare check` walks each surface again. `$.ui.notify` reaches no surface there, so the budget-stop notice falls back to a toast. A session has no process after an app restart until its first prompt (`keeper off (no process)`). The model picker is not a command, so it gets no price tag; the rebuild is still named afterwards.
 - VS Code draws no mod UI.
