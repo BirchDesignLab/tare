@@ -508,6 +508,25 @@ test('an old v1 store does not turn the old tiering-guard plugin on: tiering is 
   expect((await $.agent.offer(TIERING_AGENT)).isOffered).toBe(true)
 })
 
+// The store is one file for every session. A session that loaded the list earlier must not write its old copy back.
+test("/lean changes the stored list as it stands now: another session's change since this one loaded is kept", solo('lean-gate'), async ($, on) => {
+  // Above the store in memory: what another session wrote since, and what this session writes.
+  let theirs: unknown
+  let written: unknown
+  on('store.get', {}, (_, e, next) => (e.key === 'on' && theirs !== undefined ? { value: theirs } : next(e)))
+  on('store.set', {}, (_, e, next) => {
+    if (e.key === 'on') written = e.value
+    return next(e)
+  })
+  world(on, { store: { on: { global: [], repos: {}, off: { global: [], repos: {} } }, defaults: DEFAULTS_VERSION } })
+  await $.session.start(START)
+  await $.command.run(lean('list'))
+  // Another session turns a plugin on everywhere.
+  theirs = { global: ['plugin:other'], repos: {}, off: { global: [], repos: {} } }
+  await $.command.run(lean('on plugin:caveman all'))
+  expect([...(written as { global: string[] }).global].sort()).toEqual(['plugin:caveman', 'plugin:other'])
+})
+
 const oldSiblingAgent = (plugin: string, provenance: string) => ({
   agent: `${plugin}:helper`,
   description: 'A helper.',

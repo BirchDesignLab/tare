@@ -56,7 +56,7 @@ export const TRANSCRIPT_SYSTEM = "You write a coding session's handoff from its 
 export const COMPACT_GUIDE = [
   'Shape the summary as a handoff: the state (branch, commits, versions, what passes), what was built or changed, what was checked and what was not, what was learned, what is open, and the next step.',
   'Keep exact paths, commit hashes, test counts, numbers and error texts.',
-  'End with this line: "The transcript before this compaction is saved; mcp__tare__recall searches it."',
+  'End with this line: "The transcript before this compaction is saved; mcp__tare__recall searches it (load it through ToolSearch if it is not among your tools)."',
 ].join(' ')
 
 /** The file name the reply asked for (`MM-DD-YY-slug`) and the file's text without that line or a wrapping fence. */

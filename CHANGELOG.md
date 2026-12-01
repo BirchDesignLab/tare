@@ -15,6 +15,8 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 - papercut: the waste hints no longer see an Edit rescue's own retry. They counted it as a second Edit in the same response, so a rescued Edit never counted towards the lone-edit hint and ended the streak; it now counts as the one Edit the model made, as the page said. A test pins it.
 - Prices: Fable 5.2 and Mythos 5.2 have their own row. They were priced as Fable 5, so the usage meter, the handoff offer and the tiering guard's fan-out estimate read too high on them. The table was checked against the pricing page on 11-30-26, and the `fable` alias now means Fable 5.2.
 - usage-meter: the monthly report names the date the price table was taken instead of a fixed one.
+- lean-gate: `/lean on`, `off`, `defer`, `front` and `trim` change the stored list as it stands, not the copy the session loaded at its start. A session open since before another session's `/lean` change wrote its old list back and undid it for every later session.
+- handoff: the recall tool is registered deferred after a session's first compaction. Registered in front, it changed the tool list mid-session, so the cached system and tools prefix was written again once in every session that compacted.
 
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 

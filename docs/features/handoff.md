@@ -14,7 +14,7 @@ Level: **flow** · on by default at that level and above · override with the `h
 | Hand off button | On usage-meter's handover alert: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
 | Toasts | When saved, or on a cold resume: `resumed cold at 210k: the first prompt writes it again, about $1.05.` |
 | Hand off instead | `Hand off instead` in usage-meter's ask before a prompt into a cold cache; writes from the transcript. |
-| Recall tool | After a compaction, searches what it summarized away: `mcp__tare__recall` with `query: "port 8443 error"` |
+| Recall tool | After a compaction, searches what it summarized away: `mcp__tare__recall` with `query: "port 8443 error"`. Registered deferred after a session's first compaction (it loads through ToolSearch), so the tool list in front, and the cache built on it, stays as it was; in front from the start of a resumed session that already has saved spans |
 
 ## What it saves
 

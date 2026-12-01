@@ -83,7 +83,12 @@ async function sampleIn($: Engine, dir: string): Promise<Sample | undefined> {
   return typeof text === 'string' ? { name, text } : undefined
 }
 
-async function registerRecall($: Engine): Promise<void> {
+/**
+ * Registers the recall tool. At session start it goes in front: the first request has no cache to lose. After a
+ * compaction mid-session it is deferred (named only, loaded through ToolSearch): a tool added in front changes the
+ * tool list, and the cached system and tools prefix would be written again.
+ */
+async function registerRecall($: Engine, isDeferred: boolean): Promise<void> {
   if (isRecallOn || !cfg.recall) return
   await $.tool.register({
     name: 'recall',
@@ -97,7 +102,7 @@ async function registerRecall($: Engine): Promise<void> {
       },
       required: ['query'],
     },
-    isDeferred: false,
+    isDeferred,
   })
   isRecallOn = true
 }
@@ -110,7 +115,7 @@ async function start($: Engine): Promise<void> {
     argumentHint: '[transcript | open | demo <id>]',
   })
   // A resumed session that compacted before: its saved spans are searchable again.
-  if (cfg.recall && (await listed($, await spanDir($))).length > 0) await registerRecall($)
+  if (cfg.recall && (await listed($, await spanDir($))).length > 0) await registerRecall($, false)
   tzOffset = await readTzOffset($, await $.clock.now()).catch(() => undefined)
 }
 
@@ -403,7 +408,7 @@ export const register: Feature = (on, options, ctx) => {
         `${dir}/${stamp}.md`,
         spanText({ at: new Date(now).toISOString(), trigger: e.trigger, summary: compacted.messages[0]?.text ?? '', messages: e.messages }),
       )
-      await registerRecall($)
+      await registerRecall($, true)
     })
 
     return compacted

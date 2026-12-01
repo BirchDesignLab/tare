@@ -239,13 +239,14 @@ test('a compaction leaves the summary and its span in a file; a resumed session 
   world(on, files, [], [], true)
   const registered: string[] = []
   on('tool.register', (_, e) => {
-    registered.push(e.name)
+    registered.push(`${e.name} ${e.isDeferred === true ? 'deferred' : 'in front'}`)
 
     return { value: { tool: `mcp__tare__${e.name}` } }
   })
 
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
-  expect(registered).toEqual(['recall'])
+  // At session start the first request has no cache to lose: the tool goes in front.
+  expect(registered).toEqual(['recall in front'])
   const results: string[] = []
   // The mod registers the tool at run time; the declared MCP tools the type-check reads do not name it.
   type CallInput = Parameters<typeof $.tool.call>[0]
@@ -254,6 +255,26 @@ test('a compaction leaves the summary and its span in a file; a resumed session 
   }
   expect(results[0]).toContain('lean-gate fails closed on MCP calls')
   expect(results[1]).toBe('No passage matches "zebra" in 1 saved compaction. Try other words.')
+})
+
+// A tool added in front mid-session changes the tool list, and the cached system and tools prefix is written again.
+test('the first compaction of a session registers recall deferred, so the tool list in front stays as it was', solo('handoff'), async ($, on) => {
+  const files = new Map<string, string>()
+  mock.clock(on, { now: OCT_23 })
+  world(on, files, [], [], true)
+  const registered: string[] = []
+  on('tool.register', (_, e) => {
+    registered.push(`${e.name} ${e.isDeferred === true ? 'deferred' : 'in front'}`)
+
+    return { value: { tool: `mcp__tare__${e.name}` } }
+  })
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'Summary: radar built.', toolUses: [] }] }) as never)
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  expect(registered).toEqual([])
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'build radar', toolUses: [] }] } as never)
+  expect(registered).toEqual(['recall deferred'])
+  expect([...files.keys()].some(p => p.startsWith(`${SPANS}/`))).toBe(true)
 })
 
 test('a resume past the TTL on a big context says what the rebuild costs and offers /handoff', solo('handoff'), async ($, on) => {
