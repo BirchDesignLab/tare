@@ -1,24 +1,83 @@
 # Changelog
 
-- radar: only the session with a stake gets a turn of its own. A session gains a stake by pushing, by creating, marking ready or reopening a PR, by committing (that commit's CI), or with the new `/radar watch` (`/radar watch off` drops it). The stake lasts `radarStakeHours` (4 by default). Every other open session of the project hears the news beside its next prompt or on its next tool result, with no turn started and no notification, so N open sessions no longer mean N wake-ups and N notifications. A PR merged or closed never starts a turn; it ends the stake (and a merge or close this session did itself is not reported back to it). Even with a stake there is no wake-up after `radarWakeIdleMinutes` (60) since your last prompt or while the context is over `radarWakeContextK` thousand tokens (150). A wake-up turn no longer counts as your activity for the away and idle clocks. The one-time note waits until the session has a stake. A prompt that carries an event line no longer also gets a "repo now" line saying the same. `/radar` shows the stake. The version moves to 1.1.0 for the changed default. With no stake, at most the six newest events wait for the next prompt.
 All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, versioned in `tare/.claude-plugin/plugin.json`. Entries before it list the versions of the twelve separate plugins it replaced. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.1.2] 2026-12-01: fixes from an adversarial review
+
+Found by three review passes over the whole plugin. Each code fix has a test that failed first.
+
+### Fixed
+
+- fleet-skills: a manager's message is a ruling inside a lane's scope, not the developer's word. `lean-lane-message` and `lean-manager` said it carried the developer's authority with no condition, against the manager skill's own rule that a peer message cannot grant a push. It now approves a push only where the developer said so in that lane's own chat, and never a merge, a force push, a deletion or work outside the scope. The base branch is read from `origin/HEAD` instead of assumed to be `main`; a second handoff of one lane on one day gets its own file; a STATUS row belongs to the session that wrote it.
+- lean-gate: the MCP and Skill gates fail closed with usage-meter on too. The meter's tool.call observer was the outermost hook, so a throwing check let the call through. A Skill call naming no skill is now refused.
+- radar: a `/clear` (handoff's Start fresh runs one) no longer stops radar for the rest of the process. The old conversation's stake, waiting news and told notes go with it; the new one hears the repo beside its first prompt.
+- radar: the model's `git status` is never answered from a read that started before the session's last write. A read already under way is waited for; if it is still older, the real command runs.
+- radar: a subagent's `git status` and polls run for real. A subagent with worktree isolation was answered from the main checkout.
+- radar: comments from bot accounts (logins ending `[bot]`) on a staked PR are news beside the next prompt but never start a turn on their own. CI finishing still wakes.
+- radar: a first gh or az check that fails in passing (offline, a timeout) is tried again with backoff instead of turning the PR watch off until reload; `/radar` says why meanwhile. Only gh missing, signed out, or a failure az names is final.
+- radar: a commit stake matches a short sha (7 characters at least), so CI on a commit the engine reported short wakes the session.
+- shadow-undo: a snap back never touches a path its snapshot left out. A file over the size cap that later shrank under it used to be deleted.
+- shadow-undo: a nested git repository, or a submodule with changes inside, left out of a snapshot is now said in its commit, on its pane row and in the snap back's answer, and a snap back leaves it alone. It used to be left out with no word. Their contents are still not snapshotted.
+- shadow-undo: `sort -o`, `uniq in out`, `gh pr merge` and `gh repo sync` now take a snapshot first.
+- inbox-batcher: what a manager holds is kept in the store by session id, so an exit, a crash or a resume no longer loses messages the senders were told were taken; they come back at that session's next start and go as a digest.
+- sdd: a run's work files are its own. The default work folder carries a hash of the repo's and the plan's paths, so two plans named alike or two clones with one folder name no longer share it. Briefs, reports and review files carry the run label, so `--label` really is a separate run, and a fixer reads only its own run's reviews. A run started earlier resumes from its kept args file; re-run `/sdd install` in each repo to get the change.
+- sdd: a ledger line names its run, `[<label>@<base>]`, so an equal line from another plan or a fresh run is no longer dropped as a duplicate. append-ledger takes turns through a lock file, so two appenders at once lose no line.
+- sdd: a commit another session makes in the same checkout stops the run at `precondition:verifyHead` instead of joining the task's range or the next task's base. One beneath an agent's own commit is still not caught.
+- usage-meter: typing pings a 5m cache only in its last minute. Before, nearly every prompt under keeper `auto` sent a ping just before a prompt that would have read the cache anyway.
+- usage-meter: a keeper stopped for the gap sends no typing ping either.
+- usage-meter: a keeper ping that fails stops the keeper for the gap, instead of retrying about every 20 seconds until the cache went cold.
+- usage-meter: one rewrite after a pause no longer teaches every session 5m. It takes two pauses in a session with no other cause named.
+- usage-meter: after a budget stop, a slash command you type counts as going on.
+
+### Changed
+
+- SECURITY.md and the README's "What goes out" name `az` (radar and `/tare doctor` on an Azure DevOps repo) and the turns nobody typed: radar's wake-up and inbox-batcher's digest.
+- sdd: the docs say `maxAgents` caps each task, so a wave's worst case is the sum of its tasks' caps plus one verifyHead per boundary.
+- inbox-batcher: the page no longer says messages held during a long turn go at its end: a message that arrives mid-turn was never held.
+- This file: the entries shipped as 1.0.1 to 1.1.1 sat under Unreleased, and 1.1.0's sat above the title paragraph. Each now has its version's heading.
+
+## [1.1.1] 2026-11-30
+
+### Fixed
+
+- usage-meter: a Keep warm gets its 12 pings once. They were counted per idle gap, and any main-thread call ended the gap, so a turn nobody typed (a radar wake-up, an inbox digest) handed a session nobody came back to another 12, up to the daily cap, every day.
+
+## [1.1.0] 2026-11-30
+
+### Changed
+
+- radar: only the session with a stake gets a turn of its own. A session gains a stake by pushing, by creating, marking ready or reopening a PR, by committing (that commit's CI), or with the new `/radar watch` (`/radar watch off` drops it). The stake lasts `radarStakeHours` (4 by default). Every other open session of the project hears the news beside its next prompt or on its next tool result, with no turn started and no notification, so N open sessions no longer mean N wake-ups and N notifications. A PR merged or closed never starts a turn; it ends the stake (and a merge or close this session did itself is not reported back to it). Even with a stake there is no wake-up after `radarWakeIdleMinutes` (60) since your last prompt or while the context is over `radarWakeContextK` thousand tokens (150). A wake-up turn no longer counts as your activity for the away and idle clocks. The one-time note waits until the session has a stake. A prompt that carries an event line no longer also gets a "repo now" line saying the same. `/radar` shows the stake. The version moves to 1.1.0 for the changed default. With no stake, at most the six newest events wait for the next prompt.
+
+## [1.0.3] 2026-11-30
+
+### Fixed
+
+- lean-gate: `/lean on`, `off`, `defer`, `front` and `trim` change the stored list as it stands, not the copy the session loaded at its start. A session open since before another session's `/lean` change wrote its old list back and undid it for every later session.
+- handoff: the recall tool is registered deferred after a session's first compaction. Registered in front, it changed the tool list mid-session, so the cached system and tools prefix was written again once in every session that compacted.
+
+## [1.0.2] 2026-11-30
+
+### Changed
+
+- The analysis scripts and the context-bands probe read prices from `scripts/pricing/prices.json` through `scripts/pricing/load.mjs`; each carried its own copy of the table, and the probe's had fallen behind (no Sonnet 5 or Haiku 5.5 rows).
+
+### Fixed
+
+- Prices: Fable 5.2 and Mythos 5.2 have their own row. They were priced as Fable 5, so the usage meter, the handoff offer and the tiering guard's fan-out estimate read too high on them. The table was checked against the pricing page on 11-30-26, and the `fable` alias now means Fable 5.2.
+- usage-meter: the monthly report names the date the price table was taken instead of a fixed one.
+
+## [1.0.1] 2026-11-30
 
 ### Changed
 
 - Docs and code comments describe the one plugin; CONTRIBUTING.md is rewritten and `tare/hooks/features/README.md` is now "How a feature is built". The handoff-fork and fork-refresh probe scripts default to the current folder's Claude Code project folder.
 - Removed the catalog's `isPorted` field and `/tare`'s "not ported yet" note: every feature has had its hooks module since 1.0.0, so neither could show.
-- The analysis scripts and the context-bands probe read prices from `scripts/pricing/prices.json` through `scripts/pricing/load.mjs`; each carried its own copy of the table, and the probe's had fallen behind (no Sonnet 5 or Haiku 5.5 rows).
 
 ### Fixed
 
 - papercut: the waste hints no longer see an Edit rescue's own retry. They counted it as a second Edit in the same response, so a rescued Edit never counted towards the lone-edit hint and ended the streak; it now counts as the one Edit the model made, as the page said. A test pins it.
-- Prices: Fable 5.2 and Mythos 5.2 have their own row. They were priced as Fable 5, so the usage meter, the handoff offer and the tiering guard's fan-out estimate read too high on them. The table was checked against the pricing page on 11-30-26, and the `fable` alias now means Fable 5.2.
-- usage-meter: the monthly report names the date the price table was taken instead of a fixed one.
-- lean-gate: `/lean on`, `off`, `defer`, `front` and `trim` change the stored list as it stands, not the copy the session loaded at its start. A session open since before another session's `/lean` change wrote its old list back and undid it for every later session.
-- handoff: the recall tool is registered deferred after a session's first compaction. Registered in front, it changed the tool list mid-session, so the cached system and tools prefix was written again once in every session that compacted.
-- usage-meter: a Keep warm gets its 12 pings once. They were counted per idle gap, and any main-thread call ended the gap, so a turn nobody typed (a radar wake-up, an inbox digest) handed a session nobody came back to another 12, up to the daily cap, every day.
 
 ## [1.0.0] 2026-11-30: Tare 1.0.0, one plugin, three levels
 

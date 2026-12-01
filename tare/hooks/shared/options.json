@@ -2,7 +2,7 @@
   "cacheTtl": {
     "type": "string",
     "title": "Main-thread cache TTL",
-    "description": "One setting for the usage meter and handoff. auto: the CLAUDE_CODE_PROMPT_CACHE_TTL variable or the promptCacheTtl setting, else what the usage meter learned from the first idle gap over 5 minutes (handoff takes 1h until then).",
+    "description": "One setting for the usage meter and handoff. auto: the CLAUDE_CODE_PROMPT_CACHE_TTL variable or the promptCacheTtl setting, else what the usage meter learned from idle gaps over 5 minutes: 1h from one cache read after a gap, 5m from two rewrites with no other cause (handoff takes 1h until then).",
     "default": "auto",
     "options": [
       "auto",
