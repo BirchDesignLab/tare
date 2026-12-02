@@ -93,23 +93,37 @@ describe('a build that refuses part of a look', () => {
     return { engine, tried, logs }
   }
 
-  test('a sound it will not take: set again without the sound, style kept', async () => {
+  test('a style it will not take: set again without the style, the sound kept', async () => {
+    const { engine, tried, logs } = themeOf(a => a.style !== undefined)
+    expect((await setWithFallback(engine, args))?.isDrawn).toBe(true)
+    expect(tried.map(a => [a.sound !== undefined, a.style !== undefined])).toEqual([
+      [true, true],
+      [true, false],
+    ])
+    expect(logs.join('\n')).toContain('theme.set refused (whole)')
+  })
+
+  test('a sound it will not take: without the style first (still refused), then without the sound, the style kept', async () => {
     const { engine, tried } = themeOf(a => a.sound !== undefined)
     expect((await setWithFallback(engine, args))?.isDrawn).toBe(true)
     expect(tried.map(a => [a.sound !== undefined, a.style !== undefined])).toEqual([
       [true, true],
+      [true, false],
       [false, true],
     ])
   })
 
-  test('a style it will not take either: then without both', async () => {
-    const { engine, tried } = themeOf(a => a.sound !== undefined || a.style !== undefined)
+  test('both refused: then neither, and each refusal is logged by the part left out', async () => {
+    const { engine, tried, logs } = themeOf(a => a.sound !== undefined || a.style !== undefined)
     expect((await setWithFallback(engine, args))?.isDrawn).toBe(true)
     expect(tried.map(a => [a.sound !== undefined, a.style !== undefined])).toEqual([
       [true, true],
+      [true, false],
       [false, true],
       [false, false],
     ])
+    const text = logs.join('\n')
+    for (const name of ['whole', 'without the style', 'without the sound']) expect(text).toContain(`theme.set refused (${name})`)
   })
 
   test('a plain look is tried once; when even that is refused, nothing is set and nothing throws', async () => {

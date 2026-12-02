@@ -243,3 +243,40 @@ describe('the scene', () => {
     expect(alt('over')).toContain('past the 300k line')
   })
 })
+
+describe('the specimen label', () => {
+  type Vector = { viewBox: number; slice: readonly [number, number, number, number]; paths: { d: string; color: string; strokeWidth?: number }[] }
+  const vector = (): Vector => {
+    const user = meniscus.themeArgs(STATES.warm as LookState).style?.UserMessage as { fill?: { vector: Vector } }
+
+    return user.fill?.vector as Vector
+  }
+
+  test('its stretched middle has width: the insets leave a column and a row to stretch', () => {
+    const { viewBox, slice } = vector()
+    const [top, right, bottom, left] = slice
+    expect(viewBox - left - right).toBeGreaterThan(0)
+    expect(viewBox - top - bottom).toBeGreaterThan(0)
+  })
+
+  test('each ornament sits in its corner: the band in the left column, the ticks in the top right, none in the middle', () => {
+    const { viewBox, slice, paths } = vector()
+    const [top, right, , left] = slice
+    const band = paths.find(p => p.color === '#26a482')
+    // the band's horizontal runs (H) all end inside the left column
+    const runs = [...(band?.d.matchAll(/H(\d+(\.\d+)?)/g) ?? [])].map(m => Number(m[1]))
+    expect(runs.length).toBeGreaterThan(0)
+    expect(Math.max(...runs)).toBeLessThanOrEqual(left)
+    // the ticks: x in the right column, y in the top row (each tick is `M x y V y2`)
+    const ticks = paths.find(p => p.color === 'border-stronger')
+    const all = (ticks?.d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number)
+    const xsOf = all.filter((_, i) => i % 3 === 0)
+    const ysOf = all.filter((_, i) => i % 3 !== 0)
+    expect(Math.min(...xsOf)).toBeGreaterThanOrEqual(viewBox - right)
+    expect(Math.max(...ysOf)).toBeLessThanOrEqual(top)
+  })
+
+  test('the band is Viridian itself, a mid tone that reads on both modes', () => {
+    expect(vector().paths.some(p => p.color === '#26a482')).toBe(true)
+  })
+})

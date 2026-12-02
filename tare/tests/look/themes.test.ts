@@ -92,3 +92,76 @@ for (const id of THEME_IDS) {
     })
   })
 }
+
+// The resting gauge, S12: each look may draw its own, and the shared ruler stands in for a look that does not.
+describe('the resting gauge, when a theme has one', () => {
+  const pairOf = (id: (typeof THEME_IDS)[number]) => ({ light: THEMES[id].palette('light'), dark: THEMES[id].palette('dark') })
+  const tags = (source: string): string[] => source.match(/<[a-zA-Z][^>]*>/g) ?? []
+  const classes = (tag: string): string[] => (/class="([^"]*)"/.exec(tag)?.[1] ?? '').split(/\s+/)
+
+  for (const id of THEME_IDS) {
+    const theme = THEMES[id]
+    if (theme.gauge === undefined) continue
+    const gauge = theme.gauge
+
+    test(`${id}: one Svg with the number in its alt, finished, small, pure, and sized for the band row`, () => {
+      for (const [name, state] of Object.entries(STATES)) {
+        const node = gauge(state, pairOf(id))
+        expect(node.type, name).toBe('Svg')
+        if (node.type !== 'Svg') continue
+        const { source, alt, width, height } = node.props
+        expect(source.startsWith('<svg') && source.endsWith('</svg>'), name).toBe(true)
+        expect(source.length, name).toBeLessThan(12_000)
+        expect(source, name).not.toMatch(/slice|<image|href|<script|<foreignObject|<!--|CDATA|@font-face/i)
+        expect(source, name).not.toMatch(/=[^"'\s>]/)
+        expect(alt, name).toMatch(/\d+k/)
+        expect(width, name).toBeGreaterThan(0)
+        expect(height, name).toBeLessThanOrEqual(30)
+      }
+      expect(gauge(STATES.warm as LookState, pairOf(id))).toEqual(gauge(STATES.warm as LookState, pairOf(id)))
+      expect(gauge(STATES.warm as LookState, pairOf(id))).not.toEqual(gauge(STATES.over as LookState, pairOf(id)))
+    })
+
+    test(`${id}: both modes' colors ride in its own style, and the app's mode picks`, () => {
+      const node = gauge(STATES.warm as LookState, pairOf(id))
+      if (node.type !== 'Svg') throw new Error('not an Svg')
+      expect(node.props.source).toContain('prefers-color-scheme: dark')
+      expect(node.props.source).toContain(theme.palette('light').danger)
+      expect(node.props.source).toContain(theme.palette('dark').danger)
+    })
+
+    test(`${id}: the normal level is never red or accent colored; red is the line mark and what is past it`, () => {
+      const under = gauge({ ...EMPTY_STATE, ctx: 100_000, calls: [60_000, 80_000, 100_000] }, pairOf(id))
+      const over = gauge({ ...EMPTY_STATE, ctx: 332_000, over: true, calls: [300_000, 332_000] }, pairOf(id))
+      if (under.type !== 'Svg' || over.type !== 'Svg') throw new Error('not an Svg')
+      for (const tag of tags(under.props.source)) {
+        const cls = classes(tag).join(' ')
+        expect(`${tag} ${/accent/.test(cls)}`).toBe(`${tag} false`)
+        if (/danger/.test(cls)) expect(`${tag} ${classes(tag).includes('ln')}`).toBe(`${tag} true`)
+      }
+      // past the line the drawing does go red, beyond the mark itself
+      expect(tags(over.props.source).some(tag => /danger/.test(classes(tag).join(' ')) && !classes(tag).includes('ln'))).toBe(true)
+    })
+  }
+
+  test('the three looks draw three different gauges for one state', () => {
+    const sources = THEME_IDS.map(id => {
+      const node = THEMES[id].gauge?.(STATES.warm as LookState, pairOf(id))
+
+      return node?.type === 'Svg' ? node.props.source : ''
+    })
+    expect(new Set(sources).size).toBe(THEME_IDS.length)
+  })
+
+  test("Meniscus's is a hairline, Thermal's posterized 50k bands with dots by day, Balance's a small dial", () => {
+    const source = (id: (typeof THEME_IDS)[number]) => {
+      const node = THEMES[id].gauge?.({ ...EMPTY_STATE, ctx: 214_000 }, pairOf(id))
+
+      return node?.type === 'Svg' ? node.props.source : ''
+    }
+    expect(source('meniscus')).toMatch(/hairline/)
+    expect((source('thermal').match(/class="b\d/g) ?? []).length).toBe(5)
+    expect(source('thermal')).toContain('<pattern')
+    expect(source('balance')).toContain('<circle')
+  })
+})

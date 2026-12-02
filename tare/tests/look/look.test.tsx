@@ -5,7 +5,9 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { MINUTE, NOW, PANE, BAND, START, TERMINAL, backdrop, ledger, tare, world } from './world'
-import { paletteOf } from '../../hooks/features/look/active'
+import { CHECKS } from '../../hooks/check'
+import { gaugeOf } from '../../hooks/features/look/active'
+import { EMPTY_STATE } from '../../hooks/features/look/types'
 import { solo } from '../solo'
 
 const LOOK = (look: string) => solo('look', { theme: look })
@@ -82,11 +84,21 @@ describe('setting it again', () => {
     // Quiet again for an hour.
     await clock.advance(60 * MINUTE)
     expect(w.sets).toHaveLength(3)
-    // A new call warms it and the line is crossed: one set for the change.
+    // A new call warms it: one set for the change.
     const later = NOW + 130 * MINUTE
     w.ledger = ledger({ ctx: 320_000, cacheAt: later, ttl: '1h' })
     await clock.advance(MINUTE)
     expect(w.sets).toHaveLength(4)
+  })
+
+  test('the line crossed alone sets nothing (no look changes its colors or sound there)', LOOK('balance'), async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const w = world(on)
+    w.ledger = ledger({ ctx: 100_000, cacheAt: NOW, ttl: '1h' })
+    await $.session.start(START)
+    w.ledger = ledger({ ctx: 320_000, cacheAt: NOW, ttl: '1h' })
+    await clock.advance(5 * MINUTE)
+    expect(w.sets).toHaveLength(1)
   })
 
   test('throttled: a second change inside a minute waits for the next tick after the minute', LOOK('balance'), async ($, on) => {
@@ -97,8 +109,8 @@ describe('setting it again', () => {
     await $.session.start(START)
     await clock.advance(5 * MINUTE)
     expect(w.sets).toHaveLength(3)
-    // The line is crossed before the next tick, 30 s after that set: inside the minute, so it waits.
-    w.ledger = ledger({ ctx: 310_000, cacheAt: NOW, ttl: '5m' })
+    // A new call warms it 30 s after that set: inside the minute, so it waits.
+    w.ledger = ledger({ ctx: 100_000, cacheAt: NOW + 5 * MINUTE + 30_000, ttl: '5m' })
     await clock.advance(30_000)
     expect(w.sets).toHaveLength(3)
     // The tick a minute after the set sets it.
@@ -260,23 +272,36 @@ describe('the Look pane', () => {
     await warned.unmount()
   })
 
-  test("Tare's own trees take hex from the showing look's palette, and ThemeKeys (no color) when none shows", LOOK('balance'), async ($, on) => {
-    mock.clock(on, { now: NOW })
-    world(on)
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect((await ui.find({ type: 'Text', text: /^Look$/ }))?.props?.color).toBe(paletteOf('balance', 'dark')?.ink)
-    await ui.unmount()
-  })
-
-  test("no color of Tare's look while another plugin's look stands", LOOK('balance'), async ($, on) => {
+  test("the pane uses ThemeKeys only, never one mode's hex, while a look shows (light mode stays readable)", LOOK('balance'), async ($, on) => {
     mock.clock(on, { now: NOW })
     const w = world(on)
-    w.owner = 'neon'
     await $.session.start(START)
-    const other = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect((await other.find({ type: 'Text', text: /^Look$/ }))?.props?.color).toBeUndefined()
-    await other.unmount()
+    for (const owner of [null, 'neon'] as const) {
+      w.owner = owner
+      const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+      const hex = /^#[0-9a-f]{3,8}$/i
+      for (const type of ['Text', 'Box'])
+        for (const el of await ui.findAll({ type })) {
+          for (const key of ['color', 'borderColor', 'backgroundColor']) {
+            const value = (el.props as Record<string, unknown> | undefined)?.[key]
+            expect(`${type} ${key} ${typeof value === 'string' && hex.test(value)}`).toBe(`${type} ${key} false`)
+          }
+        }
+      await ui.unmount()
+    }
+  })
+
+  test('Keep, through the guarded press, still toasts what it kept', LOOK('none'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on)
+    await $.session.start(START)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.press({ key: 'try-balance' })
+    await ui.unmount()
+    const trying = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await trying.press({ key: 'keep-balance' })
+    expect(w.toasts).toContain('look kept: Balance.')
+    await trying.unmount()
   })
 
   test('the pane draws on mobile too', LOOK('none'), async ($, on) => {
@@ -334,6 +359,29 @@ describe('the Backdrop', () => {
     await clock.advance(30_000)
     const ui = await $.ui.mount({ ...backdrop('thermal'), surface: 'desktop' })
     expect((await ui.find({ type: 'Svg' }))?.props?.alt).toBe('Context 332k, 32k past the 300k line; cache warm (60 min to cold)')
+    await ui.unmount()
+  })
+})
+
+describe('the Backdrop, fresh', () => {
+  test('minutes to cold come from the cold time and the clock, not the last published step', LOOK('balance'), async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const w = world(on)
+    w.ledger = ledger({ ctx: 214_000, cacheAt: NOW, ttl: '1h' })
+    await $.session.start(START)
+    // Twenty minutes later nothing steps the published state (still warm, same 5k of context): a redraw must not go back.
+    await clock.advance(20 * MINUTE)
+    const ui = await $.ui.mount({ ...backdrop(), surface: 'desktop' })
+    expect((await ui.find({ type: 'Svg' }))?.props?.alt).toBe('Context 214k of 300k, 86k to the line; cache warm (40 min to cold)')
+    await ui.unmount()
+  })
+
+  test('the Svg is interactive, so the look can react to the pointer', LOOK('thermal'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    world(on)
+    await $.session.start(START)
+    const ui = await $.ui.mount({ ...backdrop('thermal'), surface: 'desktop' })
+    expect((await ui.find({ type: 'Svg' }))?.props?.isInteractive).toBe(true)
     await ui.unmount()
   })
 })
@@ -457,5 +505,115 @@ describe('a pick in one live session reaches the others', () => {
     await $.session.start(START)
     expect(w.sets).toHaveLength(1)
     expect(w.store.get('look')).toEqual({ look: 'thermal', at: NOW - MINUTE, via: 'store' })
+  })
+})
+
+describe('the ask counts any answer', () => {
+  test('/tare theme <look> answers the ask, so going back to none never asks again', LOOK('none'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on)
+    await $.session.start(START)
+    await $.command.run(tare('theme balance'))
+    expect(w.store.get('lookAsked')).toEqual({ answer: 'balance', at: NOW })
+    await $.command.run(tare('theme none'))
+    // the first answer stands
+    expect(w.store.get('lookAsked')).toEqual({ answer: 'balance', at: NOW })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'look-keep' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test("the app's own look kept by command is the answer keep", LOOK('balance'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on)
+    await $.session.start(START)
+    await $.command.run(tare('theme none'))
+    expect(w.store.get('lookAsked')).toEqual({ answer: 'keep', at: NOW })
+  })
+})
+
+describe('/tare theme demo', () => {
+  test('cooling at 2 minutes left: the backdrop shows it, the sound follows, and off returns to the real state', LOOK('thermal'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on)
+    w.ledger = ledger({ ctx: 214_000, cacheAt: NOW, ttl: '1h' })
+    await $.session.start(START)
+    const before = w.sets.length
+    expect((await $.command.run(tare('theme demo cooling'))).text ?? '').toContain('demo cooling')
+    const ui = await $.ui.mount({ ...backdrop('thermal'), surface: 'desktop' })
+    expect((await ui.find({ type: 'Svg' }))?.props?.alt).toContain('cache cooling (2 min to cold)')
+    expect(w.sets.length).toBe(before + 1)
+    await $.command.run(tare('theme demo off'))
+    expect((await ui.find({ type: 'Svg' }))?.props?.alt).toBe('Context 214k of 300k, 86k to the line; cache warm (60 min to cold)')
+    await ui.unmount()
+  })
+
+  test('over is 332k with the cache warm; cold has no minutes left; warm is a plain frame', LOOK('balance'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    world(on)
+    await $.session.start(START)
+    const said: string[] = []
+    for (const word of ['over', 'cold', 'warm']) {
+      await $.command.run(tare(`theme demo ${word}`))
+      const ui = await $.ui.mount({ ...backdrop('balance'), surface: 'desktop' })
+      said.push(String((await ui.find({ type: 'Svg' }))?.props?.alt))
+      await ui.unmount()
+    }
+    expect(said[0]).toBe('Context 332k, 32k past the 300k line; cache warm (38 min to cold)')
+    expect(said[1]).toMatch(/cache cold$/)
+    expect(said[2]).toMatch(/cache warm \(38 min to cold\)$/)
+  })
+
+  test('with no look showing it says to pick one, and a bad word says the list', LOOK('none'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on)
+    await $.session.start(START)
+    expect((await $.command.run(tare('theme demo cooling'))).text).toContain('no look to demo')
+    expect((await $.command.run(tare('theme demo boil'))).text).toContain('warm|cooling|cold|over|off')
+    expect(w.sets).toHaveLength(0)
+  })
+
+  test('the real state does not undo a demo until off', LOOK('balance'), async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const w = world(on)
+    w.ledger = ledger({ ctx: 100_000, cacheAt: NOW, ttl: '1h' })
+    await $.session.start(START)
+    await $.command.run(tare('theme demo over'))
+    await clock.advance(5 * MINUTE)
+    const ui = await $.ui.mount({ ...backdrop('balance'), surface: 'desktop' })
+    expect((await ui.find({ type: 'Svg' }))?.props?.alt).toContain('332k')
+    await $.command.run(tare('theme demo off'))
+    expect((await ui.find({ type: 'Svg' }))?.props?.alt).toContain('100k')
+    await ui.unmount()
+  })
+})
+
+describe('/tare check has a look group', () => {
+  test('rows for the ask, each look in the demo states, the pane in light and dark, and sound; /tare theme demo is named', () => {
+    const rows = CHECKS.filter(c => c.feature === 'look')
+    expect(rows.map(c => c.id)).toEqual(['look/ask', 'look/balance', 'look/meniscus', 'look/thermal', 'look/pane', 'look/sound'])
+    for (const c of rows) expect(c.how.kind).toBe('look')
+    const hints = rows.map(c => (c.how.kind === 'look' ? c.how.hint : '')).join('\n')
+    for (const word of ['warm', 'cooling', 'cold', 'over', 'off']) expect(hints).toContain(word)
+    expect(hints).toContain('/tare theme demo')
+    expect(hints).toContain('lookAsked')
+  })
+})
+
+describe('the accessor the band calls (themeGauge reads which look shows, gaugeOf is the pure part)', () => {
+  const state = { ...EMPTY_STATE, ctx: 214_300, calls: [200_000, 214_300] }
+
+  test("the look's gauge for the state it is given: the exact context, not the published step", () => {
+    const node = gaugeOf('meniscus', state)
+    expect(node?.type).toBe('Svg')
+    if (node?.type !== 'Svg') return
+    expect(node.props.alt).toBe('Context 214k of 300k, 86k to the line')
+    expect(node.props.source).toContain('hairline')
+    expect(gaugeOf('thermal', state)).not.toEqual(node)
+    expect(gaugeOf('balance', state)?.type).toBe('Svg')
+  })
+
+  test("null for none: the shared ruler is the band's", () => {
+    expect(gaugeOf('none', state)).toBeNull()
   })
 })

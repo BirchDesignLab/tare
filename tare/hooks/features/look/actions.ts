@@ -14,7 +14,8 @@ import type { EngineInterface, ThemeResult, ThemeSetArgs } from 'claude-code'
 import type { Ctx } from '../../shared/feature'
 import { log } from '../../shared/guard'
 import type { State as MeterState } from '../usage-meter/state'
-import { deriveState, setKey, stepKey } from './derive'
+import { deriveState, demoState, isDemoWord, setKey, stepKey } from './derive'
+import type { DemoWord } from './derive'
 import type { State } from './state'
 import { STORE_ASKED, STORE_LOOK, followLook, parseAsked, parseStoreLook, startLook } from './sync'
 import type { Asked, StoreLook } from './sync'
@@ -56,6 +57,8 @@ export const S = {
   /** The newest mirrored pick this session has acted on or written. */
   seenAt: 0,
   isTicking: false,
+  /** `/tare theme demo <word>`: the state forced in place of the real one, until `off`. Starts over on a reload. */
+  demo: null as DemoWord | null,
 }
 
 /** Whether this surface draws a look (and so the pane, the ask and a Backdrop mean something). */
@@ -79,7 +82,7 @@ async function publishShowing($: Engine): Promise<void> {
 export async function refresh($: Engine): Promise<LookState> {
   const now = await $.clock.now()
   const prev = await read($, stateAtom)
-  const next = deriveState(await read($, ledgerAtom), now, prev?.mode)
+  const next = S.demo === null ? deriveState(await read($, ledgerAtom), now, prev?.mode) : demoState(S.demo, prev?.mode)
   if (prev !== null && stepKey(prev) === stepKey(next)) return prev
   await update($, stateAtom, () => next)
   await publishShowing($)
@@ -87,18 +90,24 @@ export async function refresh($: Engine): Promise<LookState> {
   return next
 }
 
-/** `$.theme.set`, and when the build refuses a sound or a style, again without them. Null when nothing was accepted. */
+/**
+ * `$.theme.set`, and when the build refuses a part of it, again with less: without the style (the sound kept), then
+ * without the sound (the style kept), then without either. Each refusal is logged by name, so a style bug is not
+ * mistaken for a sound one. Null when nothing was accepted.
+ */
 export async function setWithFallback($: Engine, args: ThemeSetArgs): Promise<ThemeResult | null> {
   const { sound: _sound, ...noSound } = args
-  const { style: _style, ...plain } = noSound
-  const tries: ThemeSetArgs[] = [args]
-  if (args.sound !== undefined) tries.push(noSound)
-  if (args.style !== undefined) tries.push(plain)
-  for (const attempt of tries) {
+  const { style: _style, ...noStyle } = args
+  const { style: _plainStyle, ...plain } = noSound
+  const tries: [string, ThemeSetArgs][] = [['whole', args]]
+  if (args.style !== undefined) tries.push(['without the style', noStyle])
+  if (args.sound !== undefined) tries.push(['without the sound', noSound])
+  if (args.sound !== undefined && args.style !== undefined) tries.push(['without the sound or the style', plain])
+  for (const [name, attempt] of tries) {
     try {
       return await $.theme.set(attempt)
     } catch (err) {
-      log($, S.ctx, `theme.set refused: ${String(err)}`)
+      log($, S.ctx, `theme.set refused (${name}): ${String(err)}`)
     }
   }
 
@@ -248,6 +257,11 @@ export async function keepLook($: Engine, id: LookId): Promise<string> {
   S.seenAt = now
   const record: StoreLook = { look: id, at: now, via: 'config' }
   await $.store.set(STORE_LOOK, record)
+  // A look kept by any road is an answer to the one-time ask: the first answer stands.
+  if (parseAsked(await $.store.get(STORE_ASKED)) === null) {
+    await $.store.set(STORE_ASKED, { answer: id === 'none' ? 'keep' : id, at: now } satisfies Asked)
+    await update($, askedAtom, () => true)
+  }
   const name = id === 'none' ? "the app's look" : THEMES[id].title
   let refused: string | undefined
   try {
@@ -275,4 +289,27 @@ export async function answerAsk($: Engine, answer: LookId | 'keep'): Promise<voi
   await $.store.set(STORE_ASKED, record)
   await update($, askedAtom, () => true)
   if (answer !== 'keep') await setLook($, answer)
+}
+
+const DEMO_LIST = 'warm|cooling|cold|over|off'
+
+/**
+ * `/tare theme demo <warm|cooling|cold|over|off>`: shows the look in a forced state, so a look can be judged without a
+ * real 300k session: warm (214k), cooling (2 minutes left), cold, over (332k). It holds until `off`, which returns to
+ * the real state. It sets the theme again where the sound must change, past the minute's throttle.
+ */
+export async function demoLook($: Engine, word: string): Promise<string> {
+  if (word !== 'off' && !isDemoWord(word)) return `demo states: ${DEMO_LIST}. /tare theme demo <${DEMO_LIST}>`
+  if (!drawsLook(S.surface)) return 'nothing draws a look here: demo it in the desktop or mobile app.'
+  const target = (await read($, paneAtom)).trying ?? S.chosen
+  if (target === 'none') return `no look to demo: pick one first (/tare theme balance, meniscus or thermal), or Try one in the pane.`
+  if (!(await isFree($))) return `no look of Tare's is showing (another plugin's look stands): pick one with /tare theme, then demo it.`
+  if (word === 'off') S.demo = null
+  else S.demo = word
+  const state = await refresh($)
+  if (S.applied !== target || setKey(state) !== S.lastSetKey) await applyTheme($, target)
+
+  return word === 'off'
+    ? 'demo off: the real state again.'
+    : `demo ${word}: ${state.over ? `${Math.round(state.ctx / 1000)}k, past the line` : `${Math.round(state.ctx / 1000)}k`}, cache ${state.warmth}${state.warmth === 'cooling' ? `, ${state.minutesToCold ?? 0} min to cold` : ''}. Held until /tare theme demo off.`
 }

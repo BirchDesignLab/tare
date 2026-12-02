@@ -1,11 +1,13 @@
 // The Look pane: four cards (Balance, Meniscus, Thermal, The app's look). Try applies one live; then Keep or Back.
 // The pane's state (which one is being tried) lives in $.state, so it survives the reload Keep causes.
+// Its Text and Box take ThemeKeys only: a hook cannot read the app's mode, and a palette hex is one mode's color (the
+// dark one, unless a look overrides the scheme), which is near-invisible on the other. ThemeKeys follow the app.
 
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
+import { guard } from '../../shared/guard'
 import { S, backLook, keepLook, tryLook } from './actions'
-import { activeLook } from './active'
 import type { State } from './state'
 import { replaceWarning } from './sync'
 import { THEMES } from './themes/index'
@@ -36,21 +38,15 @@ export async function lookPane($: Engine, e: RenderInput<'Pane'>) {
   const { Box, Button, Text } = $.ui.resolve(e)
   const pane = await read($, paneAtom)
   const warning = replaceWarning(await read($, ownerAtom))
-  const { palette } = await activeLook($)
-  const ink = palette?.ink
-  const muted = palette?.inkMuted
-  const accent = palette?.accent
 
   return (
     <Box flexDirection="column" gap={1}>
-      <Text weight="bold" color={ink}>
-        Look
-      </Text>
-      <Text dimColor color={muted}>
+      <Text weight="bold">Look</Text>
+      <Text dimColor>
         Try one to see it now, then Keep it or go Back. You can change it any time with /tare theme.
       </Text>
       {warning !== undefined && (
-        <Text color={palette?.warm ?? 'warning'} wrap="wrap">
+        <Text color="warning" wrap="wrap">
           {warning}
         </Text>
       )}
@@ -58,19 +54,19 @@ export async function lookPane($: Engine, e: RenderInput<'Pane'>) {
         const isTrying = pane.trying === card.id
         const isKept = S.chosen === card.id
         return (
-          <Box key={card.id} flexDirection="column" borderStyle="round" borderColor={isTrying ? accent : palette?.hair} paddingX={1}>
-            <Text weight="bold" color={ink}>
+          <Box key={card.id} flexDirection="column" borderStyle="round" borderColor={isTrying ? 'suggestion' : 'subtle'} paddingX={1}>
+            <Text weight="bold">
               {`${card.title}${isTrying ? ' (trying)' : isKept ? ' (kept)' : ''}`}
             </Text>
-            <Text dimColor color={muted} wrap="wrap">
+            <Text dimColor wrap="wrap">
               {card.blurb}
             </Text>
             <Box flexDirection="row" gap={1}>
               {isTrying && (
-                <Button key={`keep-${card.id}`} label="Keep" variant="primary" onPress={() => void keepLook($, card.id).then(text => $.ui.toast(text))} />
+                <Button key={`keep-${card.id}`} label="Keep" variant="primary" onPress={() => void guard($, S.ctx, 'keep', async () => $.ui.toast(await keepLook($, card.id)))} />
               )}
-              {isTrying && <Button key="back" label="Back" onPress={() => void backLook($)} />}
-              {!isTrying && <Button key={`try-${card.id}`} label="Try" onPress={() => void tryLook($, card.id)} />}
+              {isTrying && <Button key="back" label="Back" onPress={() => void guard($, S.ctx, 'back', () => backLook($))} />}
+              {!isTrying && <Button key={`try-${card.id}`} label="Try" onPress={() => void guard($, S.ctx, 'try', () => tryLook($, card.id))} />}
             </Box>
           </Box>
         )

@@ -3,6 +3,7 @@
 
 import type { RenderElement, ThemeSetArgs } from 'claude-code'
 
+import type { PalettePair } from '../../shared/modecss'
 import { LINE } from '../../shared/scale'
 
 /** The looks a person can choose: `none` is the app's own. */
@@ -123,4 +124,13 @@ export type LookTheme = {
    * Called again whenever the published `LookState` changes. Pure. Returns one `Svg` element (plain data, no `$`).
    */
   backdrop: (state: LookState, surface: BackdropSurface) => RenderElement
+  /**
+   * Optional: the band's resting gauge in this look's idiom (desktop and mobile). One plain-data `Svg` element with its
+   * `width` and `height` set (30 CSS pixels high at most, so the band stays one row) and the number in `alt`. `pair` is
+   * this look's palette in both modes: write it with `paletteCss(pair)` and draw with the `f-<key>` / `s-<key>` classes,
+   * so the app's mode picks. `state.ctx` and `state.calls` are exact (the caller passes the live figures, not a 5k step).
+   * The normal level is never red or accent colored; red is the 300k line and what is past it. Absent, the band draws the
+   * shared ruler (`shared/gauge.ts`). Pure. Other features call `themeGauge($, state)` (`./active.ts`), not this.
+   */
+  gauge?: (state: LookState, pair: PalettePair) => RenderElement
 }

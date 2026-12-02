@@ -6,6 +6,7 @@ import type { ThemeSetArgs } from 'claude-code'
 
 import type { LookState, LookTheme } from '../../types'
 import { colorsOf, paletteOf } from './colors'
+import { gauge } from './gauge'
 import { backdrop } from './scene'
 import { soundOf } from './sound'
 import { styleOf } from './style'
@@ -25,4 +26,5 @@ export const thermal: LookTheme = {
   palette: paletteOf,
   themeArgs,
   backdrop,
+  gauge,
 }

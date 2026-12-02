@@ -8,6 +8,7 @@ import { makeColors } from '../../make-colors.js'
 import { altText } from '../../text'
 import type { BackdropSurface, LookState, LookTheme } from '../../types'
 import { DEFINITION, palette } from './palette'
+import { gauge } from './gauge'
 import { buildScene } from './scene'
 import { STYLE, soundFor } from './sound'
 
@@ -61,4 +62,5 @@ export const balance: LookTheme = {
   palette,
   themeArgs,
   backdrop,
+  gauge,
 }

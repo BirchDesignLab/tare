@@ -128,7 +128,8 @@ describe('style', () => {
     const user = style?.UserMessage
     expect(Array.isArray(user)).toBe(false)
     const fill = (user as { fill?: { vector: { slice: unknown; paths: { color: string }[] } } }).fill
-    expect(fill?.vector.paths.map(p => p.color)).toEqual(['surface-2', 'fill-warning', 'fill-accent', 'fill-danger', 'fill-pro'])
+    // no red step at rest: the third step is the warning tone again, red stays for due action
+    expect(fill?.vector.paths.map(p => p.color)).toEqual(['surface-2', 'fill-warning', 'fill-accent', 'fill-warning', 'fill-pro'])
     expect(fill?.vector.slice).toBeDefined()
     // no other part carries a drawing
     expect(style?.AssistantMessage).not.toHaveProperty('fill')
@@ -225,5 +226,20 @@ describe('the scene', () => {
     }
     const node = thermal.backdrop(STATES.over as LookState, 'desktop')
     expect(node.type === 'Svg' && node.props.alt).toBe('Context 332k, 32k past the 300k line; cache cooling (3 min to cold)')
+  })
+})
+
+describe('the heat edge', () => {
+  type Vec = { viewBox: number; slice: readonly [number, number, number, number]; paths: { d: string; color: string }[] }
+
+  test('the steps change at 20, 40 and 60 percent of the stretched middle, which is where a tall bubble shows them', () => {
+    const user = thermal.themeArgs(STATES.warm as LookState).style?.UserMessage as { fill?: { vector: Vec } }
+    const { viewBox, slice, paths } = user.fill?.vector as Vec
+    const [top, , bottom] = slice
+    const stripe = paths.slice(1)
+    // each step after the first starts where the one before ends: its `M0 y` / `M5 y` is the boundary
+    const starts = stripe.slice(1).map(p => Number(/^M\d+ ([\d.]+)/.exec(p.d)?.[1]))
+    const fraction = starts.map(y => Math.round(((y - top) / (viewBox - top - bottom)) * 100))
+    expect(fraction).toEqual([20, 40, 60])
   })
 })

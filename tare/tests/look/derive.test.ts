@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from 'claude-code/testing'
 
-import { deriveState, setKey, stepKey } from '../../hooks/features/look/derive'
+import { deriveState, freshen, setKey, stepKey } from '../../hooks/features/look/derive'
 import { followLook, parseAsked, parseStoreLook, replaceWarning, startLook } from '../../hooks/features/look/sync'
 import { altText, kilo } from '../../hooks/features/look/text'
 import { COOLING_MS, EMPTY_STATE, LINE, SCALE, fractionOf } from '../../hooks/features/look/types'
@@ -73,13 +73,31 @@ describe('steps', () => {
     expect(stepKey({ ...a, over: true })).not.toBe(stepKey(a))
   })
 
-  test('minutes ticking down while cooling do not move the key; a call that moves the cold time does', () => {
+  test('while cooling each minute moves the key (frost and the front need it); warm, minutes do not; a call that moves the cold time does', () => {
     const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
-    expect(stepKey(at(o, NOW + 51 * MINUTE))).toBe(stepKey(at(o, NOW + 55 * MINUTE)))
-    expect(stepKey(at(o, NOW + 51 * MINUTE))).not.toBe(stepKey(at({ ...o, cacheAt: NOW + 2 * MINUTE }, NOW + 53 * MINUTE)))
+    expect(stepKey(at(o, NOW + 51 * MINUTE))).not.toBe(stepKey(at(o, NOW + 52 * MINUTE)))
+    expect(stepKey(at(o, NOW + 51 * MINUTE))).toBe(stepKey(at(o, NOW + 51 * MINUTE + 20_000)))
+    expect(stepKey(at(o, NOW + 10 * MINUTE))).toBe(stepKey(at(o, NOW + 20 * MINUTE)))
+    expect(stepKey(at(o, NOW + 51 * MINUTE))).not.toBe(stepKey(at({ ...o, cacheAt: NOW + 2 * MINUTE }, NOW + 51 * MINUTE)))
   })
 
-  test('setKey, what a theme set depends on: the cache stage (warm, cooling, cold), the line, the mode; level does not', () => {
+  test('freshen: minutes to cold from the cold time and the clock, whatever the published state says', () => {
+    const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
+    const published = at(o, NOW + 10 * MINUTE)
+    expect(published.minutesToCold).toBe(50)
+    expect(freshen(published, NOW + 30 * MINUTE).minutesToCold).toBe(30)
+    expect(freshen(published, NOW + 59 * MINUTE + 1000).minutesToCold).toBe(1)
+    expect(freshen(published, NOW + 61 * MINUTE).minutesToCold).toBe(0)
+    // nothing to count: unknown, cold and a forced demo (no cold time) pass through whole
+    const unknown = at({ ctx: 1_000 })
+    expect(freshen(unknown, NOW)).toBe(unknown)
+    const cold = at(o, NOW + 61 * MINUTE)
+    expect(freshen(cold, NOW + 90 * MINUTE)).toBe(cold)
+    const held = { ...published, coldAt: null }
+    expect(freshen(held, NOW + 40 * MINUTE)).toBe(held)
+  })
+
+  test('setKey, what a theme set depends on: the cache stage (warm, cooling, cold) and the mode; level and the line do not', () => {
     const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
     expect(setKey(at(o, NOW + 20 * MINUTE))).toBe(setKey(at(o)))
     expect(setKey(at({ ...o, ctx: 280_000 }))).toBe(setKey(at(o)))
@@ -87,7 +105,8 @@ describe('steps', () => {
     expect(setKey(at(o, NOW + 55 * MINUTE))).not.toBe(setKey(at(o)))
     expect(setKey(at(o, NOW + 55 * MINUTE))).toBe(setKey(at(o, NOW + 58 * MINUTE)))
     expect(setKey(at(o, NOW + 61 * MINUTE))).not.toBe(setKey(at(o, NOW + 55 * MINUTE)))
-    expect(setKey(at({ ...o, ctx: 310_000 }))).not.toBe(setKey(at(o)))
+    // the line crossed changes no theme's args (colors, sound, style): no set for it
+    expect(setKey(at({ ...o, ctx: 310_000 }))).toBe(setKey(at(o)))
     expect(setKey({ ...at(o), mode: 'light' })).not.toBe(setKey(at(o)))
   })
 

@@ -10,6 +10,7 @@ export const balance: LookTheme = {
   palette: mode => Palette,      // hex, for Tare's own drawn trees
   themeArgs: state => ThemeSetArgs,
   backdrop: (state, surface) => RenderNode,
+  gauge: (state, pair) => RenderNode,   // optional: the band's resting gauge in your idiom (below)
 }
 ```
 
@@ -38,14 +39,25 @@ Hex colors (six digits) for Tare's own drawn trees (the band gauge, the cache cl
 
 Returns `ThemeSetArgs` for `$.theme.set`. Colors come from `makeColors` (copied beside this feature as `../make-colors.js`): work until `checkColors(colors)` has no line starting `Desktop won't paint`. Backdrop is either a still ground (`{ color }`, `{ gradient }`, `{ vector }`) or a scene named by your id: `backdrop: { scene: '<id>', glass? }`. The scene is drawn by `backdrop()` below. Optionally `sound` and `style` (see the engine's look guide; sound is numbers only, and `$.theme.set` refuses one out of range, and the feature then sets the look again without it).
 
-It is called at session start and again when `state.warmth` steps (warm to cooling, cooling to cold), the line is crossed, or the mode changes (throttled; `setKey` in `derive.ts`), so those are what sound and colors may depend on. Level and cooling reach the scene through `backdrop`, not through a new theme. Pure: no `$`, no clock.
+It is called at session start and again when `state.warmth` steps (warm to cooling, cooling to cold), or the mode changes (throttled; `setKey` in `derive.ts`), so those are what sound and colors may depend on. Crossing the line does not call it again: draw that in the scene. Level and cooling reach the scene through `backdrop`, not through a new theme. Pure: no `$`, no clock.
 
 ## backdrop(state, surface)
 
-Called from the `Backdrop` hook for your scene, on `desktop` and `mobile` only; returns one plain-data `Svg` element: `{ type: 'Svg', props: { source, alt } }`. It is called again whenever the published state changes.
+Called from the `Backdrop` hook for your scene, on `desktop` and `mobile` only; returns one plain-data `Svg` element: `{ type: 'Svg', props: { source, alt } }` (the hook adds `isInteractive`). It is called again whenever the published state changes (while cooling, every minute) and for a resize or a remount; the hook hands it `minutesToCold` counted from `coldAt` and the clock (`freshen`), so the state is never older than the redraw. Pure still.
 
 The rules (from the design lock): it carries the context against the 300k line and the cache's warmth, never as a picture alone (the number is also in `alt`); percentage coordinates or pinned nested `<svg>`s, never `preserveAspectRatio="slice"`, so the level is never cropped; the middle and the foot quiet; motion slow (periods of 20 s or more) with nothing near the flash limit; a finished still frame when motion is off; pure vector, under 55 000 characters, no `<image>`, no `href`, no embedded fonts. A scene with no `viewBox` fills its box; with none, use `viewBox="0 0 100 100" preserveAspectRatio="none"`.
 
+## gauge(state, pair) (optional)
+
+The band at rest draws a gauge beside its words. Without a `gauge` your look gets the shared ruler (`shared/gauge.ts`) in your colors; with one it draws its own, reached through `themeGauge($, state)` in `../active.ts` (other features call that, never your function). Return one plain-data `Svg` element with `width`, `height` (30 CSS pixels high at most: the band is one row) and `alt` set: `{ type: 'Svg', props: { source, alt, width, height } }`. `gaugekit.ts` holds what the three looks share (the 420 x 30 viewBox on the 0-400k scale, `gaugeSource`, `gaugeElement`).
+
+- `state.ctx` and `state.calls` are exact (the caller passes the live figures). Pure: no `$`, no clock.
+- `pair` is your palette in both modes. Write it with `paletteCss(pair)` (`gaugeSource` does) and draw with the `f-<key>` / `s-<key>` classes, so the app's mode picks. Your own extras (Thermal's night ramp) go in the style after it, under the same media query.
+- **The normal level is never red or accent colored.** Draw it in `ink`, `inkSoft` or the cache's own tone (`warm`, `cooling`, `cold`). Red (`danger`) is the 300k line and what is past it; give the static line marks the class `ln` (the contract test allows `danger` under the line only on an `ln` element).
+- The numbers stay in the band's words and in `alt`.
+
+Balance draws a small engraved dial (a 270 degree scale, a red arc and ticks from the line, an ink needle, pace pips on an inner track, a lamp in the cache's color). Meniscus draws one hairline in the cache's color with the red etch (the words beside it are the one text line). Thermal draws eight posterized 50k bands, a flat ramp by night and halftone dots by day, with the red isotherm at 300k.
+
 ## Tests
 
-`tests/look/themes.test.ts` runs every registered theme through the contract: valid palettes in both modes, no "won't paint" line, a backdrop that is an Svg with the number in `alt`, under the size limit, no `slice`/`<image>`/`href`, across warm, cooling, cold and over the line. Add your own tests beside it under `tests/look/`.
+`tests/look/themes.test.ts` runs every registered theme through the contract: valid palettes in both modes, no "won't paint" line, a backdrop that is an Svg with the number in `alt`, under the size limit, no `slice`/`<image>`/`href`, across warm, cooling, cold and over the line. Where a theme has a `gauge` it runs the gauge contract too: one Svg, the number in `alt`, small, finished, both modes in its style, the normal level never red or accent colored. Add your own tests beside it under `tests/look/`.

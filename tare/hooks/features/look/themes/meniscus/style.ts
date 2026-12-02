@@ -6,18 +6,20 @@
 import type { ThemeStyle } from 'claude-code'
 
 /**
- * The label: a 48 point square cut in nine. Insets (top, right, bottom, left) hold the ornaments in their corners: the
+ * The label: a 96 point square cut in nine. Insets (top, right, bottom, left) hold the ornaments in their corners: the
  * 6 point band down the left edge (corners 14 wide), and the ticks (24 wide, 8 from the right edge) at the top right.
- * The body's corners are 4 on the left and 14 on the right, as the mockup's. The band is Viridian itself: one mid tone
- * that reads on both modes, since a drawing's raw color does not follow light and dark.
+ * The right column is 34 wide and the left 14, so the middle column is 48 wide: a middle with no width (a 48 point box
+ * with those insets) may draw hollow or be refused. The body's corners are 4 on the left and 14 on the right, as the
+ * mockup's. The band is Viridian itself, one mid tone (a little deeper than the dark palette's, `#26a482`) that reads on
+ * both modes, since a drawing's raw color does not follow light and dark.
  */
 const label = {
-  viewBox: 48,
+  viewBox: 96,
   slice: [14, 34, 14, 14] as const,
   paths: [
-    { d: 'M4 0H34Q48 0 48 14V34Q48 48 34 48H4Q0 48 0 44V4Q0 0 4 0Z', color: 'bg-user-message' },
-    { d: 'M4 0H6V48H4Q0 48 0 44V4Q0 0 4 0Z', color: '#2fb48b' },
-    { d: 'M16.5 6V11M22.5 6V11M28.5 6V11M34.5 6V11M40.5 6V11', strokeWidth: 1, color: 'border-stronger' },
+    { d: 'M4 0H82Q96 0 96 14V82Q96 96 82 96H4Q0 96 0 92V4Q0 0 4 0Z', color: 'bg-user-message' },
+    { d: 'M4 0H6V96H4Q0 96 0 92V4Q0 0 4 0Z', color: '#26a482' },
+    { d: 'M64.5 6V11M70.5 6V11M76.5 6V11M82.5 6V11M88.5 6V11', strokeWidth: 1, color: 'border-stronger' },
   ],
 } as const
 

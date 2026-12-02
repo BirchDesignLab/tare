@@ -8,7 +8,8 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { Feature } from '../../shared/feature'
 import { guard } from '../../shared/guard'
-import { S, answerAsk, begin, drawsLook, noteOwner, setLook, settle } from './actions'
+import { S, answerAsk, begin, demoLook, drawsLook, noteOwner, setLook, settle } from './actions'
+import { freshen } from './derive'
 import { lookState } from './active'
 import { LOOK_PANE, lookPane, openPane } from './pane'
 import type { State } from './state'
@@ -38,17 +39,19 @@ export async function answerTheme($: Engine, args: string): Promise<string> {
   const word = args.trim().toLowerCase()
   const now = `Now: ${ownedBy(S.chosen)}.`
   if (word === '') {
-    if (drawsLook(S.surface) && (await openPane($))) return 'Look pane open: Try a card, then Keep or Back.'
+    if (drawsLook(S.surface) && (await openPane($))) return 'Look pane open: Try a card, then Keep or Back. /tare theme demo <warm|cooling|cold|over|off> shows it in a forced state.'
 
     return [
       LIST,
       now,
       '/tare theme <balance|meniscus|thermal|none> sets one.',
+      drawsLook(S.surface) ? '/tare theme demo <warm|cooling|cold|over|off> shows it in a forced state.' : '',
       drawsLook(S.surface) ? '' : 'The desktop and mobile apps draw a look; this surface keeps the app\'s own for now.',
     ]
       .filter(line => line !== '')
       .join('\n')
   }
+  if (word === 'demo' || word.startsWith('demo ')) return demoLook($, word.slice(4).trim())
   const id = word === 'app' || word === 'default' ? 'none' : word
   if (!isLookId(id)) return `"${word}" is not a look. ${LIST}`
 
@@ -86,6 +89,7 @@ export const register: Feature = (on, options, ctx) => {
   S.lastSetKey = ''
   S.seenAt = 0
   S.isTicking = false
+  S.demo = null
 
   on('session.start', {}, async ($, e, next) => {
     const started = await next(e)
@@ -129,7 +133,12 @@ export const register: Feature = (on, options, ctx) => {
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.plugin !== 'tare' || !isThemeId(e.props.scene)) return next(e)
 
-    return THEMES[e.props.scene].backdrop(await lookState($), e.surface)
+    // Minutes to cold from the clock, not from the last published step (a resize or a remount asks again, and the
+    // scene's live motion would restart from stale minutes). The themes stay pure.
+    const state = freshen(await lookState($), await $.clock.now())
+    const scene = THEMES[e.props.scene].backdrop(state, e.surface)
+
+    return scene.type === 'Svg' ? { ...scene, props: { ...scene.props, isInteractive: true } } : scene
   })
 
   on('ui.render', { component: 'Pane', requestId: LOOK_PANE }, async ($, e) => lookPane($, e))

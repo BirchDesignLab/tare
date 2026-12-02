@@ -11,6 +11,7 @@ import { altText } from '../../text'
 import type { BackdropSurface, LookState, LookTheme, Mode, Palette } from '../../types'
 import { COOLING_MS } from '../../types'
 import { DEFINITION, MESSAGE_COLORS } from './palette'
+import { gauge } from './gauge'
 import { buildScene } from './scene'
 import { soundFor } from './sound'
 import { styleOf } from './style'
@@ -88,4 +89,5 @@ export const meniscus: LookTheme = {
   palette,
   themeArgs,
   backdrop,
+  gauge,
 }

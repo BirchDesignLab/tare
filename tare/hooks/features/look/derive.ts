@@ -32,10 +32,54 @@ export const deriveState = (ledger: LedgerView | null | undefined, now: number, 
 
 /**
  * Two states with the same key draw the same: the published state changes only when this does. A 5k step of context,
- * the warmth, the line; while cooling also the minute the cache goes cold (a call moves it).
+ * the warmth, the line; while cooling also the minute the cache goes cold (a call moves it) and the whole minutes
+ * left, so a scene that grows with the cooling (Meniscus's frost) steps each minute: at most 10 redraws an hour.
  */
 export const stepKey = (s: LookState): string =>
-  [Math.floor(s.ctx / STEP), (s.calls ?? []).map(c => Math.floor(c / STEP)).join(','), s.warmth, s.over, s.warmth === 'cooling' && s.coldAt !== null ? Math.floor(s.coldAt / MINUTE) : '', s.mode].join('|')
+  [
+    Math.floor(s.ctx / STEP),
+    (s.calls ?? []).map(c => Math.floor(c / STEP)).join(','),
+    s.warmth,
+    s.over,
+    s.warmth === 'cooling' && s.coldAt !== null ? `${Math.floor(s.coldAt / MINUTE)}/${s.minutesToCold ?? ''}` : '',
+    s.mode,
+  ].join('|')
 
-/** What `$.theme.set` depends on: sound follows the cache (warm, cooling, cold), and the line has its own colors. */
-export const setKey = (s: LookState): string => `${s.warmth}|${s.over ? 'over' : 'under'}|${s.mode}`
+/**
+ * The state with `minutesToCold` counted from `coldAt` and the clock now. The published state is only as new as its
+ * last step (a warm one, up to an hour old), and a scene asked again for a resize or a remount would restart its
+ * live motion from that. Pure; a state with no cold time (unknown, or a forced demo) and a cold one pass through.
+ */
+export const freshen = (s: LookState, now: number): LookState => {
+  if (s.coldAt === null || s.warmth === 'cold') return s
+  const minutes = Math.max(0, Math.ceil((s.coldAt - now) / MINUTE))
+
+  return minutes === s.minutesToCold ? s : { ...s, minutesToCold: minutes }
+}
+
+/** What `$.theme.set` depends on: sound follows the cache (warm, cooling, cold). The line changes no theme's args. */
+export const setKey = (s: LookState): string => `${s.warmth}|${s.mode}`
+
+/** The states `/tare theme demo` forces. */
+export const DEMO_WORDS = ['warm', 'cooling', 'cold', 'over'] as const
+export type DemoWord = (typeof DEMO_WORDS)[number]
+export const isDemoWord = (value: string): value is DemoWord => (DEMO_WORDS as readonly string[]).includes(value)
+
+/**
+ * A forced state for a look-see: a made-up context and cache of a 1h TTL, with no cold time, so it holds still and no
+ * clock moves it (`freshen` leaves it alone). `over` is the line crossed at 332k with the cache warm.
+ */
+export const demoState = (word: DemoWord, mode: Mode = EMPTY_STATE.mode): LookState => {
+  const base = { ...EMPTY_STATE, mode, coldAt: null, coolingMs: coolingMs('1h') } as const
+  const calls = (end: number): number[] => [-4, -3, -2, -1, 0].map(i => end + i * 9_000)
+  switch (word) {
+    case 'cooling':
+      return { ...base, ctx: 250_000, calls: calls(250_000), warmth: 'cooling', minutesToCold: 2 }
+    case 'cold':
+      return { ...base, ctx: 120_000, calls: calls(120_000), warmth: 'cold', minutesToCold: 0 }
+    case 'over':
+      return { ...base, ctx: 332_000, over: true, calls: calls(332_000), warmth: 'warm', minutesToCold: 38 }
+    default:
+      return { ...base, ctx: 214_000, calls: calls(214_000), warmth: 'warm', minutesToCold: 38 }
+  }
+}
