@@ -6,8 +6,8 @@ Level: **flow** · on by default at that level and above · override with the `f
 
 | Surface | What it shows |
 |---|---|
-| Toast | Once, when the reports still out would pass the line: `fanout: 4 subagents out at ~9k each would take the context from ~120k to ~156k` |
-| Line note | The same, for the model, on the next Agent result: `fanout: the main context is ~120k tokens and 4 subagents are out; ... past the 150k line (fanoutLineK).` |
+| Toast | Once, when the reports still out would pass the line: `fanout: 4 subagents out at ~9k each would take the context from ~270k to ~306k` |
+| Line note | The same, for the model, on the next Agent result: `fanout: the main context is ~270k tokens and 4 subagents are out; ... past the 300k line (fanoutLineK).` |
 | Report note | On a report over the size: `fanout: this subagent's report put ~8.2k tokens into the main context ... Next time ask it for a short summary plus a file path for the details.` |
 | Refusal | Only with a cap set: `fanout: 3 subagents are still out, the most fanoutMaxConcurrent (3) allows at once.` |
 
@@ -31,7 +31,7 @@ Under tare in `/config`; the rows show while fanout is on.
 
 | Option | Default | What it does |
 |---|---|---|
-| `fanoutLineK` | `150` | Warn when the context plus agents out times the median report would pass this many thousand tokens |
+| `fanoutLineK` | `300` | Warn when the context plus agents out times the median report would pass this many thousand tokens |
 | `fanoutReturnWarnTokens` | `6000` | A report over this many tokens gets the summary-plus-path note; 0 turns it off |
 | `fanoutMaxConcurrent` | `0` | Refuse a main-thread spawn while this many are still out; 0: no cap |
 | `fanoutMaxPerTurn` | `0` | Refuse a main-thread spawn past this many in one turn; 0: no cap |

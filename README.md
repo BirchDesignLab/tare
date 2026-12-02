@@ -9,7 +9,7 @@
 
 [![Claude Code 2.1.331 or later](https://img.shields.io/badge/Claude%20Code-2.1.331%2B-d97757)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.4.1](https://img.shields.io/badge/version-1.4.1-555)](CHANGELOG.md)
+[![Version 1.5.0](https://img.shields.io/badge/version-1.5.0-555)](CHANGELOG.md)
 
 </div>
 
@@ -51,7 +51,7 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 |---|---|---|
 | <img src="docs/features/assets/radar/icon.svg" width="40" alt="radar icon"> | **[radar](docs/features/radar.md)**<br>Watches git, the PR and CI at zero tokens; names a file another worktree's branch also changed. | `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 · 1 failed` |
 | | **[turf](docs/features/turf.md)**<br>Says when another live session touched the file you edit, or a git command could take its work. | `turf: the session on lane-a touched src/a.ts 3m ago in this work tree: re-read it before building on it.` |
-| | **[fanout](docs/features/fanout.md)**<br>Counts subagents and what their reports cost the context; warns before a fan-out floods it. | `fanout: 4 subagents out at ~9k each would take the context from ~120k to ~156k` |
+| | **[fanout](docs/features/fanout.md)**<br>Counts subagents and what their reports cost the context; warns before a fan-out floods it. | `fanout: 4 subagents out at ~9k each would take the context from ~270k to ~306k` |
 | <img src="docs/features/assets/papercut/icon.svg" width="40" alt="papercut icon"> | **[papercut](docs/features/papercut.md)**<br>Rescues near-miss Edits, refuses shell slips, hints at waste. | `papercut: old_string differed from the file only in line endings; matched one place and applied it` |
 | | **[checks](docs/features/checks.md)**<br>Runs the check you set after each edit, and your tests when a turn that edited ends. Inert until you set one. | ``checks: `npm test` failed (exit 1); follow-up turn 1 of 1 started (it costs tokens you did not type).`` |
 | <img src="docs/features/assets/shadow-undo/icon.svg" width="40" alt="shadow-undo icon"> | **[shadow-undo](docs/features/shadow-undo.md)**<br>Undo for the shell and agent writes `/rewind` misses. | `#3 · 14:02 · Bash: npm run gen · 3 changed paths` |

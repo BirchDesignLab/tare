@@ -11,8 +11,8 @@ Level: **flow** · on by default at that level and above · override with the `h
 | Surface | What it shows |
 |---|---|
 | Handoff pane | With Start fresh and Write again: `written from the cache (read 182k, wrote 9k) · 4k out · about $0.17 · 38 s` |
-| Hand off button | On usage-meter's handover alert: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
-| Toasts | When saved, or on a cold resume: `resumed cold at 210k: the first prompt writes it again, about $1.05.` |
+| Hand off button | On usage-meter's handover alert: `Context 332k is past the 300k handover line: hand off or /compact before it grows.` |
+| Toasts | When saved, or on a cold resume: `resumed cold at 310k: the first prompt writes it again, about $1.55.` |
 | Hand off instead | `Hand off instead` in usage-meter's ask before a prompt into a cold cache; writes from the transcript. |
 | Loop stop | Off by default. With `handoffLoopCompactions` set: a notification (a toast where none shows) when auto compactions repeat with little work between: `handoff: 3 automatic compactions in a row, each under 10 calls after the last, with no prompt from you: the turn is stopped. /handoff transcript writes a handoff from the transcript; start fresh from it.` |
 | Rulings | `/rule Use pnpm, never npm.` records a ruling; the next compaction's summary and the next handoff carry a `## Rulings` section word for word, and the first tool result after a compaction gets one line: `handoff: the rulings the person recorded with /rule still stand (restated after the compaction): 1. Use pnpm, never npm.` |
@@ -56,7 +56,7 @@ In `/config`, under tare. The rows show while handoff is on.
 | `handoffDir` | `docs/handoffs` | Relative to the session's project root, or absolute. Its newest file is the sample of the format |
 | `handoffTranscriptModel` | empty | Model for the transcript path; empty is the session's |
 | `handoffRecall` | `true` | File-backed compaction and the recall tool |
-| `handoffColdOfferTokens` | `150000` | A cold resume over this context says what the rebuild costs and offers `/handoff`; 0 turns it off |
+| `handoffColdOfferTokens` | `300000` | A cold resume over this context says what the rebuild costs and offers `/handoff`; 0 turns it off |
 | `handoffLoopCompactions` | `0` | This many automatic main-thread compactions in a row, each under `handoffLoopCalls` calls after the last, with no prompt typed between, end the turn and name `/handoff transcript`; 0 turns it off |
 | `handoffLoopCalls` | `10` | Compactions fewer than this many tool calls apart count toward the loop |
 | `cacheTtl` | `auto` | Shared with the usage meter. `auto` reads `CLAUDE_CODE_PROMPT_CACHE_TTL`, the `promptCacheTtl` setting, then what the usage meter learned, else 1h |

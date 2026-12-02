@@ -38,7 +38,7 @@ None beyond `fleetSkills`. The thresholds live in the `tare:lean-manager` skill 
 
 <details><summary><b>How it works</b></summary>
 
-The levers are smaller contexts (hand over near 150k tokens and keep state in files), fewer calls per wake (one message per stop) and a cheaper router (a Sonnet manager that sends a real ruling to a one-shot Opus subagent).
+The levers are smaller contexts (hand over near 300k tokens and keep state in files), fewer calls per wake (one message per stop) and a cheaper router (a Sonnet manager that sends a real ruling to a one-shot Opus subagent).
 
 - **`tare:lean-manager`.** Roles: a planner writes plans, a lane implements one, the manager briefs lanes, rules on their questions, approves pushes and tracks every lane; the developer merges every PR. One lane needs no manager; two or more get one. The manager alone reads context and the 5-hour and weekly windows, with `get_usage` on each lane's session id, never a lane's own claim. It checks at each lane message, before approving a push, before a new job and before a workflow launch. Its thresholds, soft and private:
 

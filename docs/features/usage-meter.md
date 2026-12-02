@@ -11,7 +11,7 @@ Level: **core** · on by default at that level and above · override with the `u
 | Surface | What it shows |
 |---|---|
 | Status segment | Its part of Tare's one status entry: `44k ctx · $0.02/call · session $0.31 · Nov $12 · 5h 22%→15:40 · cache 41m` |
-| Band above the prompt | Alerts that need action: `Context 160k is past the 150k handover line: hand off or /compact before it grows.` |
+| Band above the prompt | Alerts that need action: `Context 332k is past the 300k handover line: hand off or /compact before it grows.` |
 | `/meter` pane | This session, the limits forecast, the month, each live session: `api · 120k ctx · warm 38m · next call $0.06 now, $0.30 cold` |
 | Turn receipt | A dim line after each turn, never sent to the model: `usage-meter: 5 calls · $0.12 · 1 poll` |
 | Asks | A price before a cache rewrite: `/mcp may rewrite 160k cached tokens, about $0.80. Run it now?` |
@@ -44,14 +44,14 @@ In `/config`, under tare. The rows show while the usage meter is on.
 |---|---|---|
 | `usageMeter` | `auto` | `auto` follows the level (on from core); `on` or `off` whatever the level |
 | `usageMeterMonthlyBudgetUsd` | `0` | List-price budget for the month; 0 shows no budget and no pace alert |
-| `usageMeterHandoverTokens` | `150000` | Main-thread context that raises the handover alert |
+| `usageMeterHandoverTokens` | `300000` | Main-thread context that raises the handover alert |
 | `usageMeterAlertPercent` | `80` | A rate-limit window or spend limit at or above this raises an alert |
 | `usageMeterForecast` | `true` | When the 5h and 7d limits fill at this pace: in the status, `/meter` and the limit alert. Off shows the limits as before |
 | `cacheTtl` | `auto` | Shared with handoff. Main-thread cache TTL: `auto` reads the settings, then learns; or `5m`, `1h` |
 | `usageMeterCacheAlertTokens` | `100000` | Warn about an expiring cache only above this context; also the floor for the keeper and price tags |
 | `usageMeterKeeper` | `by hand` | `by hand` pings only on Keep warm; `auto` also pings on its own (see How it works); `off` never |
 | `usageMeterKeeperGapPings` | `2` | Under `auto`, pings per idle gap at most in your usual hours with nothing running |
-| `usageMeterColdSendTokens` | `200000` | A prompt into a cold cache over this context asks first; 0 turns it off |
+| `usageMeterColdSendTokens` | `300000` | A prompt into a cold cache over this context asks first; 0 turns it off |
 | `usageMeterPriceTags` | `true` | Ask, with the price, before a command that rewrites a warm cache |
 | `usageMeterReceipts` | `true` | One dim line after each turn |
 | `usageMeterStopTurnUsd` | `0` | Budget stop: list-price spend since your last prompt that ends the turn; 0 is off |

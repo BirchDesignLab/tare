@@ -9,7 +9,7 @@
     "type": "number",
     "title": "Handover line (tokens)",
     "description": "Main-thread context that raises the handover alert.",
-    "default": 150000
+    "default": 300000
   },
   "alertPercent": {
     "type": "number",
@@ -50,7 +50,7 @@
     "type": "number",
     "title": "Cold-send guard (tokens)",
     "description": "A prompt into a cold cache over this context asks first: send, compact first or cancel. 0 turns it off.",
-    "default": 200000
+    "default": 300000
   },
   "priceTags": {
     "type": "boolean",

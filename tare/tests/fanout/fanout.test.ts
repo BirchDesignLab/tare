@@ -7,11 +7,11 @@ import { solo } from '../solo'
 import { capRefusal, configOf, lineText, median, parseLedger, PRIOR_TOKENS, returnText, tokensOf } from '../../hooks/features/fanout/policy'
 import type { Config } from '../../hooks/features/fanout/policy'
 
-const CFG: Config = { lineK: 150, returnWarnTokens: 6000, maxConcurrent: 0, maxPerTurn: 0 }
+const CFG: Config = { lineK: 300, returnWarnTokens: 6000, maxConcurrent: 0, maxPerTurn: 0 }
 const LEDGER_DIR = 'C:/Users/dev/.claude/tare/fanout'
 
 describe('policy', () => {
-  test('defaults: line 150k, return warning 6000, no caps; bad numbers fall back', solo('fanout'), () => {
+  test('defaults: line 300k, return warning 6000, no caps; bad numbers fall back', solo('fanout'), () => {
     expect(configOf({})).toEqual(CFG)
     expect(configOf({ lineK: -3, returnWarnTokens: 'x', maxConcurrent: 2.9, maxPerTurn: 5 })).toEqual({ ...CFG, maxConcurrent: 2, maxPerTurn: 5 })
     expect(configOf({ returnWarnTokens: 0 }).returnWarnTokens).toBe(0)
@@ -33,10 +33,10 @@ describe('policy', () => {
   })
 
   test('the line and return texts name their numbers and settings', solo('fanout'), () => {
-    const line = lineText(120_000, 4, 9000, 150)
-    expect(line).toContain('~120k')
+    const line = lineText(270_000, 4, 9000, 300)
+    expect(line).toContain('~270k')
     expect(line).toContain('4 subagents')
-    expect(line).toContain('~156k')
+    expect(line).toContain('~306k')
     expect(line).toContain('fanoutLineK')
     const ret = returnText(8200, 6000)
     expect(ret).toContain('~8.2k tokens')

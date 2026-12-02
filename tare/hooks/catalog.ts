@@ -2,7 +2,7 @@
 import type { CatalogEntry } from './levels'
 
 /** tare's version, from .claude-plugin/plugin.json (bump it there). */
-export const VERSION = '1.4.1'
+export const VERSION = '1.5.0'
 
 export const CATALOG: readonly CatalogEntry[] = [
   { name: 'usage-meter', id: 'usageMeter', title: 'Usage meter', level: 'core', blurb: 'cost in the status entry, /meter for the pane: a local ledger of every model call, cache keeper, receipts, budget stop.', options: ['monthlyBudgetUsd', 'handoverTokens', 'alertPercent', 'forecast', 'cacheAlertTokens', 'keeper', 'keeperGapPings', 'coldSendTokens', 'priceTags', 'receipts', 'stopTurnUsd', 'stopTurnCalls', 'priceOverrides', 'ledgerDir', 'reportDir'], shared: ['cacheTtl'], skills: [] },
@@ -35,13 +35,13 @@ export const OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {
   cacheTtl: "auto",
   usageMeter: "auto",
   usageMeterMonthlyBudgetUsd: 0,
-  usageMeterHandoverTokens: 150000,
+  usageMeterHandoverTokens: 300000,
   usageMeterAlertPercent: 80,
   usageMeterForecast: true,
   usageMeterCacheAlertTokens: 100000,
   usageMeterKeeper: "by hand",
   usageMeterKeeperGapPings: 2,
-  usageMeterColdSendTokens: 200000,
+  usageMeterColdSendTokens: 300000,
   usageMeterPriceTags: true,
   usageMeterReceipts: true,
   usageMeterStopTurnUsd: 0,
@@ -79,7 +79,7 @@ export const OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {
   turfGit: "note",
   turfMinutes: 15,
   fanout: "auto",
-  fanoutLineK: 150,
+  fanoutLineK: 300,
   fanoutReturnWarnTokens: 6000,
   fanoutMaxConcurrent: 0,
   fanoutMaxPerTurn: 0,
@@ -120,7 +120,7 @@ export const OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {
   handoffDir: "docs/handoffs",
   handoffTranscriptModel: "",
   handoffRecall: true,
-  handoffColdOfferTokens: 150000,
+  handoffColdOfferTokens: 300000,
   handoffLoopCompactions: 0,
   handoffLoopCalls: 10,
   inboxBatcher: "auto",

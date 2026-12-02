@@ -120,7 +120,7 @@ test('band-handover: the real row with Hand off; pressing it only toasts and cle
   expect(await meter($, 'demo band-handover')).toBe('band-handover: shown in the band above the prompt (demo); Hide or /meter demo off clears it.')
   const ui = await $.ui.mount(BAND)
   expect((await ui.find({ type: 'Text', text: /handover line/ }))?.text).toBe(
-    'usage-meter: Context 182k is past the 150k handover line: hand off or /compact before it grows. (demo)',
+    'usage-meter: Context 332k is past the 300k handover line: hand off or /compact before it grows. (demo)',
   )
   expect(await ui.find({ key: 'hide-demo-handover' })).toBeDefined()
   await ui.press({ key: 'hand-off-demo-handover' })

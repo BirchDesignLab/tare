@@ -64,7 +64,7 @@ export const configOf = (options: PluginOptions): Config => {
 
   return {
     budget: num(options.monthlyBudgetUsd, 0),
-    handoverTokens: num(options.handoverTokens, 150_000),
+    handoverTokens: num(options.handoverTokens, 300_000),
     alertPercent: num(options.alertPercent, 80),
     forecast: options.forecast !== false,
     cacheTtl: ttl === '5m' || ttl === '1h' ? ttl : 'auto',
@@ -75,7 +75,7 @@ export const configOf = (options: PluginOptions): Config => {
     // Pings cost money: by hand (only on Keep warm) unless the person picks auto. Before 1.5.0 auto was the default.
     keeper: keeper === 'off' || keeper === 'auto' ? keeper : 'by hand',
     keeperGapPings: num(options.keeperGapPings, 2),
-    coldSendTokens: num(options.coldSendTokens, 200_000),
+    coldSendTokens: num(options.coldSendTokens, 300_000),
     priceTags: options.priceTags !== false,
     receipts: options.receipts !== false,
     stopUsd: num(options.stopTurnUsd, 0),

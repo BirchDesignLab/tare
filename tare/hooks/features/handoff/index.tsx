@@ -51,7 +51,7 @@ const str = (value: unknown, fallback: string): string => (typeof value === 'str
 const num = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
 const asTtl = (value: unknown): Ttl | undefined => (value === '5m' || value === '1h' ? value : undefined)
 
-let cfg: Config = { dir: 'docs/handoffs', transcriptModel: '', recall: true, coldOfferTokens: 150_000, cacheTtl: 'auto' }
+let cfg: Config = { dir: 'docs/handoffs', transcriptModel: '', recall: true, coldOfferTokens: 300_000, cacheTtl: 'auto' }
 let ttl: Ttl = '1h'
 // The last main-thread turn this process completed: a fork needs one (a snapshot to share), and a warm cache.
 let lastMainAt: number | undefined
@@ -364,7 +364,7 @@ export const register: Feature = (on, options, ctx) => {
     dir: str(options.dir, 'docs/handoffs').trim() || 'docs/handoffs',
     transcriptModel: str(options.transcriptModel, '').trim(),
     recall: options.recall !== false,
-    coldOfferTokens: num(options.coldOfferTokens, 150_000),
+    coldOfferTokens: num(options.coldOfferTokens, 300_000),
     cacheTtl: str(options.cacheTtl, 'auto'),
   }
 

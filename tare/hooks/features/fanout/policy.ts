@@ -16,7 +16,7 @@ export const MEDIAN_OF = 50
 /** The report size assumed before this session has one of its own (a guess, roughly a page of findings). */
 export const PRIOR_TOKENS = 3000
 
-const DEFAULTS: Config = { lineK: 150, returnWarnTokens: 6000, maxConcurrent: 0, maxPerTurn: 0 }
+const DEFAULTS: Config = { lineK: 300, returnWarnTokens: 6000, maxConcurrent: 0, maxPerTurn: 0 }
 
 /** A whole number at or above `min`, else the default. */
 const count = (v: unknown, fallback: number, min: number): number =>

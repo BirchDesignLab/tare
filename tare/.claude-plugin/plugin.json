@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"
@@ -51,7 +51,7 @@
       "type": "number",
       "title": "Usage meter: Handover line (tokens)",
       "description": "Main-thread context that raises the handover alert.",
-      "default": 150000
+      "default": 300000
     },
     "usageMeterAlertPercent": {
       "type": "number",
@@ -92,7 +92,7 @@
       "type": "number",
       "title": "Usage meter: Cold-send guard (tokens)",
       "description": "A prompt into a cold cache over this context asks first: send, compact first or cancel. 0 turns it off.",
-      "default": 200000
+      "default": 300000
     },
     "usageMeterPriceTags": {
       "type": "boolean",
@@ -376,7 +376,7 @@
       "type": "number",
       "title": "Fan-out: Warn at this context (thousand tokens)",
       "description": "One toast and one note to the model when the context plus the agents still out, times the median report, would pass this many thousand tokens.",
-      "default": 150
+      "default": 300
     },
     "fanoutReturnWarnTokens": {
       "type": "number",
@@ -661,7 +661,7 @@
       "type": "number",
       "title": "Handoff: Cold-resume offer (tokens)",
       "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
-      "default": 150000
+      "default": 300000
     },
     "handoffLoopCompactions": {
       "type": "number",

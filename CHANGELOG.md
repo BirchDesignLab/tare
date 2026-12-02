@@ -4,6 +4,10 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+### Changed
+
+- Defaults raised to 300k tokens: usage-meter `usageMeterHandoverTokens` (was 150k) and `usageMeterColdSendTokens` (was 200k), handoff `handoffColdOfferTokens` (was 150k) and fanout `fanoutLineK` (was 150). The handover alert, the cold-send ask, the cold-resume offer and the fan-out line now wait for 300k of context; set a lower figure in `/config` to keep the old behaviour.
+
 ## [1.4.1] 2026-12-02: the minimum Claude Code is 2.1.331, the stable release
 
 ### Fixed

@@ -11,7 +11,7 @@ Mark **Wrong** when it does not show, is cut off or unreadable, a button is miss
 ## usage-meter
 
 1. **Status segment** (no Show): first in tare's footer entry, `…k ctx · $…/call · session $… · <month> $… · 5h …% · 7d …% · cache …`, whole, with your own figures (for example `44k ctx · $0.02/call · session $0.05 · Nov $4.10 · 5h 22% · 7d 13% · cache 1h`).
-2. **Handover band, Hand off**: context 182k past the 150k line, `(demo)`, **Hand off** and **Hide**. Hand off: toast `demo: would …`, band gone.
+2. **Handover band, Hand off**: context 332k past the 300k line, `(demo)`, **Hand off** and **Hide**. Hand off: toast `demo: would …`, band gone.
 3. **Cache band, Keep warm and Let it go**: cache about to expire, rebuild cost, both buttons. Each: toast, band gone (Show again for the other).
 4. **Rate-limit band**: a limit at 80% or more. Hide clears it.
 5. **Rate-limit band from the forecast**: a limit that fills within 30 minutes at this pace, with the fill time and the reset, `(demo)`. Hide clears it.

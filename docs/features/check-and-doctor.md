@@ -16,7 +16,7 @@
 
 ## What it saves
 
-Not measured yet. Timing one full sitting of the check with Show against bringing each surface up for real (a 150k context, an expiring cache, a finished CI run) would measure it.
+Not measured yet. Timing one full sitting of the check with Show against bringing each surface up for real (a 300k context, an expiring cache, a finished CI run) would measure it.
 
 ## Turn it on
 
