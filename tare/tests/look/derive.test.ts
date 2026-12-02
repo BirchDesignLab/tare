@@ -1,0 +1,119 @@
+// look's pure parts: the state the themes draw from, the steps it publishes on, and who keeps which look.
+
+import { describe, expect, test } from 'claude-code/testing'
+
+import { deriveState, setKey, stepKey } from '../../hooks/features/look/derive'
+import { followLook, parseAsked, parseStoreLook, replaceWarning, startLook } from '../../hooks/features/look/sync'
+import { altText, kilo } from '../../hooks/features/look/text'
+import { COOLING_MS, EMPTY_STATE, LINE, SCALE, fractionOf } from '../../hooks/features/look/types'
+import { MINUTE, NOW, ledger } from './world'
+
+const at = (o: Parameters<typeof ledger>[0], now = NOW) => deriveState(ledger(o), now)
+
+describe('deriveState', () => {
+  test('no ledger: nothing used, the cache warm, nothing known', () => {
+    expect(deriveState(null, NOW)).toEqual(EMPTY_STATE)
+    expect(deriveState(undefined, NOW, 'light').mode).toBe('light')
+  })
+
+  test('context is the engine figure, else the last main call; over is past 300k, not at it', () => {
+    expect(at({ ctx: 214_000 }).ctx).toBe(214_000)
+    expect(at({ ctx: 214_000 }).over).toBe(false)
+    expect(at({ ctx: LINE }).over).toBe(false)
+    expect(at({ ctx: LINE + 1 }).over).toBe(true)
+    const fromCall = { engine: { rateLimits: [], rateLimitKinds: [] }, last: { mainCtx: 90_000, mainCosts: [] } } as unknown as Parameters<typeof deriveState>[0]
+    expect(deriveState(fromCall, NOW).ctx).toBe(90_000)
+  })
+
+  test('a 1h cache is warm, then cooling for its last 10 minutes, then cold', () => {
+    const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
+    expect(at(o, NOW + 49 * MINUTE)).toMatchObject({ warmth: 'warm', minutesToCold: 11 })
+    expect(at(o, NOW + 50 * MINUTE)).toMatchObject({ warmth: 'cooling', minutesToCold: 10, coldAt: NOW + 60 * MINUTE })
+    expect(at(o, NOW + 59 * MINUTE + 30_000)).toMatchObject({ warmth: 'cooling', minutesToCold: 1 })
+    expect(at(o, NOW + 60 * MINUTE)).toMatchObject({ warmth: 'cold', minutesToCold: 0 })
+    expect(COOLING_MS).toBe(10 * MINUTE)
+  })
+
+  test('a 5m cache is cooling from its first call (its whole life is the last 10 minutes), cold after 5', () => {
+    const o = { ctx: 100_000, cacheAt: NOW, ttl: '5m' } as const
+    expect(at(o, NOW)).toMatchObject({ warmth: 'cooling', minutesToCold: 5 })
+    expect(at(o, NOW + 5 * MINUTE).warmth).toBe('cold')
+  })
+
+  test('an unknown TTL, or no call yet, stays warm with nothing to count down', () => {
+    expect(at({ ctx: 5000, cacheAt: NOW })).toMatchObject({ warmth: 'warm', minutesToCold: null, coldAt: null })
+    expect(at({ ctx: 5000, ttl: '1h' })).toMatchObject({ warmth: 'warm', minutesToCold: null })
+  })
+
+  test('the shared scale: the line is 75% of 400k', () => {
+    expect(fractionOf(LINE)).toBe(0.75)
+    expect(fractionOf(SCALE * 2)).toBe(1)
+    expect(fractionOf(-5)).toBe(0)
+  })
+})
+
+describe('steps', () => {
+  test('stepKey moves on a 5k step, a warmth change or the line; not inside a step', () => {
+    const a = at({ ctx: 211_000, cacheAt: NOW, ttl: '1h' })
+    expect(stepKey(at({ ctx: 214_999, cacheAt: NOW, ttl: '1h' }))).toBe(stepKey(a))
+    expect(stepKey(at({ ctx: 215_000, cacheAt: NOW, ttl: '1h' }))).not.toBe(stepKey(a))
+    expect(stepKey(at({ ctx: 211_000, cacheAt: NOW, ttl: '1h' }, NOW + 55 * MINUTE))).not.toBe(stepKey(a))
+    expect(stepKey({ ...a, over: true })).not.toBe(stepKey(a))
+  })
+
+  test('minutes ticking down while cooling do not move the key; a call that moves the cold time does', () => {
+    const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
+    expect(stepKey(at(o, NOW + 51 * MINUTE))).toBe(stepKey(at(o, NOW + 55 * MINUTE)))
+    expect(stepKey(at(o, NOW + 51 * MINUTE))).not.toBe(stepKey(at({ ...o, cacheAt: NOW + 2 * MINUTE }, NOW + 53 * MINUTE)))
+  })
+
+  test('setKey, what a theme set depends on: cold, the line, the mode; cooling and level do not', () => {
+    const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
+    expect(setKey(at(o, NOW + 55 * MINUTE))).toBe(setKey(at(o)))
+    expect(setKey(at({ ...o, ctx: 280_000 }))).toBe(setKey(at(o)))
+    expect(setKey(at(o, NOW + 61 * MINUTE))).not.toBe(setKey(at(o)))
+    expect(setKey(at({ ...o, ctx: 310_000 }))).not.toBe(setKey(at(o)))
+    expect(setKey({ ...at(o), mode: 'light' })).not.toBe(setKey(at(o)))
+  })
+})
+
+describe('the words', () => {
+  test('kilo and the alt text carry the number', () => {
+    expect(kilo(214_000)).toBe('214k')
+    expect(kilo(1_100_000)).toBe('1.1M')
+    expect(altText(at({ ctx: 214_000, cacheAt: NOW, ttl: '1h' }))).toBe('Context 214k of 300k, 86k to the line; cache warm (60 min to cold)')
+    expect(altText(at({ ctx: 332_000, cacheAt: NOW, ttl: '1h' }, NOW + 61 * MINUTE))).toBe('Context 332k, 32k past the 300k line; cache cold')
+  })
+})
+
+describe('which look a session keeps', () => {
+  test('the option wins, unless the store holds the choice alone', () => {
+    expect(startLook('balance', null)).toEqual({ look: 'balance', mirror: false })
+    expect(startLook('balance', { look: 'balance', at: 1, via: 'config' })).toEqual({ look: 'balance', mirror: false })
+    expect(startLook('balance', { look: 'thermal', at: 1, via: 'config' })).toEqual({ look: 'balance', mirror: true })
+    expect(startLook('none', { look: 'thermal', at: 1, via: 'store' })).toEqual({ look: 'thermal', mirror: false })
+  })
+
+  test('a live session follows a newer pick that differs from its own, once', () => {
+    expect(followLook(null, 0, 'none')).toBeNull()
+    expect(followLook({ look: 'meniscus', at: 10, via: 'config' }, 5, 'none')).toBe('meniscus')
+    expect(followLook({ look: 'meniscus', at: 10, via: 'config' }, 10, 'none')).toBeNull()
+    expect(followLook({ look: 'meniscus', at: 10, via: 'config' }, 5, 'meniscus')).toBeNull()
+  })
+
+  test('stored records are validated', () => {
+    expect(parseStoreLook({ look: 'thermal', at: 3, via: 'store' })).toEqual({ look: 'thermal', at: 3, via: 'store' })
+    expect(parseStoreLook({ look: 'neon', at: 3, via: 'store' })).toBeNull()
+    expect(parseStoreLook('thermal')).toBeNull()
+    expect(parseAsked({ answer: 'keep', at: 1 })).toEqual({ answer: 'keep', at: 1 })
+    expect(parseAsked({ answer: 'balance', at: 1 })).toEqual({ answer: 'balance', at: 1 })
+    expect(parseAsked({ answer: 'x', at: 1 })).toBeNull()
+  })
+
+  test("the pane's warning names the plugin whose look a try would replace", () => {
+    expect(replaceWarning(null)).toBeUndefined()
+    expect(replaceWarning('tare')).toBeUndefined()
+    expect(replaceWarning('neon')).toBe("Trying replaces neon's look; /reload-plugins brings it back.")
+    expect(replaceWarning('engine')).toBe("Trying replaces the app's look; /reload-plugins brings it back.")
+  })
+})

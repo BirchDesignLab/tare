@@ -14,6 +14,26 @@ export type TareCheckResult = {
   at: number
 }
 
+// ---- look
+// look's $.state values. Other features read the first two through `active.ts` (activeLook, lookState), never by key.
+
+/** The state the themes draw from (see types.ts LookState, which has the same shape): published on a step, never on a timer. */
+export type LookSnapshot = {
+  ctx: number
+  line: 300000
+  over: boolean
+  warmth: 'warm' | 'cooling' | 'cold'
+  minutesToCold: number | null
+  coldAt: number | null
+  mode: 'light' | 'dark'
+}
+
+/** The Look pane's try: `trying` the look being previewed, `before` the look kept when the try began. */
+export type LookPane = { trying: 'none' | 'balance' | 'meniscus' | 'thermal' | null; before: 'none' | 'balance' | 'meniscus' | 'thermal' | null }
+
+/** The look Tare is showing now (`none` while another plugin's look stands, or nothing draws) and the mode its palette is for. */
+export type LookShowing = { id: 'none' | 'balance' | 'meniscus' | 'thermal'; mode: 'light' | 'dark' }
+
 // ---- usage-meter
 // usage-meter's $.state values: what the status entry, the band and the pane draw from.
 // A session's ledger is also the JSON file written to <ledger folder>/<YYYY-MM>/<session id>.json.
@@ -502,6 +522,15 @@ declare module 'claude-code' {
       // tare (entry)
       /** By check id (`<feature>/<surface>`), then by surface. */
       checkResults: Record<string, Record<string, TareCheckResult>>
+      // look
+      /** The published LookState; null before the first. */
+      lookState: LookSnapshot | null
+      /** The plugin whose theme stands (from the `theme.set` hook's `next.origin`); null when none, or after a clear. */
+      lookOwner: string | null
+      lookPane: LookPane
+      lookShowing: LookShowing
+      /** The one-time ask: false while it is open, true once answered; null until the session has read the store. */
+      lookAsked: boolean | null
       // usage-meter
       ledger: Ledger | null
       alerts: Alert[]

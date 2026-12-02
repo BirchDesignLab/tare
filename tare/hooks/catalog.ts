@@ -5,6 +5,7 @@ import type { CatalogEntry } from './levels'
 export const VERSION = '1.5.0'
 
 export const CATALOG: readonly CatalogEntry[] = [
+  { name: 'look', id: 'look', title: 'Look', level: 'core', blurb: 'optional looks for the desktop and mobile apps: Balance, Meniscus, Thermal; /tare theme. The default is the app\'s own look.', options: ['look'], shared: [], skills: [] },
   { name: 'usage-meter', id: 'usageMeter', title: 'Usage meter', level: 'core', blurb: 'cost in the status entry, /meter for the pane: a local ledger of every model call, cache keeper, receipts, budget stop.', options: ['monthlyBudgetUsd', 'handoverTokens', 'alertPercent', 'forecast', 'cacheAlertTokens', 'keeper', 'keeperGapPings', 'coldSendTokens', 'priceTags', 'receipts', 'stopTurnUsd', 'stopTurnCalls', 'priceOverrides', 'ledgerDir', 'reportDir'], shared: ['cacheTtl'], skills: [] },
   { name: 'lean-gate', id: 'leanGate', title: 'Lean gate', level: 'core', blurb: 'hard off switch for MCP servers, plugin skills, agents and other mods; /lean to manage.', options: [], shared: [], skills: [] },
   { name: 'tiering-guard', id: 'tieringGuard', title: 'Tiering guard', level: 'core', blurb: 'a subagent with no model is routed by its task; a fan-out at xhigh or max asks first; tiered agent types.', options: ['noModel', 'typeModels', 'blockFable', 'highEffort', 'fanOutAsk', 'router', 'routeModels', 'stagger'], shared: [], skills: [] },
@@ -33,6 +34,8 @@ export const SHARED_OPTIONS: readonly { readonly name: string; readonly usedBy: 
 export const OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {
   level: "core",
   cacheTtl: "auto",
+  look: "auto",
+  lookLook: "none",
   usageMeter: "auto",
   usageMeterMonthlyBudgetUsd: 0,
   usageMeterHandoverTokens: 300000,

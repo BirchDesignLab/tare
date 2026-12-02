@@ -23,8 +23,10 @@ import { migrateStores } from './shared/migrate'
 import { resetStatus, statusOrder } from './shared/status'
 import { welcomeOnce } from './shared/welcome'
 import { HELP, VERSION, levelByHand, overviewText, parseArgs, setLevel } from './tare'
+import { answerTheme } from './features/look/index'
 
 // <generated imports: scripts/build/manifest.mjs>
+import { band as lookBand, register as lookFeature } from './features/look/index'
 import { band as usageMeterBand, register as usageMeterFeature } from './features/usage-meter/index'
 import { band as leanGateBand, register as leanGateFeature } from './features/lean-gate/index'
 import { register as tieringGuardFeature } from './features/tiering-guard/index'
@@ -108,8 +110,8 @@ export const register: Register = (on, options) => {
     try {
       await $.command.register({
         name: 'tare',
-        description: 'tare: the level and which features are on; /tare level <core|flow|fleet>, /tare check, /tare doctor',
-        argumentHint: '[level <core|flow|fleet> | check [results|clear] | doctor]',
+        description: 'tare: the level and which features are on; /tare level <core|flow|fleet>, /tare theme, /tare check, /tare doctor',
+        argumentHint: '[level <core|flow|fleet> | theme [balance|meniscus|thermal|none] | check [results|clear] | doctor]',
       })
       await loadCheckResults($)
       for (const [name, why] of failed) log($, 'tare', `${name} did not register: ${why}`)
@@ -137,6 +139,9 @@ export const register: Register = (on, options) => {
       }
       await openCheckPane($)
       return { text: 'check pane open: Show brings each surface up, then OK or Wrong.' }
+    }
+    if (ask.kind === 'theme') {
+      return { text: isOn('look') ? await answerTheme($, ask.args) : 'the look feature is off: set Look to auto or on in /config first.' }
     }
     return { text: HELP }
   }).catch(() => ({ text: `the command failed; see the debug log. ${levelByHand(level, 'error')}` }))
@@ -190,6 +195,14 @@ export const register: Register = (on, options) => {
         log($, 'lean-gate', `band: ${String(err)}`)
       }
     }
+    if (isOn('look')) {
+      try {
+        const row = await lookBand($, e)
+        if (row !== undefined) return row
+      } catch (err) {
+        log($, 'look', `band: ${String(err)}`)
+      }
+    }
     // </generated bands>
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -201,6 +214,11 @@ export const register: Register = (on, options) => {
   // Features, in catalog order: core first. Each call passes `on` itself, so `claude plugin validate` lists every
   // feature's hooks and calls whatever the level.
   // <generated calls: scripts/build/manifest.mjs>
+  try {
+    if (wants('look')) lookFeature(on, own('look'), ctx('look'))
+  } catch (err) {
+    fail('look', err)
+  }
   try {
     if (wants('usage-meter')) usageMeterFeature(on, own('usage-meter'), ctx('usage-meter'))
   } catch (err) {
