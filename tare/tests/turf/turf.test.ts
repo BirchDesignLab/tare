@@ -45,6 +45,8 @@ type World = {
   files: Map<string, string>
   ran: string[]
   asked: string[]
+  /** The option labels of each ask, in the order shown. */
+  options: string[][]
   toasts: string[]
   status: (string | undefined)[]
   /** Tools the engine refuses. */
@@ -56,7 +58,7 @@ type World = {
 /** `answer`: the person's pick, or null for nobody to ask. */
 const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => null): World => {
   forgetPeers()
-  const w: World = { files: new Map(), ran: [], asked: [], toasts: [], status: [], refuse: new Set(), boom: false }
+  const w: World = { files: new Map(), ran: [], asked: [], options: [], toasts: [], status: [], refuse: new Set(), boom: false }
   for (const p of peers) w.files.set(`${ROOT}/2026-12/${p.sessionId}.json`, JSON.stringify(p))
   mock.store(on, { welcomed: ['sessions', 'turf'] })
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
@@ -98,6 +100,7 @@ const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => n
     if (e.tool === 'AskUserQuestion') {
       const question = e.questions[0]?.question ?? ''
       w.asked.push(question)
+      w.options.push((e.questions[0]?.options ?? []).map(o => (typeof o === 'string' ? o : o.label)))
       const pick = answer()
       return pick === null ? { deny: 'nobody to ask' } : { result: { questions: e.questions, answers: { [question]: pick } } }
     }
@@ -300,6 +303,15 @@ test('edits ask: Skip refuses; nobody to ask refuses once, the retry on that pat
   expect(refused).toContain('src/a.ts')
   expect((await edit($)).deny).toBeUndefined()
   expect(w.ran.filter(t => t === 'Edit')).toHaveLength(1)
+})
+
+test('ask lists the safe choice first: an answer given unseen picks the first option, and that refuses', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(3 * MINUTE)], () => 'x')
+  await $.session.start(START)
+  await edit($)
+  await bash($, 'git stash')
+  expect(w.options).toEqual([['Skip', 'Change it anyway'], ["Don't run", 'Run']])
 })
 
 test('a throw inside turf fails open: the call runs', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {
