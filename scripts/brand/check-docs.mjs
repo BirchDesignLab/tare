@@ -1,6 +1,7 @@
-// Checks the README and the docs against the asset kit: every image and link resolves, every <picture> offers both
-// modes (a -dark file in the source, the -light file in the img), a <picture> inside a table row sits on one line,
-// every anchor that points at a heading finds one, and no SVG holds script or an external reference.
+// Checks the README and the docs against the asset kit: every image and link resolves, no page uses a <picture> or
+// names a light file (the docs are dark only: every image is one dark file, shown whatever the reader's theme), an
+// image with alt text keeps it, an <img> inside a table row sits on one line, every anchor that points at a heading
+// finds one, and no SVG holds script or an external reference.
 // Run by build-all.mjs; also: node scripts/brand/check-docs.mjs
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -20,19 +21,11 @@ for (const rel of pages) {
   const dir = dirname(join(ROOT, rel))
   const exists = ref => existsSync(resolve(dir, ref.split('#')[0].split('?')[0]))
 
-  // pictures
-  for (const m of text.matchAll(/<picture>([\s\S]*?)<\/picture>/g)) {
-    const src = /<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)"/.exec(m[1])?.[1]
-    const img = /<img [^>]*src="([^"]+)"/.exec(m[1])?.[1]
-    if (!src || !img) {
-      bad(rel, `a <picture> without a dark source and an img: ${m[0].slice(0, 80)}`)
-      continue
-    }
-    if (!src.endsWith('-dark.svg') || !img.endsWith('-light.svg') || src.replace(/-dark\.svg$/, '') !== img.replace(/-light\.svg$/, '')) bad(rel, `picture files do not pair: ${src} / ${img}`)
-    for (const f of [src, img]) if (!exists(f)) bad(rel, `missing image ${f}`)
-    if (!/<img [^>]*alt="[^"]+"/.test(m[1])) bad(rel, `picture without alt: ${img}`)
-  }
-  for (const line of text.split('\n')) if (line.startsWith('|') && line.includes('<picture') && !line.includes('</picture>')) bad(rel, `a table-cell <picture> is split across lines: ${line.slice(0, 60)}`)
+  // dark only: no <picture>, no light file
+  if (/<picture|<source /.test(text)) bad(rel, 'a <picture> or <source>: the docs ship one dark image, as a plain <img>')
+  for (const m of text.matchAll(/[\w./-]*-light\.svg|prefers-color-scheme/g)) bad(rel, `a light file or colour-scheme switch: ${m[0]}`)
+  for (const line of text.split('\n')) if (line.startsWith('|') && /<img\b/.test(line) && !/<img\b[^>]*>/.test(line)) bad(rel, `a table-cell <img> is split across lines: ${line.slice(0, 60)}`)
+  for (const m of text.matchAll(/<img\b[^>]*>/g)) if (!/\balt="[^"]+"/.test(m[0])) bad(rel, `image without alt: ${m[0].slice(0, 80)}`)
 
   // plain images
   for (const m of text.matchAll(/<img [^>]*src="([^"]+)"/g)) if (!/^https?:/.test(m[1]) && !exists(m[1])) bad(rel, `missing image ${m[1]}`)
@@ -59,9 +52,10 @@ for (const rel of pages) {
   for (const m of text.matchAll(/<a href="([^"#]+)(?:#[^"]*)?"/g)) if (!/^https?:/.test(m[1]) && !exists(m[1])) bad(rel, `broken link ${m[1]}`)
 }
 
-// the SVG files the pages point at: no script, no external reference
+// no light file may remain on disk, and the SVG files the pages point at: no script, no external reference
 const walk = dir => readdirSync(dir).flatMap(n => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]))
 for (const f of [...walk(join(ROOT, 'assets')), ...walk(join(ROOT, 'docs', 'features', 'assets'))].filter(f => f.endsWith('.svg'))) {
+  if (/-light\.svg$/.test(f)) bad(relative(ROOT, f), 'a light file: the docs are dark only')
   const t = readFileSync(f, 'utf8')
   // a cast (demo.svg, assets/demo) shows a terminal's text, which may name a URL; it must still hold no reference
   const cast = /demo\.svg$|[\\/]assets[\\/]demo[\\/]/.test(f)

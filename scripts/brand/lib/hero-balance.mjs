@@ -8,17 +8,14 @@ import { arc, f1, pol } from './svg.mjs'
 
 export const W = 1280
 export const H = 640
-const INKS = {
-  light: { wt: '#2b4f8e', wt2: '#3f66a8' },
-  dark: { wt: '#c9a25a', wt2: '#e2c27f' },
-}
+const INK = { wt: '#c9a25a', wt2: '#e2c27f' }
 const LAND = [0.7, 1.25, 1.8, 2.35, 2.9, 3.45]
 const VAL = [34, 71, 105, 142, 178, 214]
 const tx = (str, o) => textPaths(str, o)
 
 /** { css, body }. `animated: false` draws the end frame only, with no classes and no css. */
 export const balanceLeg = (P, { animated = true } = {}) => {
-  const { wt, wt2 } = INKS[P.mode]
+  const { wt, wt2 } = INK
   const cx = 350
   const cy = 400
   const r = 170
@@ -46,7 +43,7 @@ export const balanceLeg = (P, { animated = true } = {}) => {
     }
     g += `<path d="${d}Z"/>`
   }
-  s += `<g fill="none" stroke="${P.ink}" stroke-width=".6" opacity="${P.mode === 'dark' ? 0.32 : 0.22}">${g}</g>`
+  s += `<g fill="none" stroke="${P.ink}" stroke-width=".6" opacity="0.32">${g}</g>`
   s += `<path d="${arc(cx, cy, r - 5, A(300), A(400))}" fill="none" stroke="${P.red}" stroke-width="9" opacity=".85"/>`
   for (let v = 0; v <= 400; v += 5) {
     const M = v % 100 === 0

@@ -1,9 +1,9 @@
-// Regenerates every Tare brand asset, in light and dark files, from the one palette in lib/palette.mjs.
+// Regenerates every Tare brand asset, (dark only), from the one palette in lib/palette.mjs.
 // Dependency-free; needs only node. Usage: node scripts/brand/build-all.mjs
 //
 // Writes:
-//   assets/brand/{hero,levels,status-line,measured,looks}-{light,dark}.svg
-//   docs/features/assets/<page>/{banner,icon}-{light,dark}.svg   for the 17 pages (01-16, and 00 for check-and-doctor)
+//   assets/brand/{hero,levels,status-line,measured,looks}.svg
+//   docs/features/assets/<page>/{banner,icon}.svg   for the 17 pages (01-16, and 00 for check-and-doctor)
 // Leaves alone: docs/features/assets/<page>/demo.svg and assets/demo/*, which scripts/screenshots/ draws.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -13,7 +13,7 @@ import { banner, levels, measured, statusLine } from './lib/diagrams.mjs'
 import { icon } from './lib/glyphs.mjs'
 import { hero } from './lib/hero.mjs'
 import { looks } from './lib/looks.mjs'
-import { PAGES, PAL } from './lib/palette.mjs'
+import { PAGES, PAL as P } from './lib/palette.mjs'
 import { write } from './lib/svg.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -32,16 +32,14 @@ try {
   process.exit(1)
 }
 
-for (const [mode, P] of Object.entries(PAL)) {
-  out(`assets/brand/hero-${mode}.svg`, hero(P))
-  out(`assets/brand/levels-${mode}.svg`, levels(P))
-  out(`assets/brand/status-line-${mode}.svg`, statusLine(P))
-  out(`assets/brand/measured-${mode}.svg`, measured(P))
-  out(`assets/brand/looks-${mode}.svg`, looks(P))
-  for (const page of PAGES) {
-    out(`docs/features/assets/${page.id}/banner-${mode}.svg`, banner(P, page.id))
-    out(`docs/features/assets/${page.id}/icon-${mode}.svg`, icon(page.id, P))
-  }
+out(`assets/brand/hero.svg`, hero(P))
+out(`assets/brand/levels.svg`, levels(P))
+out(`assets/brand/status-line.svg`, statusLine(P))
+out(`assets/brand/measured.svg`, measured(P))
+out(`assets/brand/looks.svg`, looks(P))
+for (const page of PAGES) {
+  out(`docs/features/assets/${page.id}/banner.svg`, banner(P, page.id))
+  out(`docs/features/assets/${page.id}/icon.svg`, icon(page.id, P))
 }
 
 // The files must be safe for GitHub's <img>: no script, no external reference, no live text, no foreignObject.

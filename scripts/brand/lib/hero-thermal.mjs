@@ -1,6 +1,6 @@
 // Thermal's leg of the hero: the level crosses the 300k line, the band turns to the alarm, Hand off lights up.
 // Ported from round-3/thermal/hero.py with the type outlined (the button's label is IBM Plex Mono: the outline lib has
-// no sans). Day is a halftone where ink density is heat; night is the camera ramp. 400k at y72, 300k at y184, 0k at
+// no sans). The heat is the camera ramp. 400k at y72, 300k at y184, 0k at
 // y520, as in Balance. The source assumed a full-canvas plate; here the plate is Balance's (rect at .5, rx 14, inner
 // hairline) and the leg is clipped to it, so the corners and the border do not move in the crossfade.
 // Source timings (4.6 s) are scaled by KT onto the shared clock, starting at S0.
@@ -21,26 +21,16 @@ const S0 = LEG.thermalIn[0]
 const KT = 0.75
 const ts = src => S0 + KT * src // source seconds -> clock seconds
 const pct = p => ((p / 100) * 4.6) // source percent -> source seconds
-const RADII = [0.6, 0.9, 1.25, 1.6, 1.95, 2.4, 2.75, 3.2]
-
-const MODES = {
-  dark: {
-    g: '#0b0912', slab: '#13101b', slab2: '#1a1624', band: '#13101b', border: '#2c2540', hotb: '#ff6b2c',
-    t1: '#f3eef8', t2: '#c6bdd4', ln: '#fff3c4', tk: '#8f86a3', rt: '#f3eef8',
-    due: '#ff7a3c', ondue: '#1a0c05', unlit: '#3a3152', ghost: '#2c2540',
-    bands: ['#24124a', '#3a1670', '#5a1b8e', '#86208f', '#b62a74', '#e8484a', '#ffb02e', '#fff1c2'],
-    halftone: false, wisp: '#ffe2b0', glow: '#ff7a3c', hotwash: 'rgba(255,107,44,.16)',
-  },
-  light: {
-    g: '#e4ddcf', slab: '#f6f2ea', slab2: '#f6f2ea', band: '#ece6da', border: '#c3b8a4', hotb: '#c4321c',
-    t1: '#1b1916', t2: '#46413a', ln: '#c4321c', tk: '#1b1916', rt: '#1b1916',
-    due: '#c4321c', ondue: '#fbf7f0', unlit: '#c3b8a4', ghost: '#d3cab9',
-    bands: null, halftone: true, wisp: null, glow: '#c4321c', hotwash: 'rgba(196,50,28,.07)',
-  },
+const C = {
+  g: '#0b0912', slab: '#13101b', slab2: '#1a1624', band: '#13101b', border: '#2c2540', hotb: '#ff6b2c',
+  t1: '#f3eef8', t2: '#c6bdd4', ln: '#fff3c4', tk: '#8f86a3', rt: '#f3eef8',
+  due: '#ff7a3c', ondue: '#1a0c05', unlit: '#3a3152', ghost: '#2c2540',
+  bands: ['#24124a', '#3a1670', '#5a1b8e', '#86208f', '#b62a74', '#e8484a', '#ffb02e', '#fff1c2'],
+  wisp: '#ffe2b0', glow: '#ff7a3c', hotwash: 'rgba(255,107,44,.16)',
 }
 
 export const thermalLeg = P0 => {
-  const c = MODES[P0.mode]
+  const c = C
   const mono = (str, o) => textPaths(str, { font: 'mono', ...o })
   const med = (str, o) => textPaths(str, { font: 'monoMedium', ...o })
   const rise = f1((K1 - K0) * PX)
@@ -59,8 +49,7 @@ export const thermalLeg = P0 => {
   const gw = 208
   const gh = 14
   const bh = 50 * PX
-  const band = (i, small) => (c.halftone ? `url(#t${small ? 's' : 'd'}${i})` : c.bands[i])
-  const ink = i => (i >= 6 ? '#c4321c' : '#1b1916')
+  const band = i => c.bands[i]
 
   let s = '<defs>'
   s += '<linearGradient id="thg"><stop offset="0" stop-color="#fff"/><stop offset=".08" stop-color="#fff"/><stop offset=".26" stop-color="#fff" stop-opacity=".07"/><stop offset=".74" stop-color="#fff" stop-opacity=".07"/><stop offset=".92" stop-color="#fff"/><stop offset="1" stop-color="#fff"/></linearGradient>'
@@ -68,11 +57,7 @@ export const thermalLeg = P0 => {
   s += `<mask id="thm"><rect width="${W}" height="${H}" fill="url(#thg)"/></mask><mask id="tlm"><rect width="${W}" height="${H}" fill="url(#tlg)"/></mask>`
   s += `<clipPath id="tlc"><rect class="tlv" x="0" y="${f1(Y1)}" width="${W}" height="${H}"/></clipPath>`
   s += `<clipPath id="tgc"><rect class="tgv" x="${f1(gx - gw + (K1 / 400) * gw)}" y="${gy - 2}" width="${gw}" height="${gh + 4}"/></clipPath>`
-  if (c.wisp) s += `<radialGradient id="twg"><stop offset="0" stop-color="${c.wisp}" stop-opacity=".9"/><stop offset="1" stop-color="${c.wisp}" stop-opacity="0"/></radialGradient>`
-  if (c.halftone) {
-    RADII.forEach((r, i) => (s += `<pattern id="td${i}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="4" cy="4" r="${r}" fill="${ink(i)}"/></pattern>`))
-    RADII.forEach((r, i) => (s += `<pattern id="ts${i}" width="3.4" height="3.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="1.7" cy="1.7" r="${+(r * 0.45).toFixed(2)}" fill="${ink(i)}"/></pattern>`))
-  }
+  s += `<radialGradient id="twg"><stop offset="0" stop-color="${c.wisp}" stop-opacity=".9"/><stop offset="1" stop-color="${c.wisp}" stop-opacity="0"/></radialGradient>`
   s += '<filter id="tsoft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="10"/></filter>'
   s += `<clipPath id="tplate"><rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="14"/></clipPath></defs>`
   s += '<g clip-path="url(#tplate)">'
@@ -81,7 +66,7 @@ export const thermalLeg = P0 => {
   // the column
   s += '<g mask="url(#thm)"><g clip-path="url(#tlc)">'
   for (let i = 0; i < 8; i++) s += `<rect x="0" y="${f1(BASE - (i + 1) * bh)}" width="${W}" height="${f1(bh)}" fill="${band(i)}"/>`
-  if (c.wisp) {
+  {
     // the heat shimmer, as finite drifts through the time this leg is on screen
     ;[[26, 14, 80, 90], [58, 18, 96, 75], [40, 11, 70, 100], [W - 30, 15, 84, 80], [W - 62, 18, 92, 95], [W - 44, 11, 70, 70]].forEach(([x, rx, ry, dist], i) => {
       s += `<ellipse class="tw${i}" cx="${x}" cy="${BASE}" rx="${rx}" ry="${ry}" fill="url(#twg)" opacity="0"/>`
@@ -116,8 +101,7 @@ export const thermalLeg = P0 => {
   s += '<g clip-path="url(#tgc)">'
   for (let i = 0; i < 8; i++) {
     const x = f1(gx + i * (cw + 2))
-    s += `<rect x="${x}" y="${gy}" width="${f1(cw)}" height="${gh}" rx="1.5" fill="${band(i, true)}"/>`
-    if (c.halftone) s += `<rect x="${x}" y="${gy}" width="${f1(cw)}" height="${gh}" rx="1.5" fill="none" stroke="${ink(i)}" stroke-width="1"/>`
+    s += `<rect x="${x}" y="${gy}" width="${f1(cw)}" height="${gh}" rx="1.5" fill="${band(i)}"/>`
   }
   s += '</g>'
   const lx = gx + 6 * (cw + 2) - 1

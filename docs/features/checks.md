@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/checks/banner-dark.svg"><img src="assets/checks/banner-light.svg" alt="checks, flow level"></picture>
+<img src="assets/checks/banner.svg" alt="checks, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › checks · [next: shadow undo →](shadow-undo.md)
 

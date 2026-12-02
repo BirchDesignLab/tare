@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/check-and-doctor/banner-dark.svg"><img src="assets/check-and-doctor/banner-light.svg" alt="check-and-doctor, every level"></picture>
+<img src="assets/check-and-doctor/banner.svg" alt="check-and-doctor, every level">
 
 [Tare](../../README.md) › [docs](../README.md) › every level › check-and-doctor · [next: usage meter →](usage-meter.md)
 

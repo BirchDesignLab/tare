@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/shadow-undo/banner-dark.svg"><img src="assets/shadow-undo/banner-light.svg" alt="shadow-undo, flow level"></picture>
+<img src="assets/shadow-undo/banner.svg" alt="shadow-undo, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › shadow-undo · [next: condense →](condense.md)
 

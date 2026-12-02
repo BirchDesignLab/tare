@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/fleet-skills/banner-dark.svg"><img src="assets/fleet-skills/banner-light.svg" alt="fleet-skills, fleet level"></picture>
+<img src="assets/fleet-skills/banner.svg" alt="fleet-skills, fleet level">
 
 [Tare](../../README.md) › [docs](../README.md) › fleet › fleet-skills · [next: sdd →](sdd.md)
 

@@ -1,10 +1,7 @@
-// Balance, the docs look: enamel and blued steel by day, lacquer and brass by night, one red for the line.
-// One source for every image. A file per mode, never an in-SVG prefers-color-scheme (that follows the OS, not
-// GitHub's own theme), so <picture> chooses.
-export const PAL = {
-  light: { mode: 'light', bg: '#fbf9f4', bg2: '#efeadf', ink: '#1d1b17', fine: '#8d8676', text: '#15130f', mut: '#6a6356', red: '#a8281f', acc: '#2b4f8e', line: '#d8d1c2' },
-  dark: { mode: 'dark', bg: '#0b0906', bg2: '#1b160f', ink: '#c9a25a', fine: '#7a6640', text: '#efe6d2', mut: '#978b74', red: '#d24a3c', acc: '#e2c27f', line: '#2e281e' },
-}
+// Balance, the docs look: lacquer and brass, one red for the line. The docs are dark only, whatever the reader's
+// GitHub theme: every image carries its own dark plate (a rounded rect with a 1px border), so it reads as a card on
+// GitHub's white page too. One palette, one file per image.
+export const PAL = { mode: 'dark', bg: '#0b0906', bg2: '#1b160f', ink: '#c9a25a', fine: '#7a6640', text: '#efe6d2', mut: '#978b74', red: '#d24a3c', acc: '#e2c27f', line: '#2e281e' }
 
 const lum = hex => {
   const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))

@@ -8,7 +8,7 @@
 // Three layers on one clock (hero-timeline.mjs), crossfaded in CSS: Balance underneath, always there, with its end
 // frame as its static markup; Meniscus and Thermal above it, each fading in over the last and out at its turn. The
 // legs share the scale geometry (400k y72, 300k y184, 0k y520) and Balance's plate (rect at .5, rx 14, inner
-// hairline). Colours come from the file (<picture> picks the mode); nothing follows prefers-color-scheme. Under
+// hairline). The colours are the dark palette's, whatever the reader's theme; nothing follows prefers-color-scheme. Under
 // prefers-reduced-motion (motion only) every animation stops and the markup is Balance's end frame. No script, no
 // live text, no external reference. `heroStill` is that end frame alone, for anything that wants a still.
 import { balanceLeg, H, W } from './hero-balance.mjs'

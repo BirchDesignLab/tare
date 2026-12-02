@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/inbox-batcher/banner-dark.svg"><img src="assets/inbox-batcher/banner-light.svg" alt="inbox-batcher, fleet level"></picture>
+<img src="assets/inbox-batcher/banner.svg" alt="inbox-batcher, fleet level">
 
 [Tare](../../README.md) › [docs](../README.md) › fleet › inbox-batcher · [next: board →](board.md)
 

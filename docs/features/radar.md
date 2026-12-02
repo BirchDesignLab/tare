@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/radar/banner-dark.svg"><img src="assets/radar/banner-light.svg" alt="radar, flow level"></picture>
+<img src="assets/radar/banner.svg" alt="radar, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › radar · [next: turf →](turf.md)
 

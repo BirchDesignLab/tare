@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { BY_ID, FEATURES, nn } from '../lib/palette.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const icon = id => `<picture><source media="(prefers-color-scheme: dark)" srcset="features/assets/${id}/icon-dark.svg"><img src="features/assets/${id}/icon-light.svg" width="40" alt="${id} icon"></picture>`
+const icon = id => `<img src="features/assets/${id}/icon.svg" width="40" alt="${id} icon">`
 const row = (id, extra = '') => `| ${icon(id)} | **[${id}](features/${id}.md)**<br>No. ${nn(BY_ID[id].no)} | ${BY_ID[id].line}${extra} |`
 const table = ids => ['| | Page | What it does |', '|---|---|---|', ...ids.map(i => row(i, i === 'check-and-doctor' ? ' `/tare check`, `/tare doctor`.' : ''))].join('\n')
 const of = level => FEATURES.filter(f => f.level === level).map(f => f.id)

@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/lean-gate/banner-dark.svg"><img src="assets/lean-gate/banner-light.svg" alt="lean-gate, core level"></picture>
+<img src="assets/lean-gate/banner.svg" alt="lean-gate, core level">
 
 [Tare](../../README.md) › [docs](../README.md) › core › lean-gate · [next: tiering guard →](tiering-guard.md)
 

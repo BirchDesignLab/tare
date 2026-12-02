@@ -1,7 +1,7 @@
 // The diagrams: the feature plate, the levels, the status line and the measured numbers.
 // Rules every one keeps (see scripts/brand/README.md): no body text in an image (the facts are repeated in Markdown),
 // every word outlined to paths and at least 16 px at 960 wide, red means one thing (the 300k line, or a cache about to
-// go cold), and the file holds one mode.
+// go cold), and the file is dark only.
 import { glyph } from './glyphs.mjs'
 import { BREAKS, BY_ID, nn } from './palette.mjs'
 import { f1, plate, still, SV, uniq } from './svg.mjs'

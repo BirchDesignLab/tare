@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/fanout/banner-dark.svg"><img src="assets/fanout/banner-light.svg" alt="fanout, flow level"></picture>
+<img src="assets/fanout/banner.svg" alt="fanout, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › fanout · [next: papercut →](papercut.md)
 

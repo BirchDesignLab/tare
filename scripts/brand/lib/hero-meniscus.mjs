@@ -16,19 +16,10 @@ const LY = y(300)
 
 // Viridian, warm (round-3/meniscus-colors/colors.md), with the scene's own glass, glint, tick and red keys.
 const PAL = {
-  light: {
-    glint: '#ffffff', glintOp: 0.55, base: '#a9b7b3', tick: '#55645f', red: '#c4433a',
-    l0: '#58cfa8', l1: '#26ad86', l2: '#0f8566', o0: 0.78, o1: 0.66, o2: 0.8, men: '#08573f', hl: '#e3fbf2', ca: '#effdf8',
-  },
-  dark: {
-    glint: '#cfe3e0', glintOp: 0.09, base: '#2a3a3e', tick: '#7c8d89', red: '#e2584c',
-    l0: '#4fdcae', l1: '#1fb487', l2: '#0a5c45', o0: 0.7, o1: 0.56, o2: 0.72, men: '#9ff0d2', hl: '#9ff0d2', ca: '#b3f5dd',
-  },
+  glint: '#cfe3e0', glintOp: 0.09, base: '#2a3a3e', tick: '#7c8d89', red: '#e2584c',
+  l0: '#4fdcae', l1: '#1fb487', l2: '#0a5c45', o0: 0.7, o1: 0.56, o2: 0.72, men: '#9ff0d2', hl: '#9ff0d2', ca: '#b3f5dd',
 }
-const UI = {
-  light: { plate: '#e4eae8', edge: '#c3ceca', fine: '#9fb0ab', msg: '#f7faf9', user: '#f5fbf8', bar: '#c7d1ce', ink: '#13201d', mut: '#52615c', band: '#f2f6f4', track: '#c9d3d0' },
-  dark: { plate: '#0b1315', edge: '#22323a', fine: '#3a4c50', msg: '#142023', user: '#1b2a27', bar: '#2c3c40', ink: '#e6efed', mut: '#8d9d99', band: '#121d20', track: '#2c3b3f' },
-}
+const UI = { plate: '#0b1315', edge: '#22323a', fine: '#3a4c50', msg: '#142023', user: '#1b2a27', bar: '#2c3c40', ink: '#e6efed', mut: '#8d9d99', band: '#121d20', track: '#2c3b3f' }
 
 // The level over time: [seconds, k]. It starts at 214k, where Balance left it, and takes three calls to 296k; then it
 // creeps up onto the line. Each pour overshoots a little and settles.
@@ -47,9 +38,8 @@ const pourKeys = () => {
 }
 
 export const meniscusLeg = P0 => {
-  const mode = P0.mode
-  const L = PAL[mode]
-  const U = UI[mode]
+  const L = PAL
+  const U = UI
   const tx = (str, o) => textPaths(str, { font: 'monoMedium', ...o })
   const K = pourKeys()
   const ty = k => f1(((300 - k) * SPAN) / 400)

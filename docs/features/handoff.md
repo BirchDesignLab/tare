@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/handoff/banner-dark.svg"><img src="assets/handoff/banner-light.svg" alt="handoff, flow level"></picture>
+<img src="assets/handoff/banner.svg" alt="handoff, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › handoff · [next: inbox batcher →](inbox-batcher.md)
 

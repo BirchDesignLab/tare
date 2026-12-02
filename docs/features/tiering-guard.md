@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiering-guard/banner-dark.svg"><img src="assets/tiering-guard/banner-light.svg" alt="tiering-guard, core level"></picture>
+<img src="assets/tiering-guard/banner.svg" alt="tiering-guard, core level">
 
 [Tare](../../README.md) › [docs](../README.md) › core › tiering-guard · [next: sessions →](sessions.md)
 

@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/sdd/banner-dark.svg"><img src="assets/sdd/banner-light.svg" alt="sdd, fleet level"></picture>
+<img src="assets/sdd/banner.svg" alt="sdd, fleet level">
 
 [Tare](../../README.md) › [docs](../README.md) › fleet › sdd · [all docs](../README.md)
 

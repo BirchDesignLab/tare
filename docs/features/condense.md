@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/condense/banner-dark.svg"><img src="assets/condense/banner-light.svg" alt="condense, flow level"></picture>
+<img src="assets/condense/banner.svg" alt="condense, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › condense · [next: handoff →](handoff.md)
 

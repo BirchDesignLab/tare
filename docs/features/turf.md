@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/turf/banner-dark.svg"><img src="assets/turf/banner-light.svg" alt="turf, flow level"></picture>
+<img src="assets/turf/banner.svg" alt="turf, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › turf · [next: fanout →](fanout.md)
 

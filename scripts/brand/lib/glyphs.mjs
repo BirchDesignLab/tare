@@ -1,5 +1,4 @@
-// 17 engraved glyphs in one bezel: a ring, four ticks, one drawing. Engraving ink plus one accent (blued steel by
-// day, brass by night). 1.6 stroke, round caps. Drawn on a 48-unit grid.
+// 17 engraved glyphs in one bezel: a ring, four ticks, one drawing. Engraving ink plus one accent (brass). 1.6 stroke, round caps. Drawn on a 48-unit grid.
 import { arc, f1, pol, SV } from './svg.mjs'
 
 const dial = (I, A, needle, extra = '') => {
@@ -49,5 +48,5 @@ export const glyph = (id, P) => {
   return `<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><circle cx="24" cy="24" r="21.5" stroke="${P.fine}" stroke-opacity=".85" stroke-width="1"/>${ticks}${GLYPH[id](P.ink, P.acc)}</g>`
 }
 
-/** A standalone icon file: 48x48, shown at 40 in the README tables. */
-export const icon = (id, P) => SV(48, 48, glyph(id, P), `${id} icon`)
+/** A standalone icon file: 48x48, shown at 40 in the README tables, on its own dark plate so it reads as a tile on a white page. */
+export const icon = (id, P) => SV(48, 48, `<rect x=".5" y=".5" width="47" height="47" rx="10" fill="${P.bg}" stroke="${P.line}"/>${glyph(id, P)}`, `${id} icon`)

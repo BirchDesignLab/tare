@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/papercut/banner-dark.svg"><img src="assets/papercut/banner-light.svg" alt="papercut, flow level"></picture>
+<img src="assets/papercut/banner.svg" alt="papercut, flow level">
 
 [Tare](../../README.md) › [docs](../README.md) › flow › papercut · [next: checks →](checks.md)
 

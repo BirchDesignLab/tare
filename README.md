@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-  <img src="assets/brand/hero-light.svg" alt="Tare, a plugin for Claude Code. Calls land on a zeroed scale (Balance), the level rises to the 300k line (Meniscus), and crossing it lights 'Hand off · $0.15' (Thermal). Then it settles on Balance at 214k, 86k to the line." width="100%">
-</picture>
+<img src="assets/brand/hero.svg" alt="Tare, a plugin for Claude Code. Calls land on a zeroed scale (Balance), the level rises to the 300k line (Meniscus), and crossing it lights 'Hand off · $0.15' (Thermal). Then it settles on Balance at 214k, 86k to the line." width="100%">
 
 **See what every Claude Code call costs, then spend less of it.**
 
@@ -26,10 +23,7 @@ Start a session: core is on. `/tare` says what is on, and why.
 
 ## Read the status line
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/status-line-dark.svg">
-  <img src="assets/brand/status-line-light.svg" alt="Tare's status entry, 214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m, with its six parts numbered one to six" width="100%">
-</picture>
+<img src="assets/brand/status-line.svg" alt="Tare's status entry, 214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m, with its six parts numbered one to six" width="100%">
 
 1. **Context**, in tokens. Past 300k the entry adds `▲ line`, and the band offers **Hand off**.
 2. **Per call**: the average of the last five main calls.
@@ -42,10 +36,7 @@ Above the prompt, the band at rest draws the same context on one scale, 0 to 400
 
 ## Three levels
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/levels-dark.svg">
-  <img src="assets/brand/levels-light.svg" alt="Three levels as nested dimension lines: core spans 4 features, flow adds 8 to make 12, fleet adds 4 to make 16" width="100%">
-</picture>
+<img src="assets/brand/levels.svg" alt="Three levels as nested dimension lines: core spans 4 features, flow adds 8 to make 12, fleet adds 4 to make 16" width="100%">
 
 Each level holds the one before it. Change it with `/tare level flow`; tare reloads with the new level (if the change does not show, `/reload-plugins`). Every feature also has its own `auto`, `on` or `off` in the plugin's options, which wins over the level.
 
@@ -53,41 +44,38 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 
 | | Feature | What you see |
 |---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/usage-meter/icon-dark.svg"><img src="docs/features/assets/usage-meter/icon-light.svg" width="40" alt="usage-meter icon"></picture> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/lean-gate/icon-dark.svg"><img src="docs/features/assets/lean-gate/icon-light.svg" width="40" alt="lean-gate icon"></picture> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. `/lean audit` weighs your instruction files. | `9 off · ~6.1k tok kept out` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/tiering-guard/icon-dark.svg"><img src="docs/features/assets/tiering-guard/icon-light.svg" width="40" alt="tiering-guard icon"></picture> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/sessions/icon-dark.svg"><img src="docs/features/assets/sessions/icon-light.svg" width="40" alt="sessions icon"></picture> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first. | `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2` |
+| <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m` |
+| <img src="docs/features/assets/lean-gate/icon.svg" width="40" alt="lean-gate icon"> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. `/lean audit` weighs your instruction files. | `9 off · ~6.1k tok kept out` |
+| <img src="docs/features/assets/tiering-guard/icon.svg" width="40" alt="tiering-guard icon"> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
+| <img src="docs/features/assets/sessions/icon.svg" width="40" alt="sessions icon"> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first. | `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2` |
 
 ### flow: fewer wasted round trips
 
 | | Feature | What you see |
 |---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/radar/icon-dark.svg"><img src="docs/features/assets/radar/icon-light.svg" width="40" alt="radar icon"></picture> | **[radar](docs/features/radar.md)**<br>Watches git, the PR and CI at zero tokens; names a file another worktree's branch also changed. | `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 · 1 failed` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/turf/icon-dark.svg"><img src="docs/features/assets/turf/icon-light.svg" width="40" alt="turf icon"></picture> | **[turf](docs/features/turf.md)**<br>Says when another live session touched the file you edit, or a git command could take its work. | `turf: the session on lane-a touched src/a.ts 3m ago in this work tree: re-read it before building on it.` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/fanout/icon-dark.svg"><img src="docs/features/assets/fanout/icon-light.svg" width="40" alt="fanout icon"></picture> | **[fanout](docs/features/fanout.md)**<br>Counts subagents and what their reports cost the context; warns before a fan-out floods it. | `fanout: 4 subagents out at ~9k each would take the context from ~270k to ~306k` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/papercut/icon-dark.svg"><img src="docs/features/assets/papercut/icon-light.svg" width="40" alt="papercut icon"></picture> | **[papercut](docs/features/papercut.md)**<br>Rescues near-miss Edits, refuses shell slips, hints at waste. | `papercut: old_string differed from the file only in line endings; matched one place and applied it` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/checks/icon-dark.svg"><img src="docs/features/assets/checks/icon-light.svg" width="40" alt="checks icon"></picture> | **[checks](docs/features/checks.md)**<br>Runs the check you set after each edit, and your tests when a turn that edited ends. Inert until you set one. | ``checks: `npm test` failed (exit 1); follow-up turn 1 of 1 started (it costs tokens you did not type).`` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/shadow-undo/icon-dark.svg"><img src="docs/features/assets/shadow-undo/icon-light.svg" width="40" alt="shadow-undo icon"></picture> | **[shadow-undo](docs/features/shadow-undo.md)**<br>Undo for the shell and agent writes `/rewind` misses. | `#3 · 14:02 · Bash: npm run gen · 3 changed paths` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/condense/icon-dark.svg"><img src="docs/features/assets/condense/icon-light.svg" width="40" alt="condense icon"></picture> | **[condense](docs/features/condense.md)**<br>A long passing test, lint or build run reaches the model as its head and tail. Off until you set `condenseMode`. | `... 287 lines left out by tare condense; full output: ~/.claude/tare/condense/<session>/3.txt ...` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/handoff/icon-dark.svg"><img src="docs/features/assets/handoff/icon-light.svg" width="40" alt="handoff icon"></picture> | **[handoff](docs/features/handoff.md)**<br>Writes the handoff from the cache, then starts fresh. `/rule` rulings survive compaction. | `written from the cache (read 212k, wrote 9k)` |
+| <img src="docs/features/assets/radar/icon.svg" width="40" alt="radar icon"> | **[radar](docs/features/radar.md)**<br>Watches git, the PR and CI at zero tokens; names a file another worktree's branch also changed. | `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 · 1 failed` |
+| <img src="docs/features/assets/turf/icon.svg" width="40" alt="turf icon"> | **[turf](docs/features/turf.md)**<br>Says when another live session touched the file you edit, or a git command could take its work. | `turf: the session on lane-a touched src/a.ts 3m ago in this work tree: re-read it before building on it.` |
+| <img src="docs/features/assets/fanout/icon.svg" width="40" alt="fanout icon"> | **[fanout](docs/features/fanout.md)**<br>Counts subagents and what their reports cost the context; warns before a fan-out floods it. | `fanout: 4 subagents out at ~9k each would take the context from ~270k to ~306k` |
+| <img src="docs/features/assets/papercut/icon.svg" width="40" alt="papercut icon"> | **[papercut](docs/features/papercut.md)**<br>Rescues near-miss Edits, refuses shell slips, hints at waste. | `papercut: old_string differed from the file only in line endings; matched one place and applied it` |
+| <img src="docs/features/assets/checks/icon.svg" width="40" alt="checks icon"> | **[checks](docs/features/checks.md)**<br>Runs the check you set after each edit, and your tests when a turn that edited ends. Inert until you set one. | ``checks: `npm test` failed (exit 1); follow-up turn 1 of 1 started (it costs tokens you did not type).`` |
+| <img src="docs/features/assets/shadow-undo/icon.svg" width="40" alt="shadow-undo icon"> | **[shadow-undo](docs/features/shadow-undo.md)**<br>Undo for the shell and agent writes `/rewind` misses. | `#3 · 14:02 · Bash: npm run gen · 3 changed paths` |
+| <img src="docs/features/assets/condense/icon.svg" width="40" alt="condense icon"> | **[condense](docs/features/condense.md)**<br>A long passing test, lint or build run reaches the model as its head and tail. Off until you set `condenseMode`. | `... 287 lines left out by tare condense; full output: ~/.claude/tare/condense/<session>/3.txt ...` |
+| <img src="docs/features/assets/handoff/icon.svg" width="40" alt="handoff icon"> | **[handoff](docs/features/handoff.md)**<br>Writes the handoff from the cache, then starts fresh. `/rule` rulings survive compaction. | `written from the cache (read 212k, wrote 9k)` |
 
 ### fleet: run a manager and its lanes
 
 | | Feature | What you see |
 |---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/inbox-batcher/icon-dark.svg"><img src="docs/features/assets/inbox-batcher/icon-light.svg" width="40" alt="inbox-batcher icon"></picture> | **[inbox-batcher](docs/features/inbox-batcher.md)**<br>Holds lane messages for an idle manager, then one digest. | `inbox 2 held · digest 7m` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/board/icon-dark.svg"><img src="docs/features/assets/board/icon-light.svg" width="40" alt="board icon"></picture> | **[board](docs/features/board.md)**<br>An append-only board per repository: sessions post status, asks and rulings, and read them merged. | `[12m ago] ruling · manager (main): Append-only.` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/fleet-skills/icon-dark.svg"><img src="docs/features/assets/fleet-skills/icon-light.svg" width="40" alt="fleet-skills icon"></picture> | **[fleet-skills](docs/features/fleet-skills.md)**<br>Manager, lane and planner skills, with the message format. | `LANE · BRANCH · HEAD · ASK · OPTIONS` |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/features/assets/sdd/icon-dark.svg"><img src="docs/features/assets/sdd/icon-light.svg" width="40" alt="sdd icon"></picture> | **[sdd](docs/features/sdd.md)**<br>Subagent-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
+| <img src="docs/features/assets/inbox-batcher/icon.svg" width="40" alt="inbox-batcher icon"> | **[inbox-batcher](docs/features/inbox-batcher.md)**<br>Holds lane messages for an idle manager, then one digest. | `inbox 2 held · digest 7m` |
+| <img src="docs/features/assets/board/icon.svg" width="40" alt="board icon"> | **[board](docs/features/board.md)**<br>An append-only board per repository: sessions post status, asks and rulings, and read them merged. | `[12m ago] ruling · manager (main): Append-only.` |
+| <img src="docs/features/assets/fleet-skills/icon.svg" width="40" alt="fleet-skills icon"> | **[fleet-skills](docs/features/fleet-skills.md)**<br>Manager, lane and planner skills, with the message format. | `LANE · BRANCH · HEAD · ASK · OPTIONS` |
+| <img src="docs/features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](docs/features/sdd.md)**<br>Subagent-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
 
 Figures above are sample data. Each feature's page has its commands, options and limits; [the catalogue](docs/README.md) lists them all, and [check and doctor](docs/features/check-and-doctor.md) covers the two commands that come with every level.
 
 ## Pick a look
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/looks-dark.svg">
-  <img src="assets/brand/looks-light.svg" alt="Four looks to pick from: Balance, Meniscus, Thermal, and the app's own look" width="100%">
-</picture>
+<img src="assets/brand/looks.svg" alt="Four looks to pick from: Balance, Meniscus, Thermal, and the app's own look" width="100%">
 
 The default is **the app's own look**: Tare's numbers and buttons are drawn plainly in whatever look your Claude Code already has. Tare also ships three of its own, **Balance**, **Meniscus** and **Thermal**. Each draws a backdrop that carries the same facts as the band: the context level against the 300k line, and whether the cache is warm, cooling or cold.
 
@@ -110,10 +98,7 @@ In a terminal the gauge is drawn in text, and a dim receipt line after each turn
 
 ## Measured
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/measured-dark.svg">
-  <img src="assets/brand/measured-light.svg" alt="First request: 53.0k input tokens with no gate, 38.9k with lean-gate, 27.1k with the Artifact tool deferred too. A handoff at 300k context: a cold resume wrote 246k of cache, the cache-written handoff wrote 13k and read 289k from the cache" width="100%">
-</picture>
+<img src="assets/brand/measured.svg" alt="First request: 53.0k input tokens with no gate, 38.9k with lean-gate, 27.1k with the Artifact tool deferred too. A handoff at 300k context: a cold resume wrote 246k of cache, the cache-written handoff wrote 13k and read 289k from the cache" width="100%">
 
 - **A smaller first request.** A headless session's first request, on the author's setup: 53.0k input tokens with no gate, 38.9k with lean-gate, 27.1k with the Artifact tool deferred too (Haiku 5.5; [lean-gate](docs/features/lean-gate.md)).
 - **Shorter tool descriptions.** lean-gate's opt-in trims take a first request from 39,337 to 36,878 input tokens, -6.2% ([lean-gate](docs/features/lean-gate.md)).

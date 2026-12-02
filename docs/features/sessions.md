@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/sessions/banner-dark.svg"><img src="assets/sessions/banner-light.svg" alt="sessions, core level"></picture>
+<img src="assets/sessions/banner.svg" alt="sessions, core level">
 
 [Tare](../../README.md) › [docs](../README.md) › core › sessions · [next: radar →](radar.md)
 

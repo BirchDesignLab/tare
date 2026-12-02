@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/usage-meter/banner-dark.svg"><img src="assets/usage-meter/banner-light.svg" alt="usage-meter, core level"></picture>
+<img src="assets/usage-meter/banner.svg" alt="usage-meter, core level">
 
 [Tare](../../README.md) › [docs](../README.md) › core › usage-meter · [next: lean gate →](lean-gate.md)
 

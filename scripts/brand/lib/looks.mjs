@@ -1,8 +1,7 @@
 // "Pick a look": one image with a tile each for Balance, Meniscus, Thermal and the app's own look.
 // The three tiles are the themes' own backdrops (round-3 `scene.svg`, copied to scripts/brand/art/ at their default state:
 // 214k, cache warm), set into a nested <svg> and made still. The scenes follow the OS's colour scheme inside the file; a
-// README image must follow GitHub's, so each scene's dark block is unwrapped for the dark file and dropped for the light
-// one. One file holds all three, so class and id names are given a prefix per tile, and every animation is stopped
+// docs image is dark only, so each scene's dark block is unwrapped and applied unconditionally. One file holds all three, so class and id names are given a prefix per tile, and every animation is stopped
 // (a tile is a still: no motion needed to pick a look). Names are display type, outlined.
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -36,12 +35,12 @@ const rules = css => {
 const prefixSelector = (sel, p) => sel.replace(/([.#])([A-Za-z_][\w-]*)/g, (_, k, n) => `${k}${p}${n}`)
 const prefixUrls = (text, p) => text.replace(/url\(#([\w-]+)\)/g, (_, n) => `url(#${p}${n})`)
 
-// A scene's CSS for one mode: dark block unwrapped or dropped, viewport and motion rules dropped, selectors prefixed.
-const sceneCss = (css, mode, p) => {
+// A scene's CSS: its dark block unwrapped, its light rules kept as the base the dark block overrides, viewport and motion rules dropped, selectors prefixed.
+const sceneCss = (css, p) => {
   const walk = list =>
     list
       .map(({ prelude, body }) => {
-        if (prelude.startsWith('@media')) return /prefers-color-scheme\s*:\s*dark/.test(prelude) ? (mode === 'dark' ? walk(rules(body)) : '') : ''
+        if (prelude.startsWith('@media')) return /prefers-color-scheme\s*:\s*dark/.test(prelude) ? walk(rules(body)) : ''
         if (prelude.startsWith('@keyframes') || prelude.startsWith('@-')) return ''
 
         return `${prefixSelector(prelude, p)}{${prefixUrls(body, p)}}`
@@ -52,12 +51,12 @@ const sceneCss = (css, mode, p) => {
 }
 
 /** A scene as a nested, still, prefixed <svg> at (x, y) of size w by h. */
-export const nestScene = (file, mode, p, x, y, w, h) => {
+export const nestScene = (file, p, x, y, w, h) => {
   const src = readFileSync(join(ART, file), 'utf8').trim()
   const root = /^<svg\b[^>]*>/.exec(src)[0]
   const cls = /\bclass="([^"]*)"/.exec(root)?.[1]
   let inner = src.slice(root.length, src.lastIndexOf('</svg>'))
-  inner = inner.replace(/<style>([\s\S]*?)<\/style>/, (_, css) => `<style>${sceneCss(css, mode, p)}</style>`)
+  inner = inner.replace(/<style>([\s\S]*?)<\/style>/, (_, css) => `<style>${sceneCss(css, p)}</style>`)
   // markup: ids, classes, url(#)
   inner = inner.replace(/(<style>[\s\S]*?<\/style>)|(\bclass="([^"]*)")|(\bid="([^"]*)")/g, (m, style, _c, cl, _i, id) => {
     if (style) return style
@@ -76,10 +75,9 @@ export const nestScene = (file, mode, p, x, y, w, h) => {
 
 // The app's own look, as plain shapes: bubbles, the prompt, and Tare's gauge drawn plainly at rest.
 const appLook = (P, w, h) => {
-  const dk = P.mode === 'dark'
-  const bg = dk ? '#1f1f1e' : '#ffffff'
-  const bub = dk ? '#3a3a38' : '#e6e6e3'
-  const gauge = dk ? '#8a8a85' : '#7d7d76'
+  const bg = '#1f1f1e'
+  const bub = '#3a3a38'
+  const gauge = '#8a8a85'
   let s = `<rect width="${w}" height="${h}" fill="${bg}"/>`
   s += `<rect x="16" y="16" width="110" height="14" rx="7" fill="${bub}"/><rect x="60" y="40" width="${w - 76}" height="14" rx="7" fill="${bub}"/><rect x="16" y="64" width="92" height="14" rx="7" fill="${bub}"/>`
   // band gauge at rest on the shared scale: 214k of 400k, the 300k line at 75%
@@ -103,9 +101,9 @@ export const looks = P => {
   const y = 26
   const names = ['Balance', 'Meniscus', 'Thermal', 'App’s look']
   const tiles = [
-    (x, p) => nestScene('balance.scene.svg', P.mode, p, x, y, tw, th),
-    (x, p) => nestScene('meniscus.scene.svg', P.mode, p, x, y, tw, th),
-    (x, p) => nestScene('thermal.scene.svg', P.mode, p, x, y, tw, th),
+    (x, p) => nestScene('balance.scene.svg', p, x, y, tw, th),
+    (x, p) => nestScene('meniscus.scene.svg', p, x, y, tw, th),
+    (x, p) => nestScene('thermal.scene.svg', p, x, y, tw, th),
     x => `<g transform="translate(${f1(x)} ${y})">${appLook(P, tw, th)}</g>`,
   ]
   tiles.forEach((draw, i) => {

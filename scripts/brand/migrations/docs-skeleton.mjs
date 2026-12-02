@@ -68,7 +68,7 @@ for (const [i, page] of PAGES.entries()) {
   // the plate's alt is short: the bold line under it says what the page is about (and the old banner alt, `plateAlt`,
   // was swapped for this by hand afterwards: "<page>, <level> level")
   const alt = plateAlt ?? `${page.id}, ${levelName(page)}${page.level === 'every' ? '' : ' level'}`
-  const plate = `<picture><source media="(prefers-color-scheme: dark)" srcset="assets/${page.id}/banner-dark.svg"><img src="assets/${page.id}/banner-light.svg" alt="${alt.replace(/"/g, '&quot;')}"></picture>`
+  const plate = `<img src="assets/${page.id}/banner.svg" alt="${alt.replace(/"/g, '&quot;')}">`
   const crumb = `[Tare](../../README.md) › [docs](../README.md) › ${levelName(page)} › ${page.id} · ${next ? `[next: ${label(next.id)} →](${next.id}.md)` : '[all docs](../README.md)'}`
   const def = spec.def ?? `on at ${page.level} and above`
   const opt = spec.option === 'none' ? 'none' : `${spec.option}: \`auto\` · \`on\` · \`off\``
