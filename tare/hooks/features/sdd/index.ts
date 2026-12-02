@@ -50,7 +50,7 @@ export const userInstallArgv = (root: string): string[] => ['node', `${slash(roo
 export const helpText = (root: string): string => {
   const kit = `${slash(root)}/sdd`
   return [
-    'sdd: subagent-driven development workflows (tare fleet level).',
+    'sdd: spec-driven development workflows (tare fleet level).',
     '',
     ...WORKFLOWS.map(w => `  ${w.name.padEnd(14)}${w.does}`),
     '',

@@ -99,7 +99,7 @@ test('/tare check opens the pane at any level; an off feature says so and has no
   // Show reaches the feature's own answer, not the engine beneath tare (where nothing answers tare's commands).
   await ui.press({ key: 'show:sdd/help' })
   expect(w.toasts.filter(t => t.includes('did not run') || t.includes('no command.run hook'))).toEqual([])
-  expect(w.toasts.at(-1)).toStartWith('/sdd: sdd: subagent-driven development workflows')
+  expect(w.toasts.at(-1)).toStartWith('/sdd: sdd: spec-driven development workflows')
 
   await ui.press({ key: 'ok:usage-meter/band-cache' })
   await ui.press({ key: 'wrong:usage-meter/receipt' })

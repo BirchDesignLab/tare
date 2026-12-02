@@ -38,7 +38,7 @@ One page each: what it does, what you see, its command, options and limits.
 | <img src="features/assets/inbox-batcher/icon.svg" width="40" alt="inbox-batcher icon"> | **[inbox-batcher](features/inbox-batcher.md)**<br>No. 14 | Holds lane messages while a manager session is idle and delivers them as one digest. |
 | <img src="features/assets/board/icon.svg" width="40" alt="board icon"> | **[board](features/board.md)**<br>No. 15 | One board per repository: sessions post status, asks and rulings; every session reads them merged. |
 | <img src="features/assets/fleet-skills/icon.svg" width="40" alt="fleet-skills icon"> | **[fleet-skills](features/fleet-skills.md)**<br>No. 16 | Five skills for running a manager and its lane sessions with small contexts and one message per stop. |
-| <img src="features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](features/sdd.md)**<br>No. 17 | Subagent-driven development as three Workflow scripts: implement, review, rule and gate each task. |
+| <img src="features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](features/sdd.md)**<br>No. 17 | Spec-driven development as three Workflow scripts: implement, review, rule and gate each task. |
 
 ### every level
 

@@ -6,7 +6,7 @@
 
 [![Claude Code 2.1.331 or later](https://img.shields.io/badge/Claude%20Code-2.1.331%2B-2b4f8e?labelColor=1d1b17)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-2b4f8e?labelColor=1d1b17)](LICENSE)
-[![Version 1.6.0](https://img.shields.io/badge/version-1.6.0-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
+[![Version 1.6.1](https://img.shields.io/badge/version-1.6.1-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
 
 </div>
 
@@ -72,7 +72,7 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 | <img src="docs/features/assets/inbox-batcher/icon.svg" width="40" alt="inbox-batcher icon"> | **[inbox-batcher](docs/features/inbox-batcher.md)**<br>Holds lane messages for an idle manager, then one digest. | `inbox 2 held · digest 7m` |
 | <img src="docs/features/assets/board/icon.svg" width="40" alt="board icon"> | **[board](docs/features/board.md)**<br>An append-only board per repository: sessions post status, asks and rulings, and read them merged. | `[12m ago] ruling · manager (main): Append-only.` |
 | <img src="docs/features/assets/fleet-skills/icon.svg" width="40" alt="fleet-skills icon"> | **[fleet-skills](docs/features/fleet-skills.md)**<br>Manager, lane and planner skills, with the message format. | `LANE · BRANCH · HEAD · ASK · OPTIONS` |
-| <img src="docs/features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](docs/features/sdd.md)**<br>Subagent-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
+| <img src="docs/features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](docs/features/sdd.md)**<br>Spec-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
 
 Figures above are sample data. Each feature's page has its commands, options and limits; [the catalogue](docs/README.md) lists them all, and [check and doctor](docs/features/check-and-doctor.md) covers the two commands that come with every level.
 

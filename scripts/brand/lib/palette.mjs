@@ -36,7 +36,7 @@ export const FEATURES = [
   ['inbox-batcher', 'fleet', 'Holds lane messages while a manager session is idle and delivers them as one digest.'],
   ['board', 'fleet', 'One board per repository: sessions post status, asks and rulings; every session reads them merged.'],
   ['fleet-skills', 'fleet', 'Five skills for running a manager and its lane sessions with small contexts and one message per stop.'],
-  ['sdd', 'fleet', 'Subagent-driven development as three Workflow scripts: implement, review, rule and gate each task.'],
+  ['sdd', 'fleet', 'Spec-driven development as three Workflow scripts: implement, review, rule and gate each task.'],
 ].map(([id, level, line], i) => ({ id, level, line, no: i + 1 }))
 
 export const CHECK_AND_DOCTOR = { id: 'check-and-doctor', level: 'every', line: 'Two commands that come with every level: bring up each surface Tare draws, and check the setup.', no: 0 }

@@ -2,7 +2,7 @@
 
 [Tare](../../README.md) › [docs](../README.md) › fleet › sdd · [all docs](../README.md)
 
-**Subagent-driven development as three Workflow scripts: implement, review, rule and gate each plan task.**
+**Spec-driven development as three Workflow scripts: implement, review, rule and gate each plan task.**
 
 | Level | Default | Option | Command |
 |---|---|---|---|
@@ -23,7 +23,7 @@ The repo-specific parts (verify commands, shell, guard files, risk tiers, traile
 
 ## What it saves
 
-Not measured yet. `node <kit>/scripts/run-cost.mjs <run transcript dir>` prices one run per agent from [usage-meter](usage-meter.md)'s ledger; the same figure for hand-dispatched subagent-driven development on comparable tasks would measure it. A clean task costs 4 agents in every budget preset (implementer, verifyHead, reviewer, gate).
+Not measured yet. `node <kit>/scripts/run-cost.mjs <run transcript dir>` prices one run per agent from [usage-meter](usage-meter.md)'s ledger; the same figure for hand-dispatched spec-driven development on comparable tasks would measure it. A clean task costs 4 agents in every budget preset (implementer, verifyHead, reviewer, gate).
 
 ## Turn it on
 
