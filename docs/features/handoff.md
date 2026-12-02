@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **flow** | on at flow and above | `handoff`: `auto` · `on` · `off` | `/handoff`, `/rule` |
 
+<img src="assets/handoff/demo.svg" alt="Hand off is pressed on the over-the-line row, the Handoff pane fills with a handoff written from the cache, and Start fresh clears the session and puts the resume prompt in the prompt box." width="100%">
+
 ## What you see
 
 | Surface | What it shows |

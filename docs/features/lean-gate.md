@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **core** | on at core and above | `leanGate`: `auto` · `on` · `off` | `/lean` |
 
+<img src="assets/lean-gate/demo.svg" alt="lean-gate's segment of the status entry says how many extensions are off and how many tokens a call are kept out; the /lean pane lists each group by size with On here and On everywhere buttons." width="100%">
+
 ## What you see
 
 | Surface | What it shows |

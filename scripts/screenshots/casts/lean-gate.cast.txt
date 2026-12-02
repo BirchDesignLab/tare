@@ -1,5 +1,5 @@
 title: Claude Code · acme/app
-label: lean-gate: the session opens with its band and segment, then /lean opens the pane, each group with its size and buttons
+label: lean-gate: the status entry says how much is kept out; /lean opens the pane, each group with its size and buttons
 cols: 108
 rows: 27
 
@@ -26,11 +26,11 @@ rows: 27
 
 
 
-{info}lean-gate: 6 extensions off, about 4.1k tokens a call kept out (last session).  {btn}Manage{/}   {key}Hide{/}
+
 {rule}
 ❯
 {rule}
-{warn}  ⚠ tare: session $0.00 · Nov $38 | 6 off · ~4.1k tok kept out
+{dim}  session $0.00 · Dec $41.2 · 5h 38% · 6 off · ~4.1k tok kept out
 
 --- 1400ms patch
 25| ❯ {type}/lean

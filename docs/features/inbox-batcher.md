@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **fleet** | on at fleet and above | `inboxBatcher`: `auto` · `on` · `off` | `/inbox` |
 
+<img src="assets/inbox-batcher/demo.svg" alt="In a manager session, three lane messages arrive as one digest turn; then two more wait in a row that takes the gauge's place, with a seven-minute countdown and Deliver now." width="100%">
+
 ## What you see
 
 | Surface | What it shows |

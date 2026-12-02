@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **flow** | on at flow and above | `radar`: `auto` · `on` · `off` | `/radar` |
 
+<img src="assets/radar/demo.svg" alt="After a push, radar's segment of Tare's status entry counts PR checks from 0 of 6 to 5 of 6 while the session sits idle, then a turn of its own starts with the line that CI finished." width="100%">
+
 ## What you see
 
 | Surface | What it shows |

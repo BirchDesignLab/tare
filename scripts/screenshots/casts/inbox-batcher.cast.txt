@@ -1,6 +1,6 @@
 title: Claude Code · manager · acme/app
-label: inbox-batcher: three lane messages arrive as one digest turn, the manager answers each, and the next two wait behind the band
-cols: 108
+label: inbox-batcher: three lane messages arrive as one digest turn, the manager answers each, and the next two wait in a row that takes the gauge's place, with Deliver now
+cols: 122
 rows: 27
 
 --- 2400ms
@@ -25,12 +25,11 @@ rows: 27
 
 
 
-
+██████████{dim}░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 96k of 300k · 204k to the line · ≈ 68 calls to the line  {key}Meter{/}
 {rule}
 ❯
 {rule}
-{warn}  ⚠ tare: 96k ctx · $0.05/call · session $0.81 · Nov $38 | main · clean | inbox batching | 6 off · ~4.1k tok
-{warn}  kept out
+{dim}  96k ctx · $0.05/call · session $0.81 · cache 52m · main · clean · inbox batching · 6 off · ~4.1k tok kept out
 
 --- 1600ms patch
 13| ● lane-a takes T4; lane-b: key by repo and branch; lane-c: the port is taken by a stale run, kill it and
@@ -43,6 +42,5 @@ rows: 27
 20| {dim}✻ Worked for 18s
 
 --- 3200ms patch fade
-22| {info}inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m.  {btn}Deliver now{/}
-26| {warn}  ⚠ tare: 98k ctx · $0.05/call · session $0.85 · Nov $38 | main · clean | inbox 2 held · digest 7m | 6 off ·
-27| {warn}  ~4.1k tok kept out
+22| {info}2 messages held (lane-a, lane-b), digest in 7m.  {btn}Deliver now{/}
+26| {dim}  98k ctx · $0.05/call · session $0.85 · cache 1h · main · clean · inbox 2 held · digest 7m · 6 off · ~4.1k tok kept out

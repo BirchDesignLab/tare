@@ -8,25 +8,24 @@
 // `{key}Hide{/}` a quiet one.
 // Cast input (.cast.txt, or --frames): settings, then frames separated by `--- 900ms` lines; see README.md here.
 //
-// Usage: node scripts/screenshots/term-to-svg.mjs <in> <out.svg> [--frames] [--theme dark|light] [--cols N]
+// Usage: node scripts/screenshots/term-to-svg.mjs <in> <out.svg> [--frames] [--cols N]
 //          [--rows N] [--title T] [--width 1040] [--once] [--hold ms] [--no-chrome]
 // As a module: parseCast, renderCast, renderStatic, THEMES, contrast.
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // ---------- palette ----------
-// Every text colour clears 4.5:1 on its background (build-casts.mjs checks it).
+// The docs are dark only, whatever the reader's page: a cast is a dark card (the brand kit's plate, with its 1px
+// border) on GitHub's white page too. The plate, border, text and accent come from the brand kit's palette
+// (scripts/brand/lib/palette.mjs); the span colours are the brand's where it has one. Every text colour clears 4.5:1
+// on its background (build-casts.mjs checks it).
+import { PAL } from '../brand/lib/palette.mjs'
+
 export const THEMES = {
   dark: {
-    bg: '#0E1116', ink: '#E6E6E1', bar: '#151A21', border: '#2C333D', dots: '#3B434E', panel: '#151A21',
-    plain: '#E6E6E1', dim: '#9198A1', bold: '#FFFFFF', warn: '#E8A33D', accent: '#E8A33D', info: '#60A5FA',
-    on: '#2DD4BF', off: '#9198A1', err: '#F87171', see: '#2DD4BF', trim: '#FB923C', unblock: '#A78BFA', fleet: '#60A5FA',
-    cursor: '#E6E6E1',
-  },
-  light: {
-    bg: '#FAFAF7', ink: '#0E1116', bar: '#F4F4EF', border: '#D5D5CD', dots: '#C7C7BF', panel: '#F0F0EA',
-    plain: '#0E1116', dim: '#5B6068', bold: '#000000', warn: '#B45309', accent: '#B45309', info: '#1D4ED8',
-    on: '#0F766E', off: '#5B6068', err: '#B91C1C', see: '#0F766E', trim: '#C2410C', unblock: '#6D28D9', fleet: '#1D4ED8',
-    cursor: '#0E1116',
+    bg: PAL.bg, ink: PAL.text, bar: PAL.bg2, border: PAL.line, dots: '#4a4030', panel: PAL.bg2,
+    plain: PAL.text, dim: PAL.mut, bold: '#FFFFFF', warn: PAL.acc, accent: PAL.acc, info: '#60A5FA',
+    on: '#2DD4BF', off: PAL.mut, err: '#E8665A', see: '#2DD4BF', trim: '#FB923C', unblock: '#A78BFA', fleet: '#60A5FA',
+    cursor: PAL.text,
   },
 }
 const TEXT_TAGS = ['plain', 'dim', 'bold', 'warn', 'info', 'on', 'off', 'accent', 'err', 'see', 'trim', 'unblock', 'fleet']
@@ -242,7 +241,7 @@ const svgOpen = (L, label) =>
 
 // ---------- static ----------
 export const renderStatic = (rows, o = {}) => {
-  const theme = o.theme ?? 'dark'
+  const theme = 'dark'
   const cols = Number(o.cols ?? Math.max(20, ...rows.map(visible)))
   const L = layout({ ...o, cols, rows: o.rows ?? rows.length })
   const body = rows.map((r, i) => drawLine(expand(r, cols), i, L).body).filter(Boolean)
@@ -264,7 +263,7 @@ export const renderCast = (cast, o = {}) => {
   const { meta } = cast
   const cols0 = Number(o.cols ?? meta.cols ?? 108)
   const frames = cast.frames.map(f => ({ ...f, rows: f.rows.map(r => expand(r, cols0)) }))
-  const theme = o.theme ?? meta.theme ?? 'dark'
+  const theme = 'dark'
   const cols = Number(o.cols ?? meta.cols ?? 108)
   const rowCount = Number(o.rows ?? meta.rows ?? Math.max(...frames.map(f => f.rows.length)))
   const title = o.title ?? meta.title ?? ''
@@ -366,9 +365,9 @@ export const renderCast = (cast, o = {}) => {
 // ---------- CLI ----------
 if (process.argv[1] !== undefined && /term-to-svg\.mjs$/.test(process.argv[1])) {
   const args = process.argv.slice(2)
-  const [input, output] = args.filter((a, i) => !a.startsWith('--') && (i === 0 || !['--cols', '--rows', '--title', '--theme', '--width', '--hold'].includes(args[i - 1])))
+  const [input, output] = args.filter((a, i) => !a.startsWith('--') && (i === 0 || !['--cols', '--rows', '--title', '--width', '--hold'].includes(args[i - 1])))
   if (input === undefined || output === undefined) {
-    throw new Error('usage: term-to-svg.mjs <in> <out.svg> [--frames] [--theme dark|light] [--cols N] [--rows N] [--title T] [--width W] [--once] [--hold ms] [--no-chrome]')
+    throw new Error('usage: term-to-svg.mjs <in> <out.svg> [--frames] [--cols N] [--rows N] [--title T] [--width W] [--once] [--hold ms] [--no-chrome]')
   }
   const flag = (name, fallback) => {
     const i = args.indexOf(name)
@@ -376,7 +375,6 @@ if (process.argv[1] !== undefined && /term-to-svg\.mjs$/.test(process.argv[1])) 
   }
   const has = name => args.includes(name)
   const o = {
-    theme: flag('--theme', undefined),
     cols: flag('--cols', undefined),
     rows: flag('--rows', undefined),
     title: flag('--title', undefined),

@@ -1,6 +1,6 @@
 title: Claude Code + Tare
-label: With Tare: the same moment, with the handover band and tare's one status entry
-cols: 46
+label: With Tare: the same moment, with the alarm row and tare's one status entry
+cols: 60
 rows: 17
 
 --- 1000ms
@@ -8,16 +8,15 @@ rows: 17
   [lookup: haiku])
 {dim}  ⎿  Done (5 tool uses · 14k tokens · 8s)
 
-● src/session/load.ts:41 reads
-  config/session.json, then lets ACME_* env
-  vars override it.
-{warn}usage-meter: Context 152k is{right}{btn}Hand off{/}  {key}Hide{/}
-{warn}past the 150k handover line:
-{warn}hand off or /compact before it
-{warn}grows.
+● src/session/load.ts:41 reads config/session.json,
+  then lets ACME_* env vars override it.
+
+
+
+
+
+{err}332k{/} · 32k past the line · {btn}Hand off · $0.15{/}  {key}Compact{/}  {key}Hide{/}
 {rule}
 ❯
 {rule}
-{warn}  ⚠ tare: 152k ctx · $0.06/call · session
-{warn}  $1.20 · Nov $38 | agents haiku 1 · 1 routed
-{warn}  | 6 off · ~4.1k tok kept out
+{dim}  332k ctx ▲ line · $0.15/call · session $4.10 · cache 1h

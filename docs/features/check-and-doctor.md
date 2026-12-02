@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **every level** | on at every level, even with every feature off | none | `/tare check` · `/tare doctor` |
 
+<img src="assets/check-and-doctor/demo.svg" alt="/tare doctor checks the setup line by line; the /tare check pane lists each feature's surfaces with Show, OK and Wrong, and marks the rows already checked." width="100%">
+
 ## What you see
 
 | Surface | What it shows |

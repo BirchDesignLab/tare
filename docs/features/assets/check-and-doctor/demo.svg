@@ -1,26 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="656" viewBox="0 0 1040 656" role="img" aria-label="/tare doctor checks the setup line by line, then /tare check opens the surface check pane: one row per surface, keyed by feature, with Show, OK and Wrong">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="722" viewBox="0 0 1040 722" role="img" aria-label="/tare doctor checks the setup line by line, then /tare check opens the surface check pane: one row per surface, keyed by feature, with Show, OK and Wrong">
 <style>
 text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:15.4px}
 .bold{font-weight:700}
-.plain{fill:#E6E6E1}
-.dim{fill:#9198A1}
+.plain{fill:#efe6d2}
+.dim{fill:#978b74}
 .bold{fill:#FFFFFF}
-.warn{fill:#E8A33D}
+.warn{fill:#e2c27f}
 .info{fill:#60A5FA}
 .on{fill:#2DD4BF}
-.off{fill:#9198A1}
-.accent{fill:#E8A33D}
-.err{fill:#F87171}
+.off{fill:#978b74}
+.accent{fill:#e2c27f}
+.err{fill:#E8665A}
 .see{fill:#2DD4BF}
 .trim{fill:#FB923C}
 .unblock{fill:#A78BFA}
 .fleet{fill:#60A5FA}
-.btn{fill:#E8A33D;font-weight:700}
-.key{fill:#9198A1}
-.cb{fill:none;stroke:#E8A33D;stroke-width:1.2}
-.ck{fill:none;stroke:#2C333D;stroke-width:1.2}
-.tt{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12.5px;fill:#9198A1}
-.tt.hi{fill:#E8A33D;font-weight:700}
+.btn{fill:#e2c27f;font-weight:700}
+.key{fill:#978b74}
+.cb{fill:none;stroke:#e2c27f;stroke-width:1.2}
+.ck{fill:none;stroke:#2e281e;stroke-width:1.2}
+.tt{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12.5px;fill:#978b74}
+.tt.hi{fill:#e2c27f;font-weight:700}
 .a{animation-duration:13.40s;animation-iteration-count:infinite;animation-fill-mode:both;animation-timing-function:linear}
 .h{opacity:0}
 @keyframes k0{0%{opacity:1}26.864%{opacity:1}26.866%,100%{opacity:0}}.k0{animation-name:k0}
@@ -29,55 +29,60 @@ text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:1
 @keyframes k3{0%{opacity:0}2.239%,95.522%{opacity:1}100%{opacity:0}}.k3{animation-name:k3}
 @media (prefers-reduced-motion:reduce){.a{animation:none!important}.cv{display:none}}
 </style>
-<rect x="0.5" y="0.5" width="1039" height="655" rx="12" fill="#0E1116" stroke="#2C333D"/>
-<path d="M0.5 34V12.5A12 12 0 0 1 12.5 0.5H1027.5A12 12 0 0 1 1039.5 12.5V34Z" fill="#151A21"/>
-<path d="M0.5 34.5H1039.5" stroke="#2C333D"/>
-<circle cx="20" cy="17" r="5" fill="#3B434E"/>
-<circle cx="37" cy="17" r="5" fill="#3B434E"/>
-<circle cx="54" cy="17" r="5" fill="#3B434E"/>
+<rect x="0.5" y="0.5" width="1039" height="721" rx="12" fill="#0b0906" stroke="#2e281e"/>
+<path d="M0.5 34V12.5A12 12 0 0 1 12.5 0.5H1027.5A12 12 0 0 1 1039.5 12.5V34Z" fill="#1b160f"/>
+<path d="M0.5 34.5H1039.5" stroke="#2e281e"/>
+<circle cx="20" cy="17" r="5" fill="#4a4030"/>
+<circle cx="37" cy="17" r="5" fill="#4a4030"/>
+<circle cx="54" cy="17" r="5" fill="#4a4030"/>
 <text class="tt" x="520" y="21.5" text-anchor="middle">Claude Code · acme/app</text>
 <g class="a k3">
 <g class="a h k0"><text x="22" y="64" textLength="129.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯ /tare doctor</tspan></text></g>
 <g class="a k1"><text x="22" y="64" textLength="119.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯ /tare check</tspan></text></g>
-<g class="a h k0"><text x="22" y="86" textLength="396.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  tare: tare 1.0.0 doctor: 1 to look at.</tspan></text></g>
+<g class="a h k0"><text x="22" y="86" textLength="396.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  tare: tare 1.6.0 doctor: 1 to look at.</tspan></text></g>
 <g class="a k1"><text x="22" y="86" textLength="682.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  ⎿  tare: check pane open: Show brings each surface up, then OK or Wrong.</tspan></text></g>
-<g class="a h k0"><text x="22" y="108" textLength="525.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   engine: 2.1.330 (tare needs 2.1.308 or later)</tspan></text></g>
+<g class="a h k0"><text x="22" y="108" textLength="525.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   engine: 2.1.332 (tare needs 2.1.331 or later)</tspan></text></g>
 <g class="a k1"><text x="22" y="108" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">╭────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮</tspan></text></g>
-<g class="a h k0"><text x="22" y="130" textLength="857.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   features: level flow; on: usage-meter, lean-gate, tiering-guard, radar, papercut,</tspan></text></g>
-<g class="a k1"><text x="22" y="130" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="bold"> tare check · terminal · 4 of 30 checked · 1 wrong                                                        </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="152" textLength="230.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     shadow-undo, handoff</tspan></text></g>
+<g class="a h k0"><text x="22" y="130" textLength="839.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   features: level core; on: look, usage-meter, lean-gate, tiering-guard, sessions</tspan></text></g>
+<g class="a k1"><text x="22" y="130" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="bold"> tare check · terminal · 4 of 45 checked · 1 wrong                                                        </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="152" textLength="322.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   gh: found and signed in</tspan></text></g>
 <g class="a k1"><text x="22" y="152" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="bold"> usage-meter                                                                                              </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="174" textLength="322.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   gh: found and signed in</tspan></text></g>
+<g class="a h k0"><text x="22" y="174" textLength="322.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   git: git version 2.47.0</tspan></text></g>
 <g class="a k1"><text x="22" y="174" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> ✓ Status segment                                                                              OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="196" textLength="322.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   git: git version 2.47.0</tspan></text></g>
-<g class="a k1"><text x="22" y="196" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   the footer: context, cost, month, limits, cache; first in tare's entry                                 </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="218" textLength="922.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       warn cache TTL: not known yet: the meter learns it from the first idle gap over 5 minutes (or</tspan></text></g>
-<g class="a k1"><text x="22" y="218" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> ✓ Handover band, Hand off                                                               Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="240" textLength="267.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     set cacheTtl in /config)</tspan></text></g>
-<g class="a k1"><text x="22" y="240" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> ✓ Cache band, Keep warm and Let it go                                                   Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="262" textLength="488.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   ledger: ~/.claude/usage-meter is writable</tspan></text></g>
-<g class="a k1"><text x="22" y="262" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> ✗ Rate-limit band                                                                       Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="284" textLength="571.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   old plugins: none of generic-build-tools installed</tspan></text></g>
-<g class="a k1"><text x="22" y="284" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Over-budget band                                                                      Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="306" textLength="700.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   prices: list prices as of 10-22-26 (scripts/pricing/prices.json)</tspan></text></g>
-<g class="a k1"><text x="22" y="306" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Price tag before a rebuild                                                            Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="328" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Cold-send ask, Hand off instead                                                       Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="350" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Rebuild toast                                                                         Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="372" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Turn receipt line                                                                     Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="394" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Budget-stop notice (notification, else toast)                                         Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="416" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · /meter pane and switchboard buttons                                                   Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · /meter waste pane                                                                     Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="460" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="bold"> lean-gate                                                                                                </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="482" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Status segment                                                                              OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="504" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   the footer: N off · ~Xk tok kept out, last in tare's entry                                             </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="526" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Session-open band, Manage and Hide                                                    Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="548" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · /lean pane and its buttons                                                            Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a k1"><text x="22" y="570" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="bold"> tiering-guard                                                                                            </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="592" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
-<g class="a k1"><text x="22" y="592" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Status segment and routed tag                                                               OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="614" textLength="119.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯ /tare check</tspan></text><g class="a cv k2"><rect x="40.4" y="598" width="119.9" height="22" fill="#0E1116"/><rect x="41.4" y="601" width="8.3" height="16" fill="#E6E6E1" opacity="0.75"/></g></g>
-<g class="a k1"><text x="22" y="614" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   ask Claude to dispatch an Explore agent with no model: the entry gains agents haiku 1, the agent row a </tspan><tspan class="dim">│</tspan></text></g>
-<g class="a h k0"><text x="22" y="636" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
-<g class="a k1"><text x="22" y="636" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim"> [lookup: haiku] tag                                                                                      </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="196" textLength="922.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       warn cache TTL: not known yet: the meter learns it from the first idle gap over 5 minutes (or</tspan></text></g>
+<g class="a k1"><text x="22" y="196" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   the footer: context, cost, month, limits, cache; first in tare's entry; past 300k the context          </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="218" textLength="267.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     set cacheTtl in /config)</tspan></text></g>
+<g class="a k1"><text x="22" y="218" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   reads ▲ line                                                                                           </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="240" textLength="488.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   ledger: ~/.claude/usage-meter is writable</tspan></text></g>
+<g class="a k1"><text x="22" y="240" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> ✓ Band at rest: the context gauge                                                             OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="262" textLength="571.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   old plugins: none of generic-build-tools installed</tspan></text></g>
+<g class="a k1"><text x="22" y="262" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   send a prompt: the band above the prompt box is a gauge on a 0-400k scale with the 300k line           </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="284" textLength="700.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   prices: list prices as of 12-01-26 (scripts/pricing/prices.json)</tspan></text></g>
+<g class="a k1"><text x="22" y="284" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   in red, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`; an alarm row           </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="306" textLength="949.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">       ok   work seat: on a Team or Enterprise login, or with managed settings, some of tare's hooks do</tspan></text></g>
+<g class="a k1"><text x="22" y="306" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   (the demo rows below) takes its place                                                                  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="328" textLength="940.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     not run, and tare cannot tell from here (/plugin notes it): see "On a Team or Enterprise seat" in</tspan></text></g>
+<g class="a k1"><text x="22" y="328" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> ✓ Cache clock beside the prompt                                                               OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="350" textLength="166" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">     tare's README</tspan></text></g>
+<g class="a k1"><text x="22" y="350" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   after a turn on a context over 20k: `cache 52m` over `next $0.11` beside the prompt box; the           </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="372" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   clock counts down by itself, and within the last 10 minutes of the cache (2 on a 5m cache) it          </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="394" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   reads `cache 3:39` over `cold $2.10`                                                                   </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="416" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> </tspan><tspan class="err">✗</tspan><tspan class="plain"> Tool-row weight chip                                                                        OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   ask Claude to read a big file: its row carries a weight such as `7.8k` from 5k tokens up, and          </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="460" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   never a price                                                                                          </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="482" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Right-click: What did this cost?                                                            OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="504" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   right-click a reply (desktop app): a row `What did this cost?` with `≈ $0.31 · 9 calls · 205k          </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="526" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   read from cache` under it                                                                              </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="548" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Spinner suffix                                                                              OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="570" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   while a turn runs the spinner keeps the engine's own word and ends `· 9 calls · $0.31 this             </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="592" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="dim">   turn`                                                                                                  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="614" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Over-the-line row, Hand off · $ and Compact                                           Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a k1"><text x="22" y="636" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Cooling row, Keep warm · $ and Let it cool                                            Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="658" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+<g class="a k1"><text x="22" y="658" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Rate-limit band                                                                       Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="680" textLength="119.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯ /tare check</tspan></text><g class="a cv k2"><rect x="40.4" y="664" width="119.9" height="22" fill="#0b0906"/><rect x="41.4" y="667" width="8.3" height="16" fill="#efe6d2" opacity="0.75"/></g></g>
+<g class="a k1"><text x="22" y="680" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Rate-limit band from the forecast (fill under 30 minutes)                             Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
+<g class="a h k0"><text x="22" y="702" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+<g class="a k1"><text x="22" y="702" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">│</tspan><tspan class="plain"> · Over-budget band                                                                      Show  OK  Wrong  </tspan><tspan class="dim">│</tspan></text></g>
 </g>
 </svg>

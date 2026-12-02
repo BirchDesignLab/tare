@@ -21,6 +21,8 @@ claude plugin install tare@tare
 
 Start a session: core is on. `/tare` says what is on, and why.
 
+<img src="assets/demo/hero-cast.svg" alt="Animated terminal: a Claude Code session with Tare. A prompt goes out, an Explore subagent with no model is routed to Haiku, the spinner adds its calls and price, the status entry gains the agent mix, and past the 300k line the gauge gives way to one alarm row with Hand off and its price" width="100%">
+
 ## Read the status line
 
 <img src="assets/brand/status-line.svg" alt="Tare's status entry, 214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m, with its six parts numbered one to six" width="100%">
@@ -72,6 +74,12 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 | <img src="docs/features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](docs/features/sdd.md)**<br>Subagent-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
 
 Figures above are sample data. Each feature's page has its commands, options and limits; [the catalogue](docs/README.md) lists them all, and [check and doctor](docs/features/check-and-doctor.md) covers the two commands that come with every level.
+
+<img src="assets/demo/levels-cast.svg" alt="Animated terminal: /tare level flow raises the level, tare reloads, the status entry gains radar's segment, and a toast names radar, turf, fanout, papercut, checks, shadow-undo, condense and handoff as now on" width="100%">
+
+## Without and with
+
+<img src="assets/demo/without-with.svg" alt="Side by side: a Claude Code session without Tare, where cost and context are invisible, and the same session with it, where an alarm row past the 300k line offers Hand off with its price and one status entry shows the context, the cost per call, the session and the cache" width="100%">
 
 ## Pick a look
 

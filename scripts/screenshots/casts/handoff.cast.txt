@@ -1,5 +1,5 @@
 title: Claude Code · acme/app
-label: handoff: Hand off on the handover band writes the handoff from the prompt cache and opens it in a pane, with Start fresh
+label: handoff: Hand off on the over-the-line row writes the handoff from the prompt cache and opens it in a pane, with Start fresh
 cols: 108
 rows: 27
 
@@ -23,13 +23,12 @@ rows: 27
 
 
 
-{warn}usage-meter: Context 162k is past the 150k handover line: hand off or /compact before it{right}{btn}Hand off{/}   {key}Hide{/}
-{warn}grows.
+{err}312k{/} · 12k past the line · {btn}Hand off · $0.14{/}  {key}Compact{/}  {key}Hide{/}
+
 {rule}
 ❯
 {rule}
-{warn}  ⚠ tare: 162k ctx · $0.07/call · session $1.20 · Nov $38 · cache 58m | feat/parser · clean · PR #41 checks
-{warn}  6/6 | 6 off · ~4.1k tok kept out
+{dim}  312k ctx ▲ line · $0.14/call · session $5.10 · cache 58m · feat/parser · clean · PR #41 checks 6/6
 
 --- 2000ms patch
 3| {pane-top}
@@ -39,7 +38,7 @@ rows: 27
 
 --- 4600ms patch fade
 4| {pane}{bold}docs/handoffs/11-30-26-parser-fix.md
-5| {pane}{dim}written from the cache (read 158k, wrote 9k) · 4k out · about $0.24 · 32 s · claude-opus-5-5
+5| {pane}{dim}written from the cache (read 302k, wrote 9k) · 4k out · about $0.24 · 32 s · claude-opus-5-5
 6| {pane}{btn}Start fresh{/}   {key}Write again{/}   {key}Close{/}
 7| {pane}{dim}Start fresh runs /clear (this transcript stays on disk: /resume brings it back) and puts the resume
 8| {pane}{dim}prompt in the box.

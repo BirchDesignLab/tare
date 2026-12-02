@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Everything that needs only Node: generated files in sync, the build and analysis scripts' own checks, sdd's harness.
+  # Everything that needs only Node: generated files in sync, the build and analysis scripts' own checks, the docs checks (every image and cast the pages point at exists, dark only, contrast), sdd's harness.
   node:
     strategy:
       fail-fast: false
@@ -38,6 +38,7 @@ jobs:
       - run: node --test scripts/build/manifest.test.mjs
       - run: node scripts/analysis/waste-census.check.mjs
       - run: node scripts/brand/check-contrast.mjs
+      - run: node scripts/brand/check-docs.mjs
       - run: node tare/scripts/backfill.check.mjs
       - run: node tare/tests/fleet-skills/folders.check.mjs
       - run: node tare/tests/shadow-undo/check.mjs

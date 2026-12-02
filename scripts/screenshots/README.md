@@ -5,13 +5,13 @@ Terminal pictures for the READMEs, drawn as SVG from text so they stay in step w
 | File | Does |
 |---|---|
 | `term-to-svg.mjs` | Renders a capture (`.txt`) as a static SVG, or a cast (`.cast.txt`) as one animated SVG. |
-| `build-casts.mjs` | Regenerates every demo asset from `casts/`: `assets/demo/hero-cast.svg`, `without-with.svg` and `levels-cast.svg` (each + `-light`), `docs/features/assets/<feature>/demo.svg` for each feature page and for `check-and-doctor`, and `preview.html`. |
+| `build-casts.mjs` | Regenerates every demo asset from `casts/`, dark only, one file each with no `-light` or `-dark` suffix: `assets/demo/hero-cast.svg`, `without-with.svg` and `levels-cast.svg`, `docs/features/assets/<feature>/demo.svg` for each feature page and for `check-and-doctor`, and `preview.html`. |
 | `casts/*.cast.txt` | The sources. Every figure in them is invented demo data. |
-| `preview.html` | Written by the build: every asset as an `<img>` (as GitHub draws it) on GitHub's light and dark page colours. Click an image to restart it. |
+| `preview.html` | Written by the build: every asset as an `<img>` (as GitHub draws it) on GitHub's white and dark page colours. Click an image to restart it. |
 
 ```
 node scripts/screenshots/build-casts.mjs
-node scripts/screenshots/term-to-svg.mjs <capture.txt|x.cast.txt> <out.svg> [--theme dark|light] [--cols N] [--rows N]
+node scripts/screenshots/term-to-svg.mjs <capture.txt|x.cast.txt> <out.svg> [--cols N] [--rows N]
      [--title T] [--width 1040] [--once | --loop] [--hold ms] [--no-chrome] [--frames]
 ```
 
@@ -24,7 +24,7 @@ node scripts/screenshots/term-to-svg.mjs <capture.txt|x.cast.txt> <out.svg> [--t
 
 ## Cast format
 
-Settings first, one `key: value` per line: `title`, `label` (the image's alt text), `cols` (default 108), `rows`, `typeMs` (24 per character), `hold` (ms the last frame holds, 4000), `loop: once`, `theme`, `width`, `chrome: none`.
+Settings first, one `key: value` per line: `title`, `label` (the image's alt text), `cols` (default 108), `rows`, `typeMs` (24 per character), `hold` (ms the last frame holds, 4000), `loop: once`, `width`, `chrome: none`.
 Then frames: a line `--- 900ms` (or `--- 1.2s`) starts a frame shown that long, followed by its screen lines.
 
 Flags after the time: `fade` (lines new in this frame fade in, for the one moment that matters) and `patch` (start from the previous frame; body lines are `N| text`, N the 1-based row, one space after the bar is dropped, `N|` alone blanks the row).
@@ -38,10 +38,10 @@ rows: 15
 {rule}
 ❯ {type}Find where the session loader reads its config.
 {rule}
-{warn}  ⚠ usage-meter: 141k ctx · $0.06/call · session $1.02
+{dim}  141k ctx · $0.06/call · session $1.02 · cache 52m
 
 --- 1500ms patch fade
-4| {warn}  ⚠ usage-meter: 144k ctx · $0.06/call · session $1.08
+4| {dim}  144k ctx · $0.06/call · session $1.08 · cache 52m
 ```
 
 ## What the renderer does
@@ -50,12 +50,14 @@ rows: 15
 - A row's run of identical lines across frames is one element shown from its first frame to its last; CSS `@keyframes` step the visibility. No script, no external font: GitHub draws SVGs through `<img>`, where CSS animation runs.
 - The cast plays once, holds the last frame `hold` ms, fades and loops (`--once` / `loop: once`: plays once and stays).
 - `prefers-reduced-motion: reduce` shows only the last frame, which is also what a viewer without CSS animation sees.
-- Palette: dark `#0E1116` / `#E6E6E1`, light `#FAFAF7` / `#0E1116`, accent amber; the build checks every text colour at 4.5:1 or better on its background.
+- Dark only: the docs are dark whatever the reader's page. The frame is the brand kit's dark plate (`scripts/brand/lib/palette.mjs`: `#0b0906`, text `#efe6d2`, brass accent) with a 1px border, so a cast reads as a dark card on GitHub's white page; the build checks every text colour at 4.5:1 or better on it.
+- `node scripts/brand/check-docs.mjs` (CI runs it) fails if a page points at a cast that is missing, and if any `*-light.svg` exists under `assets/` or `docs/`. Run the build first.
 
 ## Rules for new casts
 
 - Real UI wording only: copy band, status entry, pane and dialog text from tare's code (`tare/hooks/`) or its tests, not from memory.
-- tare has one status entry: the engine draws `⚠ tare: ` in front, then the segments joined with ` | ` in the order of `STATUS_RANK` (`tare/hooks/shared/status.ts`). The engine also puts `tare: ` in front of a command's output and a toast; a band row carries its feature's own prefix (`usage-meter: `).
+- A cast shows what Tare prints with no look (the terminal's own colours). tare has one status entry: the segments joined with ` · ` in the order of `STATUS_RANK` (`tare/hooks/shared/status.ts`); `usage-meter`'s part first, `{n}k ctx`, `/call`, `session`, the month, the limits, `cache 52m` (omitted while a turn runs), past 300k `{n}k ctx ▲ line`. Draw it as the footer row under the prompt, no prefix, kept to the cast's width (a terminal cuts a longer line). The engine puts `tare: ` in front of a command's output and a toast.
+- The band at rest is the gauge in text (`textGauge` in `tare/hooks/shared/gauge.ts`: 40 cells, the 300k line at cell 30) then `restText`'s words and `Meter`. One alarm row takes its place (`tare/hooks/features/usage-meter/band.tsx`; inbox-batcher's row is the last): `332k · 32k past the line · Hand off · $0.15  Compact  Hide`. Button words: Hand off · $, Keep warm · $, Let it cool, Compact, Deliver now, Meter. A tool row carries a weight chip at 5k tokens and up (`7.8k`), an agent row `report 1.6k`, never a price; the spinner reads `Pondering… · 3 calls · $0.36 this turn`.
 - Where the terminal's own chrome is not in the code (how a toast, a hook refusal or a Workflow row is drawn), keep it plain: a toast is one line under the status entry.
 - Invented numbers only, round and modest. Never a figure from a real capture or ledger, no user names, no paths under a home folder, no repo but `acme/app`.
 - One authored moment per asset (the band arriving, the refusal, the pane opening); the rest is plain terminal pacing.

@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **core** | on at core and above | `tieringGuard`: `auto` · `on` · `off` | `/tiering` |
 
+<img src="assets/tiering-guard/demo.svg" alt="Three subagents dispatched with no model are routed to haiku and sonnet by their task, each row tagged with its route and the weight of its report, and the status entry counts the mix." width="100%">
+
 ## What you see
 
 | Surface | What it shows |

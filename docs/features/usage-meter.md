@@ -8,6 +8,8 @@
 |---|---|---|---|
 | **core** | on at core and above | `usageMeter`: `auto` · `on` · `off` | `/meter` |
 
+<img src="assets/usage-meter/demo.svg" alt="The usage-meter segment of Tare's status entry counts up through a session, the band at rest is a gauge on a 0 to 400k scale with the 300k line, a big tool result carries its weight, the spinner adds its calls and price, and the turn ends with a one-line receipt." width="100%">
+
 ## What you see
 
 | Surface | What it shows |
