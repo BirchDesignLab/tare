@@ -159,4 +159,4 @@ It reports only what it is sure of. Not checked: paths inside code fences (often
 </details>
 
 ---
-<sub>← <a href="usage-meter.md">usage meter</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <b>lean-gate</b> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> &nbsp;·&nbsp; <a href="tiering-guard.md">tiering guard</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
+<sub>← <a href="usage-meter.md">usage meter</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <b>lean-gate</b> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> · <a href="look.md">look</a> &nbsp;·&nbsp; <a href="tiering-guard.md">tiering guard</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

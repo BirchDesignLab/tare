@@ -380,7 +380,7 @@ export const register: Feature = (on, options, ctx) => {
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => withChip($, e, await next(e))).catch(($, e, next) => next(e))
 
   // Right-click on a reply: what the turn cost, precomputed from the ledger.
-  on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => (await costRow($, e)) ?? next(e)).catch(($, e, next) => next(e))
+  on('ui.render', { component: 'ContextMenu', props: { row: { component: 'AssistantMessage' } } }, async ($, e, next) => (await costRow($, e)) ?? next(e)).catch(($, e, next) => next(e))
 
   // The spinner keeps the engine's word; the meter writes its suffix.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {

@@ -10,7 +10,7 @@
 
 </div>
 
-One plugin for Claude Code, three levels: **core** prices every call, keeps the prompt lean and lists your sessions, **flow** catches the slips that cost round trips, **fleet** runs a manager session and its lanes. No server, no telemetry.
+One plugin for Claude Code, three levels: **core** prices every call, keeps the prompt lean, lists your sessions and offers optional looks, **flow** catches the slips that cost round trips, **fleet** runs a manager session and its lanes. No server, no telemetry.
 
 ## Install
 
@@ -34,11 +34,11 @@ Start a session: core is on. `/tare` says what is on, and why.
 5. **5h limit**, and when it fills at this pace. The 7-day window too.
 6. **Cache**: minutes until it goes cold, once context passes 20k.
 
-Above the prompt, the band at rest draws the same context on one scale, 0 to 400k with the 300k line marked: `214k of 300k · 86k to the line · ≈ 9 calls to the line`. Beside the prompt sit the cache clock and the next call's price, `cache 52m` and `next $0.11`; within ten minutes of cold they say `cold $2.60` instead.
+Above the prompt, the band at rest draws the same context on one scale, 0 to 400k with the 300k line marked: `214k of 300k · 86k to the line · ≈ 9 calls to the line`. Beside the prompt sit the cache clock and the next call's price, `cache 52m` and `next $0.11`; within ten minutes of cold (two on a five-minute cache) they say `cold $2.60` instead.
 
 ## Three levels
 
-<img src="assets/brand/levels.svg" alt="Three levels as nested dimension lines: core spans 4 features, flow adds 8 to make 12, fleet adds 4 to make 16" width="100%">
+<img src="assets/brand/levels.svg" alt="Three levels as nested dimension lines: core spans 5 features, flow adds 8 to make 13, fleet adds 4 to make 17" width="100%">
 
 Each level holds the one before it. Change it with `/tare level flow`; tare reloads with the new level (if the change does not show, `/reload-plugins`). Every feature also has its own `auto`, `on` or `off` in the plugin's options, which wins over the level.
 
@@ -49,7 +49,8 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 | <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m` |
 | <img src="docs/features/assets/lean-gate/icon.svg" width="40" alt="lean-gate icon"> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. `/lean audit` weighs your instruction files. | `9 off · ~6.1k tok kept out` |
 | <img src="docs/features/assets/tiering-guard/icon.svg" width="40" alt="tiering-guard icon"> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
-| <img src="docs/features/assets/sessions/icon.svg" width="40" alt="sessions icon"> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first. | `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2` |
+| <img src="docs/features/assets/sessions/icon.svg" width="40" alt="sessions icon"> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first, with Keep warm and Hand off where they apply. | `demo · lane-a · ctx 268k · cools in 7m · idle 1m · PR #12 CI failed 2` |
+| <img src="docs/features/assets/look/icon.svg" width="40" alt="look icon"> | **[look](docs/features/look.md)**<br>Optional looks for the desktop and mobile apps; the default is the app's own. `/tare theme` tries one. | `Tare has looks: Balance · Meniscus · Thermal · Keep the app's look` |
 
 ### flow: fewer wasted round trips
 
@@ -96,9 +97,9 @@ The default is **the app's own look**: Tare's numbers and buttons are drawn plai
 
 1. **Above the prompt**, the band is a gauge: where this session's context stands against the 300k line, how far is left, and about how many calls at the recent pace. **Beside the prompt**, the cache clock and the next call's price.
 2. **After the first answer**, the status entry shows context, cost per call, the session, the month, limits and the cache. Run `/meter backfill` once to import past sessions.
-3. **While Claude works**, a tool row carries a weight chip (tokens it added to the context) from 5k up, and the spinner adds `· 9 calls · $0.31 this turn` after its own words. No price sits on a tool row: right-click a reply and pick **What did this cost?** for that call's price.
+3. **While Claude works**, a tool row carries a weight chip (tokens it added to the context) from 5k up, and the spinner adds `· 9 calls · $0.31 this turn` after its own words. No price sits on a tool row: right-click a reply and pick **What did this cost?** for the last turn's price (`Last turn: ≈ $0.31 · 9 calls · 205k read from cache`).
 4. **When a subagent runs**, the entry adds the model mix and its row shows the report's weight; a fan-out at xhigh or max asks first, with its price.
-5. **When something needs you**, the band swaps the gauge for one alarm row, the most urgent first. Past 300k with the cache cooling, it is one row: `332k · cools in 3:39 · Hand off · $0.15 (cold $2.60)`. Cooling alone: `Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 · Hand off · $0.13 · Let it cool`. A rate limit past 80% and a month over budget have rows of their own.
+5. **When something needs you**, the band swaps the gauge for one alarm row, the most urgent first. Past 300k with the cache cooling, it is one row: `332k · cools in 3:39 · Hand off · $0.15 (cold $2.60) · Compact · Hide`. Cooling alone: `Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 · Hand off · $0.13 · Let it cool`. A rate limit past 80% and a month over budget have rows of their own.
 6. **At flow**, radar adds the PR and CI to the entry and wakes the session that pushed when its CI finishes; `/snapback` undoes a shell command that went wrong.
 7. **Any time**, `/tare` lists each feature, on or off and why; `/tare doctor` checks the setup; `/meter` opens the Meter: this session, the limits, the month, what was kept cold this month, and a map of the hours you spend most.
 

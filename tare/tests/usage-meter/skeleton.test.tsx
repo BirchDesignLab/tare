@@ -11,12 +11,13 @@ import { also, solo } from '../solo'
 import { WIDTH, linesAt, countdownAt } from '../../hooks/features/usage-meter/cacheclock'
 import { statusText } from '../../hooks/features/usage-meter/format'
 import { paneSections, rowText } from '../../hooks/features/usage-meter/format'
-import { busiest, busiestText, hourRows, weekGrid } from '../../hooks/features/usage-meter/hours'
+import { busiest, busiestText, hourMapSvg, hourRows, weekGrid } from '../../hooks/features/usage-meter/hours'
 import { hourKey, newLedger } from '../../hooks/features/usage-meter/ledger'
 import { ACTION_LABELS } from '../../hooks/features/usage-meter/live'
 import { LIST_PRICES } from '../../hooks/features/usage-meter/pricing'
 import { costNote } from '../../hooks/features/usage-meter/receipts'
 import { chipOf, outputTokens } from '../../hooks/features/usage-meter/skeleton'
+import { NEUTRAL } from '../../hooks/shared/modecss'
 import { weightText } from '../../hooks/shared/weight'
 import type { Ledger } from '../../hooks/features/usage-meter/state'
 
@@ -97,16 +98,16 @@ const answering = (on: On, usages: ModelUsage[]) =>
     }
   })
 
-const call = async ($: Engine, turnId: string, index: number) => {
-  const stream = $.turn.step({ turnId, index, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 })
+const call = async ($: Engine, turnId: string, index: number, effort: 'high' | 'xhigh' | 'max' = 'high') => {
+  const stream = $.turn.step({ turnId, index, model: 'claude-opus-5-5', effort, messageCount: 1 })
   let read = await stream.next()
   while (read.done !== true) read = await stream.next()
 }
 
 /** One turn of `n` calls; left open (no complete) when `open`. */
-const turn = async ($: Engine, turnId: string, n = 1, open = false) => {
+const turn = async ($: Engine, turnId: string, n = 1, open = false, effort: 'high' | 'xhigh' | 'max' = 'high') => {
   await $.turn.start({ text: 'go', turnId })
-  for (let i = 0; i < n; i++) await call($, turnId, i)
+  for (let i = 0; i < n; i++) await call($, turnId, i, effort)
   if (!open) await $.turn.complete({ answer: 'ok', durationMs: 1000, isAborted: false, turnId, reason: 'answer' })
 }
 
@@ -114,6 +115,26 @@ const turn = async ($: Engine, turnId: string, n = 1, open = false) => {
 const FIVE_MINUTE_CACHE = { options: { ...solo('usage-meter').options, cacheTtl: '5m' } }
 
 const START = { cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true } as const
+
+/** A drawn row as one line: Text and Button words in order, a Client as CLIENT. */
+const wordsOf = async (ui: { drawn: () => Promise<unknown> }): Promise<string> => {
+  const out: string[] = []
+  const walk = (node: unknown): void => {
+    if (node === null || node === undefined || typeof node === 'boolean') return
+    if (typeof node === 'string' || typeof node === 'number') return void out.push(String(node))
+    if (Array.isArray(node)) return void node.forEach(walk)
+    const el = node as { type?: string; props?: { label?: string; children?: unknown }; children?: unknown; text?: string }
+    if (el.type === 'Client') return void out.push('CLIENT')
+    if (el.type === 'Button' && el.props?.label !== undefined) return void out.push(el.props.label)
+    if (el.type === 'Text') return void out.push(flat(el.props?.children ?? el.children ?? el.text))
+    walk(el.props?.children ?? el.children)
+  }
+  const flat = (n: unknown): string => (Array.isArray(n) ? n.map(flat).join('') : typeof n === 'string' || typeof n === 'number' ? String(n) : '')
+  walk(await ui.drawn())
+
+  // the harness's stand-in for the engine's own row sits after ours
+  return out.join(' ').replace(/ beneath$/, '')
+}
 
 /** Nine turns climbing to `top`, a minute apart: the pips and the pace. */
 const climb = async ($: Engine, clock: { advance: (ms: number) => Promise<void> }, top: number, step: number) => {
@@ -166,7 +187,8 @@ describe('the cache clock', () => {
   test('the countdown for an alarm row', () => {
     expect(countdownAt(96 * MINUTE + 21_000, p)).toBe('cools in 3:39')
     expect(countdownAt(48 * MINUTE, p)).toBe('cools in 52m')
-    expect(countdownAt(101 * MINUTE, p)).toBe('cache cold')
+    // the cooling row reads `Cache` then this: it must not say "Cache cache cold"
+    expect(countdownAt(101 * MINUTE, p)).toBe('cold now')
   })
 })
 
@@ -265,6 +287,9 @@ describe('an alarm row takes the gauge place', () => {
     expect((await ui.find({ type: 'Text', text: /^\(cold \$/ }))?.text).toMatch(/^\(cold \$\d+\.\d\d\)$/)
     // one row: the cooling row's own buttons are not stacked beneath
     expect(await ui.find({ key: 'keep-warm-cache' })).toBeUndefined()
+    // the comparison the row exists for stays together: the cold price right after Hand off, then Compact and Hide
+    const words = await wordsOf(ui)
+    expect(words).toMatch(/^332k · CLIENT · Hand off · \$\d+\.\d\d \(cold \$\d+\.\d\d\) · Compact · Hide$/)
     await ui.unmount()
   })
 
@@ -277,6 +302,8 @@ describe('an alarm row takes the gauge place', () => {
     await clock.advance(later(52))
     for (const surface of ['desktop', 'terminal'] as const) {
       const ui = await $.ui.mount({ ...BAND, surface })
+      // the buttons are told apart: their labels hold a · of their own
+      expect(await wordsOf(ui)).toMatch(/^Cache CLIENT \(cold \$\d+\.\d\d\) · Keep warm · \$\d+\.\d\d · Hand off · \$\d+\.\d\d · Let it cool$/)
       expect(await ui.find({ type: 'Text', text: /^Cache$/ })).toBeDefined()
       expect(await ui.find({ type: 'Client' })).toBeDefined()
       expect((await ui.find({ key: 'keep-warm-cache' }))?.props?.label).toMatch(/^Keep warm · \$\d+\.\d\d$/)
@@ -323,6 +350,94 @@ describe('an alarm row takes the gauge place', () => {
   })
 })
 
+describe('what is not an alarm leaves the gauge in place', () => {
+  for (const effort of ['xhigh', 'max'] as const) {
+    test(`a main thread at ${effort} is no band row: the gauge shows, the Meter has it`, solo('usage-meter'), async ($, on) => {
+      world(on)
+      mock.clock(on, { now: DEC_2 })
+      answering(on, [usageOf(214_000)])
+      await $.session.start(START)
+      await turn($, 't1', 1, false, effort)
+      const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      expect(await ui.find({ type: 'Svg' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Heavy main thread/ })).toBeUndefined()
+      await ui.unmount()
+    })
+  }
+
+  test('Keep warm: the cooling row goes and the gauge is back; the status says kept; no "Cache kept warm" row', also(solo('usage-meter'), 'handoff'), async ($, on) => {
+    world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(52 * MINUTE)
+    const cooling = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await cooling.press({ key: 'keep-warm-cache' })
+    await cooling.unmount()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Svg' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /kept warm/ })).toBeUndefined()
+    expect(await ui.find({ key: 'release-cache' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('a kept cache never outranks the line: past 300k the row is the line row with Hand off', also(solo('usage-meter'), 'handoff'), async ($, on) => {
+    world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(332_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(20_000)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'hand-off-handover' })).toBeDefined()
+    expect(await ui.find({ key: 'release-cache' })).toBeUndefined()
+    await ui.unmount()
+  })
+})
+
+describe('the resting gauge follows the look', () => {
+  const withLook = (look: string) => {
+    const base = also(solo('usage-meter'), 'look')
+
+    return { ...base, options: { ...(base.options as Record<string, string>), lookTheme: look } }
+  }
+  const sourceOf = async ($: Engine, on: On, look: string) => {
+    world(on)
+    mock.clock(on, { now: DEC_2 })
+    on('theme.set', () => ({ value: { isDrawn: true, requestId: 'r' } }))
+    on('theme.clear', () => ({ value: { isDrawn: false, reason: 'cleared' } }))
+    on('config.set', (_, e) => ({ value: e.value }))
+    answering(on, [usageOf(214_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    // the look's one-time ask outranks the gauge until it is answered
+    const ask = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    if ((await ask.find({ key: 'look-keep' })) !== undefined) await ask.press({ key: 'look-keep' })
+    await ask.unmount()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const svg = await ui.find({ type: 'Svg' })
+    const words = (await ui.find({ type: 'Text', text: /to the line/ }))?.text
+    await ui.unmount()
+
+    return { source: String(svg?.props?.source), words, look }
+  }
+
+  test('no look chosen: the shared ruler', withLook('none'), async ($, on) => {
+    const got = await sourceOf($, on, 'none')
+    expect(got.source).toContain('viewBox="0 0 420 30"')
+    expect(got.words).toContain('86k to the line')
+  })
+
+  test("a chosen look draws its own gauge in the ruler's place; the words stay", withLook('meniscus'), async ($, on) => {
+    const got = await sourceOf($, on, 'meniscus')
+    // Meniscus's hairline, not the shared ruler's red zone and needle
+    expect(got.source).toContain('class="hairline')
+    expect(got.source).not.toContain('class="f-danger" opacity=".75"')
+    expect(got.words).toContain('86k to the line')
+  })
+})
+
 describe('beside the prompt', () => {
   for (const surface of ['terminal', 'desktop'] as const) {
     test(`the cache clock is a Client with both prices (${surface}); nothing while a turn runs`, solo('usage-meter'), async ($, on) => {
@@ -355,12 +470,14 @@ describe('a turn costs', () => {
     expect(costNote(1, 0.13, 262_000)).toBe('≈ $0.13 · 1 call · 262k read from cache')
   })
 
-  test('right-click "What did this cost?" shows the last turn; the spinner suffix counts the running one', solo('usage-meter'), async ($, on) => {
+  const REPLY = { row: { component: 'AssistantMessage', requestId: 'r1' } } as const
+
+  test('right-click on a reply: "What did this cost?" with "Last turn: ≈ …" under it; the spinner suffix counts the running turn', solo('usage-meter'), async ($, on) => {
     world(on)
     mock.clock(on, { now: DEC_2 })
     answering(on, [usageOf(200_000), usageOf(210_000), usageOf(220_000)])
     await $.session.start(START)
-    const menu = () => $.ui.mount({ plugin: 'tare', component: 'ContextMenu', requestId: 'menu', surface: 'desktop', props: {} })
+    const menu = (props: Record<string, unknown> = REPLY) => $.ui.mount({ plugin: 'tare', component: 'ContextMenu', requestId: 'menu', surface: 'desktop', props })
     const spinner = () => $.ui.mount({ plugin: 'tare', component: 'Spinner', requestId: 'spin', surface: 'desktop', props: { word: 'Running', message: null, suffix: '…', mode: 'tool-use' } })
     // before any call: no row, no suffix
     const none = await menu()
@@ -376,10 +493,34 @@ describe('a turn costs', () => {
     expect((await after.find({ type: 'Text', text: /Running/ }))?.text).toBe('Running…')
     await after.unmount()
     const ui = await menu()
-    const row = await ui.find({ key: 'cost' })
-    expect(row).toBeDefined()
-    expect((await ui.find({ type: 'Text', text: /read from cache/ }))?.text).toMatch(/^≈ \$\d+\.\d\d · 3 calls · \d+k read from cache$/)
+    expect(await ui.find({ key: 'cost' })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /read from cache/ }))?.text).toMatch(/^Last turn: ≈ \$\d+\.\d\d · 3 calls · \d+k read from cache$/)
     await ui.unmount()
+    // not on a link, code, a selection or a row of another kind: the price belongs to a reply only
+    for (const props of [{}, { link: { href: 'https://example.com/' } }, { row: { component: 'UserMessage', requestId: 'u1' } }, { code: { text: 'x', isBlock: false } }]) {
+      const other = await menu(props)
+      expect(await other.find({ key: 'cost' })).toBeUndefined()
+      await other.unmount()
+    }
+  })
+
+  test('only main-turn calls are tallied: a background agent landing after the turn does not start a new "last turn"', solo('usage-meter'), async ($, on) => {
+    world(on)
+    mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(200_000), usageOf(210_000), usageOf(50_000)])
+    await $.session.start(START)
+    await turn($, 't1', 2)
+    // an agent's call (its own agentId) arrives once the turn is over
+    await $.turn.start({ text: 'agent', turnId: 'a1', agentId: 'ag1' } as never)
+    const stream = $.turn.step({ turnId: 'a1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1, agentId: 'ag1' } as never)
+    let read = await stream.next()
+    while (read.done !== true) read = await stream.next()
+    const ui = await $.ui.mount({ plugin: 'tare', component: 'ContextMenu', requestId: 'menu', surface: 'desktop', props: { row: { component: 'AssistantMessage', requestId: 'r1' } } })
+    expect((await ui.find({ type: 'Text', text: /read from cache/ }))?.text).toMatch(/^Last turn: ≈ \$\d+\.\d\d · 2 calls · /)
+    await ui.unmount()
+    const spin = await $.ui.mount({ plugin: 'tare', component: 'Spinner', requestId: 'spin', surface: 'desktop', props: { word: 'Running', message: null, suffix: '…', mode: 'tool-use' } })
+    expect((await spin.find({ type: 'Text', text: /Running/ }))?.text).toBe('Running…')
+    await spin.unmount()
   })
 })
 
@@ -417,6 +558,10 @@ describe('the Meter pane', () => {
     expect(busiestText(grid)).toBe('busiest: Wed 10:00-11:00 · $4.10 that hour')
     expect(hourRows(grid)).toHaveLength(7)
     expect(hourRows(grid)[2]).toStartWith('Wed ')
+    // the map is ink, not accent: a look may make accent red, and a heatmap of spend is not an alarm
+    const svg = hourMapSvg(grid, NEUTRAL)
+    expect(svg).not.toMatch(/class="[fs]-accent"/)
+    expect(svg).toContain('class="f-inkSoft"')
     expect(busiestText(weekGrid(undefined))).toContain('no spend by the hour yet')
   })
 
@@ -424,8 +569,8 @@ describe('the Meter pane', () => {
     const sections = paneSections({ ...input, kept: [{ who: 'lean-gate', tokens: 6100 }] })
     const kept = sections.find(s => s.heading.startsWith('Kept cold'))
     // 6.1k tokens x 1101 calls (the month's 1000 and this session's 100 are summed) x the read price
-    expect(kept?.heading).toMatch(/^Kept cold, Dec · ≈ \$\d/)
-    expect(kept?.rows.map(rowText)[0]).toMatch(/^lean-gate · 6\.1k tok a call · ≈ \$\d+\.\d\d$/)
+    expect(kept?.heading).toMatch(/^Kept cold, Dec · about \$\d/)
+    expect(kept?.rows.map(rowText)[0]).toMatch(/^lean-gate · 6\.1k tok a call · about \$\d+\.\d\d$/)
     const hours = sections.find(s => s.id === 'hours')
     expect(hours?.rows.map(rowText).at(-1)).toMatch(/^busiest: Wed 10:00-11:00 · \$4\.10 that hour$/)
     expect(sections.at(-1)?.id).toBe('hours')

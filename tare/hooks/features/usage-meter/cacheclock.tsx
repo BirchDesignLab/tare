@@ -3,7 +3,7 @@
 //   view 'beside'    BesidePrompt's cell, two rows of a steady width: `cache 52m` over `next $0.11`; within the cooling
 //                    window of the TTL (10 minutes of a 1h cache, 2 of a 5m one) `cache 3:39` over `cold $2.60`; cold,
 //                    `cache cold` over `cold $2.60`.
-//   view 'countdown' one run of text for an alarm row: `cools in 3:39`.
+//   view 'countdown' one run of text for an alarm row: `cools in 3:39`; at zero `cold now`.
 // Self-contained: it runs on the drawing thread, with no `$` and none of the plugin's other files.
 
 type Props = {
@@ -47,11 +47,11 @@ export const linesAt = (now: number, p: Props): ClockLines => {
   return { top: pad(`cache ${minutes(left)}`), bottom: pad(`next ${p.next}`), stage: 'warm' }
 }
 
-/** `cools in 3:39` (a minute-resolution `cools in 52m` before the cooling window); `cache cold` once it is. */
+/** `cools in 3:39` (a minute-resolution `cools in 52m` before the cooling window); `cold now` once it is (the row says `Cache` before it). */
 export const countdownAt = (now: number, p: Props): string => {
   const left = p.coldAt - now
 
-  return left <= 0 ? 'cache cold' : `cools in ${left <= p.cooling ? mmss(left) : minutes(left)}`
+  return left <= 0 ? 'cold now' : `cools in ${left <= p.cooling ? mmss(left) : minutes(left)}`
 }
 
 type Surface = {

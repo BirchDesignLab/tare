@@ -480,7 +480,7 @@ const monthSection = (l: Ledger | null, m: MonthView | null, p: PaneInput): Sect
   return { heading: `Month ${monthName(p.monthKey)} ${p.monthKey.slice(0, 4)}`, rows }
 }
 
-/** What a feature keeps out of each call is read from the cache on every later call: tokens x calls x the read price. */
+/** What a feature keeps out of each call is read from the cache on every later call: tokens x calls x the read price. `calls` is the month's, from every session and subagent, so the sum is a rough upper bound (shown as "about"). */
 export const keptCold = (kept: readonly KeptInput[], calls: number, readPerMillion: number): { who: string; tokens: number; usd: number }[] =>
   kept.filter(k => k.tokens > 0).map(k => ({ ...k, usd: (k.tokens * calls * readPerMillion) / 1e6 }))
 
@@ -500,8 +500,8 @@ const keptSection = (p: PaneInput): Section => {
   const total = rows.reduce((sum, r) => sum + r.usd, 0)
 
   return {
-    heading: `Kept cold, ${monthName(p.monthKey)}${rows.length === 0 ? '' : ` · ≈ ${usd(total)}`}`,
-    rows: rows.length === 0 ? ['nothing kept out of the calls yet (lean-gate off, or nothing turned off)'] : rows.map(r => `${r.who} · ${tokOne(r.tokens)} tok a call · ≈ ${usd(r.usd)}`),
+    heading: `Kept cold, ${monthName(p.monthKey)}${rows.length === 0 ? '' : ` · about ${usd(total)}`}`,
+    rows: rows.length === 0 ? ['nothing kept out of the calls yet (lean-gate off, or nothing turned off)'] : rows.map(r => `${r.who} · ${tokOne(r.tokens)} tok a call · about ${usd(r.usd)}`),
   }
 }
 

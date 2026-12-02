@@ -63,7 +63,7 @@ export const hourMapSvg = (grid: readonly (readonly number[])[], colors: Palette
     cells.push(`<text x="0" y="${d * (ch + 1) + 8}" font-size="8" font-family="sans-serif" class="f-inkMuted">${DAYS[d]}</text>`)
     row.forEach((v, h) => {
       const opacity = v <= 0 || top <= 0 ? 0.25 : Math.round((0.15 + 0.85 * (v / top)) * 100) / 100
-      cells.push(`<rect x="${x0 + h * (cw + 1)}" y="${d * (ch + 1)}" width="${cw}" height="${ch}" rx="1.5" class="${v > 0 ? 'f-accent' : 'f-hair'}" opacity="${opacity}"/>`)
+      cells.push(`<rect x="${x0 + h * (cw + 1)}" y="${d * (ch + 1)}" width="${cw}" height="${ch}" rx="1.5" class="${v > 0 ? 'f-inkSoft' : 'f-hair'}" opacity="${opacity}"/>`)
     })
   })
   const w = x0 + 24 * (cw + 1)

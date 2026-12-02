@@ -150,13 +150,16 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
     ])
   }
   markDirty($)
-  S.turnTally = { ...S.turnTally, calls: S.turnTally.calls + 1, cost: S.turnTally.cost + cost, rebuild: S.turnTally.rebuild + (sense?.missCost ?? 0) }
   S.sinceInput = { calls: S.sinceInput.calls + 1, cost: S.sinceInput.cost + cost }
-  S.turnRead += usage.cache_read_input_tokens
-  // The spinner's suffix and the right-click menu's price read these: published as each call lands.
-  const turn = S.turnTally
-  await update($, turnAtom, () => ({ calls: turn.calls, cost: turn.cost }))
-  await update($, costAtom, () => ({ text: costNote(turn.calls, turn.cost, S.turnRead) }))
+  // The turn's tally, the spinner's suffix and the right-click price count the main thread's calls only: an agent's call
+  // that lands after the turn ended would start a "last turn" of one call.
+  if (kind === 'main') {
+    S.turnTally = { ...S.turnTally, calls: S.turnTally.calls + 1, cost: S.turnTally.cost + cost, rebuild: S.turnTally.rebuild + (sense?.missCost ?? 0) }
+    S.turnRead += usage.cache_read_input_tokens
+    const turn = S.turnTally
+    await update($, turnAtom, () => ({ calls: turn.calls, cost: turn.cost }))
+    await update($, costAtom, () => ({ text: costNote(turn.calls, turn.cost, S.turnRead) }))
+  }
   await stopIfOver($)
   await showStatus($, now)
   if (kind === 'main') await evaluateAlerts($, now)

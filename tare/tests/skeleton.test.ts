@@ -77,9 +77,20 @@ describe('the gauge', () => {
   test('past the line the needle and the overflow are red', () => {
     const under = gaugeSvg({ ctx: 214_000, colors: NEUTRAL })
     const over = gaugeSvg({ ctx: 332_000, colors: NEUTRAL })
-    expect(under).toContain('class="s-accent" stroke-width="2"')
+    expect(under).toContain('class="s-ink" stroke-width="2"')
     expect(over).toContain('class="s-danger" stroke-width="2"')
     expect(over).toContain('x1="338"')
+  })
+
+  test('the normal level is drawn in ink, never accent (a look may make accent red); red is past the line only', () => {
+    const under = gaugeSvg({ ctx: 214_000, pips: [190_000, 200_000, 214_000], colors: NEUTRAL })
+    expect(under).not.toMatch(/class="[fs]-accent"/)
+    // under the line nothing is drawn in the overflow's red fill
+    expect(under).not.toContain('class="f-danger" opacity=".5"')
+    expect(under).toContain('f-inkSoft')
+    const over = gaugeSvg({ ctx: 332_000, pips: [290_000, 332_000], colors: NEUTRAL })
+    expect(over).not.toMatch(/class="[fs]-accent"/)
+    expect(over).toContain('f-danger')
   })
 
   test('the terminal gauge: the line is a bar at 75%, the fill stops at the context, red past the line', () => {

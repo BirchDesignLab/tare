@@ -11,6 +11,7 @@ import type { Who } from '../../shared/guard'
 import { forgetPeers, onPublish, peersDir, published, readPeers } from '../../shared/peers'
 import type { Peer } from '../../shared/peers'
 import { slash } from '../../shared/slash'
+import { S } from '../usage-meter/live'
 import type { State as MeterState } from '../usage-meter/state'
 import { LABEL_CHARS, cut, freshPeer, monthOf, paneRows, parseRev, sampleView, viewOf, viewText } from './presence'
 import type { CacheInfo } from './presence'
@@ -150,7 +151,7 @@ async function cachesOf($: Engine): Promise<(id: string) => CacheInfo | undefine
 
 async function load($: Engine): Promise<SessionsView> {
   forgetPeers()
-  const view = viewOf(me, await readPeers($, { ended: true }), await $.clock.now(), await cachesOf($))
+  const view = viewOf(me, await readPeers($, { ended: true }), await $.clock.now(), await cachesOf($), S.prices)
   await update($, viewAtom, () => view)
   return view
 }

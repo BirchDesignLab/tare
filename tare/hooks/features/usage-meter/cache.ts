@@ -173,7 +173,7 @@ export const planPing = (p: PlanInput): Plan => {
   if (p.isWorking) return none('a turn is running')
   const left = p.cacheAt + ttlMsOf(p.ttl) - p.now
   if (left <= 0) return none('cache cold')
-  if (p.hold === 'let-go') return none('let go')
+  if (p.hold === 'let-go') return none('let cool')
   if (p.dayPings >= DAY_CAP) return none('daily ping cap reached')
   const isWorkRunning = p.work.agents + p.work.shells > 0
   // By hand spends only on Keep warm: running work, typing and usual hours ping under auto alone.

@@ -3,7 +3,7 @@
 //
 // Writes:
 //   assets/brand/{hero,levels,status-line,measured,looks}.svg
-//   docs/features/assets/<page>/{banner,icon}.svg   for the 17 pages (01-16, and 00 for check-and-doctor)
+//   docs/features/assets/<page>/{banner,icon}.svg   for the 18 pages (01-17, and 00 for check-and-doctor)
 // Leaves alone: docs/features/assets/<page>/demo.svg and assets/demo/*, which scripts/screenshots/ draws.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'

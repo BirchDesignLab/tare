@@ -443,7 +443,7 @@ test('Let it go writes the hold file, and the keeper sends no ping in that gap',
   files.set(HOLD_PATH, JSON.stringify({ hold: 'let-go', at: OCT_22 + MINUTE } satisfies Hold))
   await clock.advance(58 * MINUTE)
   expect(forks).toBe(0)
-  expect(ledgerOf(files).keeper?.reason).toBe('let go')
+  expect(ledgerOf(files).keeper?.reason).toBe('let cool')
 })
 
 test('a miss inside the TTL is named, priced and toasted', solo('usage-meter'), async ($, on) => {

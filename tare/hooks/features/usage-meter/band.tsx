@@ -4,15 +4,18 @@
 //   cooling, 5 minutes or less            (outranks the line)  Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 ...
 //   over the line                                              332k · 32k past the line · Hand off · $0.15 · Compact
 //   cooling                                                    Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 · Hand off · $0.13 · Let it cool
-//   a rate limit, the month's pace, a heavy main thread
+//   a rate limit, the month's pace
+// Not alarms, so not rows: a kept cache (Keep warm, or a ping the keeper has planned) is in the status entry's `cache 52m kept`
+// and the Meter's keeper row; a heavy main thread (xhigh, max, Fable) is in the Meter's session section. Neither takes the
+// gauge's place: it is the skeleton's main surface and has to show in every session.
 // inbox-batcher's row is the last alarm and sits below these (priority in feature.json). A toast comes once per
 // crossing. Colors: ThemeKeys for Box and Text (the app, a look included, resolves them in its own mode); an Svg
 // carries both modes of the palette in its own style.
 
 import { atom, read, update } from 'claude-code'
-import type { RenderInput } from 'claude-code'
+import type { RenderElement, RenderInput } from 'claude-code'
 
-import { activeLook } from '../look/active'
+import { activeLook, lookState, themeGauge } from '../look/active'
 import { gaugeAlt, gaugeSvg, restText, textGauge } from '../../shared/gauge'
 import { DEMO_TAG } from '../../shared/demo'
 import { log } from '../../shared/guard'
@@ -104,30 +107,13 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
     left = cacheAt + ttlMs(t) - now
     const k = keeperOf(l)
     const figures = { coldAt: cacheAt + ttlMs(t), cold: price.cold, ping: price.warm, handoff }
-    if (left > 0 && hold === 'warm') {
-      cooling = {
-        id: 'cache',
-        level: 'info',
-        text: `Cache kept warm on ${tok(ctx)}: a ping before each lapse, about ${usd(price.warm)} an ${t === '1h' ? 'hour' : '4 minutes'}.`,
-        actions: ['release'],
-        row: { kind: 'kept', ctx, ...figures, note: 'kept warm' },
-      }
-    } else if (left > 0 && left <= coolingMs(t)) {
-      const extra = rebuildCost(S.prices, model, ctx, t)
-      cooling =
-        k.nextAt !== undefined
-          ? {
-              id: 'cache',
-              level: 'info',
-              text: `Cache cools in ${dur(left)} on ${tok(ctx)}: the keeper pings in ${dur(k.nextAt - now)} (${k.reason ?? 'planned'}), about ${usd(price.warm)}.`,
-              actions: ['let-go'],
-              row: { kind: 'kept', ctx, ...figures, note: `the keeper pings in ${dur(k.nextAt - now)} (${k.reason ?? 'planned'})` },
-            }
-          : cacheExpiringAlert(left, ctx, extra, figures, handsOff)
+    // A cache that is held warm, or that the keeper pings before it lapses, has nothing to ask: no row (status and Meter say it).
+    if (left > 0 && hold !== 'warm' && left <= coolingMs(t) && k.nextAt === undefined) {
+      cooling = cacheExpiringAlert(left, ctx, rebuildCost(S.prices, model, ctx, t), figures, handsOff)
     }
   }
   const alerts: Alert[] = []
-  if (line !== undefined && cooling?.row?.kind === 'cooling') alerts.push(combined(line, cooling))
+  if (line !== undefined && cooling !== undefined) alerts.push(combined(line, cooling))
   else if (cooling !== undefined && left <= FIVE_MINUTES) alerts.push(cooling, ...(line === undefined ? [] : [line]))
   else alerts.push(...(line === undefined ? [] : [line]), ...(cooling === undefined ? [] : [cooling]))
   const month = await read($, monthAtom)
@@ -144,12 +130,6 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
     const projected = pace(spent, thisMonth, now, S.tzOffset)
     if (projected > S.cfg.budget) alerts.push(paceAlert(thisMonth, projected, S.cfg.budget, spent))
   }
-  const heavy = [
-    /fable|mythos/.test(l.last.mainModel ?? '') ? (l.last.mainModel ?? 'fable') : '',
-    l.last.mainEffort === 'xhigh' || l.last.mainEffort === 'max' ? `effort ${l.last.mainEffort}` : '',
-  ].filter(Boolean)
-  if (heavy.length > 0) alerts.push({ id: 'heavy', level: 'info', text: `Heavy main thread: ${heavy.join(', ')}.` })
-
   return alerts
 }
 
@@ -181,7 +161,9 @@ function actionButtons($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert) {
   const { Button } = $.ui.resolve(e)
   const hide = () => update($, dismissedAtom, ids => [...new Set([...ids, alert.id, ...(alert.also ?? [])])])
 
-  return (alert.actions ?? ['hide']).map(action => (
+  return (alert.actions ?? ['hide']).map(action => ({
+    action,
+    button: (
     <Button
       key={`${action}-${alert.id}`}
       label={labelOf(action, alert.row)}
@@ -205,7 +187,21 @@ function actionButtons($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert) {
                 : holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)
       }
     />
-  ))
+    ),
+  }))
+}
+
+/** The buttons told apart by a ·: their labels hold one of their own (`Keep warm · $0.09`). `after` puts a node right after one action's button. */
+function joined($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, after: { action: string; node: RenderElement } | undefined = undefined) {
+  const { Text } = $.ui.resolve(e)
+  const out: RenderElement[] = []
+  actionButtons($, e, alert).forEach(({ action, button }, i) => {
+    if (i > 0) out.push(<Text key={`dot-${alert.id}-${i}`}>·</Text>)
+    out.push(button)
+    if (after !== undefined && after.action === action) out.push(after.node)
+  })
+
+  return out
 }
 
 /** The cooling countdown: a Client where the surface has one (it ticks by itself), else the words as of this draw. */
@@ -233,17 +229,20 @@ function countdown($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, coldA
 function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: number) {
   const { Box, Text } = $.ui.resolve(e)
   const row = alert.row
-  const buttons = [...actionButtons($, e, alert), ...(isDemo(alert) ? [<Text key="demo-tag" dimColor>{DEMO_TAG.trim()}</Text>] : [])]
-  const cold = row?.cold === undefined ? '' : `(cold ${usd(row.cold)})`
+  const tag = isDemo(alert) ? [<Text key="demo-tag" dimColor>{DEMO_TAG.trim()}</Text>] : []
+  const cold = row?.cold === undefined ? undefined : <Text key="cold" dimColor>{`(cold ${usd(row.cold)})`}</Text>
   if (row?.kind === 'combined') {
+    // 332k · cools in 3:39 · Hand off · $0.15 (cold $2.60) · Compact · Hide: the cold price right after the handoff's.
+    const hasHandoff = (alert.actions ?? []).includes('hand-off')
     return (
       <Box key={`alert-${alert.id}`} flexDirection="row" gap={1}>
         <Text color="error" weight="bold">{tok(row.ctx)}</Text>
         <Text>·</Text>
         {countdown($, e, alert, row.coldAt, now)}
+        {!hasHandoff && cold}
         <Text>·</Text>
-        {buttons}
-        {cold !== '' && <Text dimColor>{cold}</Text>}
+        {joined($, e, alert, cold === undefined || !hasHandoff ? undefined : { action: 'hand-off', node: cold })}
+        {tag}
       </Box>
     )
   }
@@ -252,9 +251,10 @@ function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: n
       <Box key={`alert-${alert.id}`} flexDirection="row" gap={1}>
         <Text color="warning">Cache</Text>
         {countdown($, e, alert, row.coldAt, now)}
-        {cold !== '' && <Text dimColor>{cold}</Text>}
+        {cold}
         <Text>·</Text>
-        {buttons}
+        {joined($, e, alert)}
+        {tag}
       </Box>
     )
   }
@@ -266,7 +266,8 @@ function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: n
         <Text>·</Text>
         <Text>{past}</Text>
         <Text>·</Text>
-        {buttons}
+        {joined($, e, alert)}
+        {tag}
       </Box>
     )
   }
@@ -276,7 +277,8 @@ function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: n
       <Text color={alert.level === 'warn' ? 'warning' : 'suggestion'} wrap="wrap">
         {alert.text}
       </Text>
-      {buttons}
+      {joined($, e, alert)}
+      {tag}
     </Box>
   )
 }
@@ -316,8 +318,10 @@ export async function restTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   // The terminal draws no Svg: its gauge is Text.
   if (e.surface !== 'terminal' && 'Svg' in els) {
     const { Svg } = els
-    const look = await activeLook($)
-    gauge = <Svg key="gauge" source={gaugeSvg({ ctx, pips, colors: look.modes ?? NEUTRAL })} alt={gaugeAlt(ctx)} width={240} height={17} />
+    // The showing look's own gauge (a hairline, posterized bands, a dial), else the shared ruler in the look's colors.
+    const own = await themeGauge($, { ...(await lookState($)), ctx, calls: pips })
+    const look = own === null ? await activeLook($) : undefined
+    gauge = own ?? <Svg key="gauge" source={gaugeSvg({ ctx, pips, colors: look?.modes ?? NEUTRAL })} alt={gaugeAlt(ctx)} width={240} height={17} />
   } else {
     gauge = (
       <Box key="gauge" flexDirection="row">

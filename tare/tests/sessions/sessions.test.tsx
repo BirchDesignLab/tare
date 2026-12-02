@@ -7,6 +7,7 @@ import type { Engine } from 'claude-code/testing'
 import { LIVE_MS, forgetPeers, isLive, onPublish, publish, published, readPeers, repoKey, samePath } from '../../hooks/shared/peers'
 import type { Peer } from '../../hooks/shared/peers'
 import { cut, monthOf, parseRev, resumeLine, viewOf } from '../../hooks/features/sessions/presence'
+import { LIST_PRICES } from '../../hooks/features/usage-meter/pricing'
 import { also, solo } from '../solo'
 
 const MINUTE = 60_000
@@ -261,6 +262,45 @@ test('/sessions: the pane lists this session and live peers, Recent rows carry t
   expect(new Set(w.writes)).toEqual(new Set([OWN]))
 })
 
+test('Open on a live peer copies its resume line and says it is open elsewhere; it never types into this prompt box', solo('sessions'), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const files = new Map<string, string>([[`${ROOT}/2026-12/a.json`, JSON.stringify(peer({ sessionId: 'a', branch: 'lane-a', ctx: 120_000 }))]])
+  const w = world(on, files)
+  const copied: string[] = []
+  const filled: string[] = []
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  })
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true }
+  })
+  await $.session.start(START)
+  await sessions($, '')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-a' })
+  expect(copied).toEqual(['cd C:/git/demo; claude --resume a'])
+  expect(filled).toEqual([])
+  expect(w.toasts.at(-1)).toContain('open in another window')
+  expect(w.toasts.at(-1)).toContain('claude --resume a')
+  await ui.unmount()
+})
+
+test('Open when nothing took the copy: the toast carries the line', solo('sessions'), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const files = new Map<string, string>([[`${ROOT}/2026-12/a.json`, JSON.stringify(peer({ sessionId: 'a', ctx: 120_000 }))]])
+  const w = world(on, files)
+  on('ui.copy', () => ({ value: { isCopied: false, reason: 'no-surface' } }))
+  await $.session.start(START)
+  await sessions($, '')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-a' })
+  expect(w.toasts.at(-1)).toContain('cd C:/git/demo; claude --resume a')
+  expect(w.toasts.at(-1)).toContain('open in another window')
+  await ui.unmount()
+})
+
 test('the view puts the live first and the rest newest first', solo('sessions'), () => {
   const view = viewOf(null, [peer({ sessionId: 'old', aliveAt: NOW - 99 * MINUTE }), peer({ sessionId: 'x' }), peer({ sessionId: 'y', endedAt: NOW - MINUTE, aliveAt: NOW - MINUTE })], NOW)
   expect(view.live.map(r => r.id)).toEqual(['x'])
@@ -301,6 +341,15 @@ describe('most urgent first', () => {
     expect(rows.a?.resumeLine).toBe('cd C:/git/demo; claude --resume a')
   })
 
+  test('the row prices use your prices when they are passed (priceOverrides), the list otherwise', solo('sessions'), () => {
+    const dear = LIST_PRICES.map(([re, p]) => [re, { ...p, in: p.in * 2, out: p.out * 2, read: p.read * 2 }] as const)
+    const list = viewOf(peer({ sessionId: 'me' }), [peer({ sessionId: 'a' })], NOW, id => caches[id])
+    const own = viewOf(peer({ sessionId: 'me' }), [peer({ sessionId: 'a' })], NOW, id => caches[id], dear)
+    const of = (v: typeof list) => Object.fromEntries(v.live.map(r => [r.id, r]))
+    expect((of(own).a?.handoffUsd ?? 0) / (of(list).a?.handoffUsd ?? 1)).toBeGreaterThan(1.99)
+    expect((of(own).a?.pingUsd ?? 0) / (of(list).a?.pingUsd ?? 1)).toBeGreaterThan(1.99)
+  })
+
   test('no cache known (the meter is off): the rest, as before: this session first, then the newest', solo('sessions'), () => {
     const plain = viewOf(peer({ sessionId: 'me' }), [peer({ sessionId: 'x', aliveAt: NOW - 2 * MINUTE }), peer({ sessionId: 'y' })], NOW)
     expect(plain.live.map(r => r.id)).toEqual(['me', 'y', 'x'])
@@ -326,7 +375,7 @@ describe('most urgent first', () => {
     // a mini gauge on the desktop, none in the terminal
     expect((await ui.find({ type: 'Svg' }))?.props?.alt).toMatch(/^Context \d+k/)
     await ui.press({ key: 'open-demo-b' })
-    expect(toasts.at(-1)).toContain('demo: Open would put "cd C:/git/demo; claude --resume demo-b"')
+    expect(toasts.at(-1)).toContain('demo: Open would copy "cd C:/git/demo; claude --resume demo-b"')
     await ui.press({ key: 'warm-demo-a' })
     expect(toasts.at(-1)).toBe('demo: Keep warm would ping before each lapse.')
     await ui.unmount()

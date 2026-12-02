@@ -14,7 +14,7 @@
 
 | Surface | What it shows |
 |---|---|
-| Band above the prompt | What waits, with **Deliver now**: `inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m.` |
+| Band above the prompt | What waits, with **Deliver now**: `2 messages held (lane-a, lane-b), digest in 7m.` |
 | Status segment | In a manager only: `inbox 2 held · digest 7m`, or `inbox batching` when nothing waits |
 | Digest turn | One turn for all held messages: `inbox-batcher digest: 3 peer messages held while this session was idle` |
 | Note on a lane's message | A stop message missing parts of the format leaves with: `[inbox-batcher check: missing OPTIONS.]` |

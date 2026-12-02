@@ -423,13 +423,20 @@ const hiddenTip = (rows: readonly GroupRow[]): string => {
   return `lean-gate hid ${names}${more}: off until you turn it on. /lean on ${rows[0]?.key ?? '<group>'} all turns one on everywhere; /lean shows them all.`
 }
 
-/** Said once, at a session's start: what an earlier session here loaded late through ToolSearch (the band row that said it is gone). */
-function tellLate($: Engine, view: GateView): void {
+/** Said at a session's start when the list changed: what an earlier session here loaded late through ToolSearch (the band row that said it is gone). The last list told is kept per repo, so the same list is not told at every start. */
+async function tellLate($: Engine, view: GateView): Promise<void> {
   if (view.lateLoads.length === 0) return
-  const names = view.lateLoads.slice(0, 3).map(load => load.tool).join(', ')
-  const more = view.lateLoads.length > 3 ? ` and ${view.lateLoads.length - 3} more` : ''
+  const names = view.lateLoads.map(load => load.tool)
+  const key = `toldLate:${view.repoRoot ?? '-'}`
+  const stored: unknown = await $.store.get(key)
+  const told = Array.isArray(stored) ? stored.filter((name): name is string => typeof name === 'string') : []
+  if (names.length === told.length && names.every(name => told.includes(name))) return
+  await $.store.set(key, names.slice(0, 50))
+  if (names.every(name => told.includes(name))) return
+  const shown = names.slice(0, 3).join(', ')
+  const more = names.length > 3 ? ` and ${names.length - 3} more` : ''
   $.ui.toast(
-    `lean-gate: sessions here loaded ${names}${more} late through ToolSearch, which rewrites the cache from the tool list on. ${frontCommand(view.lateLoads[0]?.tool ?? '')} here puts it in front from the start.`,
+    `lean-gate: sessions here loaded ${shown}${more} late through ToolSearch, which rewrites the cache from the tool list on. ${frontCommand(view.lateLoads[0]?.tool ?? '')} here puts it in front from the start.`,
     { timeoutMs: 12_000 },
   )
 }
@@ -552,7 +559,7 @@ async function start($: Engine): Promise<void> {
   })
   await survey($)
   await refreshView($)
-  tellLate($, buildView())
+  await tellLate($, buildView())
 }
 
 export const DEMO_IDS = ['audit'] as const

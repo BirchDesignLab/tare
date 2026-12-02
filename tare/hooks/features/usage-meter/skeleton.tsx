@@ -84,7 +84,10 @@ export async function withChip($: Engine, e: RenderInput<'ToolUse'>, row: Render
   )
 }
 
-/** ContextMenu: "What did this cost?" with the last turn's price under it, precomputed from the ledger. */
+/**
+ * ContextMenu: "What did this cost?" with the last turn's price under it, precomputed from the ledger. The hook is matched
+ * to a right-click on a reply (index.tsx); the price is the last turn's, not the clicked reply's, and the line says so.
+ */
 export async function costRow($: Engine, e: RenderInput<'ContextMenu'>) {
   const cost = await read($, costAtom)
   if (cost === null) return undefined
@@ -93,7 +96,7 @@ export async function costRow($: Engine, e: RenderInput<'ContextMenu'>) {
   return (
     <Box flexDirection="column">
       <Button key="cost" onPress={() => openPane($).then(() => undefined)}>
-        What did this cost? <Text dimColor>{cost.text}</Text>
+        What did this cost? <Text dimColor>{`Last turn: ${cost.text}`}</Text>
       </Button>
     </Box>
   )

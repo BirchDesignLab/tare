@@ -73,7 +73,7 @@
     "usageMeterHandoverTokens": {
       "type": "number",
       "title": "Usage meter: Handover line (tokens)",
-      "description": "Main-thread context that raises the handover alert.",
+      "description": "Main-thread context that raises the handover alert. The gauge, the ▲ line in the status and the looks keep their fixed 300k line, so a changed value moves only the alert.",
       "default": 300000
     },
     "usageMeterAlertPercent": {

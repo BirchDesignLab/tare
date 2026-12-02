@@ -105,4 +105,4 @@ Explore and claude-code-guide only look things up, so they are capped at sonnet 
 </details>
 
 ---
-<sub>← <a href="lean-gate.md">lean gate</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <b>tiering-guard</b> · <a href="sessions.md">sessions</a> &nbsp;·&nbsp; <a href="sessions.md">sessions</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
+<sub>← <a href="lean-gate.md">lean gate</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <b>tiering-guard</b> · <a href="sessions.md">sessions</a> · <a href="look.md">look</a> &nbsp;·&nbsp; <a href="sessions.md">sessions</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

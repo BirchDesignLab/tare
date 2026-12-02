@@ -34,7 +34,8 @@ export type GaugeInput = {
 /**
  * The band's gauge as Svg source: a ruled scale, the red zone past the line and the overflow mark, a fill and a needle
  * at the context, a pip for each recent call. Geometry is in viewBox units (no `slice`); both modes' colors are in
- * its own style.
+ * its own style. The normal level is ink (a look's `accent` may itself be red, as Thermal's is by day): red, `danger`,
+ * is the line, what is past it, and nothing else.
  */
 export const gaugeSvg = (g: GaugeInput): string => {
   const over = g.ctx > LINE
@@ -50,15 +51,15 @@ export const gaugeSvg = (g: GaugeInput): string => {
   }
   parts.push(`<path d="M${X(SCALE) + 5} ${BASE}l6 -3.5v7z" class="f-danger" opacity=".75"/>`)
   const reach = Math.min(g.ctx, LINE)
-  if (reach > 0) parts.push(`<rect x="${X(0)}" y="${BASE - 3}" width="${f1(X(reach) - X(0))}" height="6" class="f-accent" opacity=".35"/>`)
+  if (reach > 0) parts.push(`<rect x="${X(0)}" y="${BASE - 3}" width="${f1(X(reach) - X(0))}" height="6" class="f-inkSoft" opacity=".35"/>`)
   if (over) parts.push(`<rect x="${X(LINE)}" y="${BASE - 3}" width="${f1(X(g.ctx) - X(LINE))}" height="6" class="f-danger" opacity=".5"/>`)
   const pips = g.pips ?? []
   pips.forEach((v, i) => {
     parts.push(
-      `<circle cx="${f1(X(v))}" cy="${BASE + 6}" r="1.6" class="${v > LINE ? 'f-danger' : 'f-accent'}" opacity="${f1(0.3 + (0.7 * (i + 1)) / pips.length)}"/>`,
+      `<circle cx="${f1(X(v))}" cy="${BASE + 6}" r="1.6" class="${v > LINE ? 'f-danger' : 'f-inkSoft'}" opacity="${f1(0.3 + (0.7 * (i + 1)) / pips.length)}"/>`,
     )
   })
-  parts.push(`<line x1="${f1(X(g.ctx))}" x2="${f1(X(g.ctx))}" y1="${BASE - 14}" y2="${BASE + 4}" class="${over ? 's-danger' : 's-accent'}" stroke-width="2"/>`)
+  parts.push(`<line x1="${f1(X(g.ctx))}" x2="${f1(X(g.ctx))}" y1="${BASE - 14}" y2="${BASE + 4}" class="${over ? 's-danger' : 's-ink'}" stroke-width="2"/>`)
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMid meet"><style>${paletteCss(g.colors)}</style>${parts.join('')}</svg>`
 }

@@ -6,6 +6,7 @@ import { isLive, monthOf } from '../../shared/peers'
 import type { Peer } from '../../shared/peers'
 import { handoffCost, nextCallCost } from '../usage-meter/format'
 import { LIST_PRICES } from '../usage-meter/pricing'
+import type { PriceRow } from '../../shared/prices'
 import type { SessionsRow, SessionsView } from './state'
 
 export { monthOf }
@@ -89,7 +90,7 @@ export const standing = (ctx: number | undefined, cache: CacheInfo | undefined, 
 }
 
 /** A live row: label (or the folder while prompts are off) · branch · ctx · cache · idle · CI · last say. */
-export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo): SessionsRow => {
+export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo, prices: readonly PriceRow[] = LIST_PRICES): SessionsRow => {
   const ctx = cache?.ctx ?? p.ctx
   const stand = standing(ctx, cache, now)
   const line = [
@@ -112,7 +113,7 @@ export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo)
     ...(ctx === undefined ? {} : { ctx }),
     urgency: stand.urgency,
     ...(stand.coldAt === undefined ? {} : { coldAt: stand.coldAt }),
-    ...(priced ? { handoffUsd: handoffCost(LIST_PRICES, model, ctx), pingUsd: nextCallCost(LIST_PRICES, model, ctx, cache?.ttl).warm } : {}),
+    ...(priced ? { handoffUsd: handoffCost(prices, model, ctx), pingUsd: nextCallCost(prices, model, ctx, cache?.ttl).warm } : {}),
     ...(isSelf ? { isSelf: true } : { resumeLine: resumeLine(p.cwd, p.sessionId) }),
   }
 }
@@ -136,9 +137,15 @@ const GROUP = { line: 0, cooling: 1, warm: 2, cold: 2 } as const
  * cooling window (the soonest to go cold first), then the rest (this session first, then the newest). Recent: the
  * rest, newest first, 12 at most. `cacheOf` is what the meter knows of a session's cache.
  */
-export const viewOf = (self: Peer | null, peers: readonly Peer[], now: number, cacheOf: (id: string) => CacheInfo | undefined = () => undefined): SessionsView => {
+export const viewOf = (
+  self: Peer | null,
+  peers: readonly Peer[],
+  now: number,
+  cacheOf: (id: string) => CacheInfo | undefined = () => undefined,
+  prices: readonly PriceRow[] = LIST_PRICES,
+): SessionsView => {
   const byNewest = [...peers].sort((a, b) => b.aliveAt - a.aliveAt)
-  const live = [...(self === null ? [] : [liveRow(self, now, true, cacheOf(self.sessionId))]), ...byNewest.filter(p => isLive(p, now)).map(p => liveRow(p, now, false, cacheOf(p.sessionId)))]
+  const live = [...(self === null ? [] : [liveRow(self, now, true, cacheOf(self.sessionId), prices)]), ...byNewest.filter(p => isLive(p, now)).map(p => liveRow(p, now, false, cacheOf(p.sessionId), prices))]
   const order = live
     .map((row, at) => ({ row, at }))
     .sort((a, b) => {

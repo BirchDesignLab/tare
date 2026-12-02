@@ -1,9 +1,9 @@
 // The Live section of the Sessions pane: each session's row with its mini gauge (on the surfaces that draw an Svg) and
 // its actions. Hand off runs here, on this session's own row; another session cannot be handed off from a hook, so its
-// row offers Keep warm and Let it cool (the meter's hold files reach any live session) and Open (its resume line goes in
-// the prompt box). A sample row only says what it would do.
+// row offers Keep warm and Let it cool (the meter's hold files reach any live session) and Open (its resume line goes to
+// the clipboard: the session is live in another window). A sample row only says what it would do.
 
-import type { RenderInput } from 'claude-code'
+import type { RenderInput, RenderSurface } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import { gaugeAlt, gaugeSvg } from '../../shared/gauge'
@@ -19,12 +19,19 @@ type Engine = EngineInterface
 /** What the rows may offer: Hand off needs the handoff feature, Keep warm the meter's hold files. */
 export type Offers = { canHandOff: boolean; canKeep: boolean; isSample: boolean }
 
-/** Open: this session's own box gets the line that resumes that one, and the person is told. */
-export async function openRow($: Engine, row: SessionsRow, isSample: boolean): Promise<void> {
+/**
+ * Open: the resume line goes to the clipboard, and the person is told the session is open in another window. It is never
+ * typed into this prompt box: sent by mistake it would go to Claude as a prompt, and resuming a session that is live
+ * elsewhere is not safe to do by accident (nor does the line mean anything in the desktop app).
+ */
+export async function openRow($: Engine, row: SessionsRow, isSample: boolean, surface?: RenderSurface): Promise<void> {
   const line = row.resumeLine ?? ''
-  if (isSample) return void $.ui.toast(`demo: Open would put "${line}" in the prompt box.`)
-  const filled = await $.prompt.fill({ text: line, mode: 'insert' }).catch(() => ({ isFilled: false }))
-  $.ui.toast(filled.isFilled === false ? `Open it with: ${line}` : `In the prompt box: ${line}`, { timeoutMs: 8000 })
+  if (isSample) return void $.ui.toast(`demo: Open would copy "${line}".`)
+  const copied = await $.ui
+    .copy({ text: line, ...(surface === undefined ? {} : { surface }) })
+    .then(result => result.isCopied)
+    .catch(() => false)
+  $.ui.toast(`That session is open in another window. ${copied ? 'Copied to resume a second copy of it: ' : 'To resume a second copy of it: '}${line}`, { timeoutMs: 10_000 })
 }
 
 async function handOffRow($: Engine, isSample: boolean): Promise<void> {
@@ -56,7 +63,7 @@ export async function liveRows($: Engine, e: RenderInput<'Pane'>, rows: readonly
             <Button key={`cool-${r.id}`} label="Let it cool" plain dimColor onPress={() => holdRow($, r, 'let-go', offers.isSample)} />,
           ]
         : []),
-      ...(r.isSelf === true ? [] : [<Button key={`open-${r.id}`} label="Open" plain dimColor onPress={() => openRow($, r, offers.isSample)} />]),
+      ...(r.isSelf === true ? [] : [<Button key={`open-${r.id}`} label="Open" plain dimColor onPress={press => openRow($, r, offers.isSample, press.surface)} />]),
     ]
 
     return (

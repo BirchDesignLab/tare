@@ -594,6 +594,16 @@ test('a late ToolSearch load at a big context is told once, and the next session
   expect(toasts.filter(t => t.includes('late through ToolSearch'))).toEqual([
     'lean-gate: sessions here loaded Artifact late through ToolSearch, which rewrites the cache from the tool list on. /lean front Artifact here puts it in front from the start.',
   ])
+
+  // The same list at the next start is not told again; a new tool in it is.
+  const told = toasts.filter(t => t.includes('late through ToolSearch')).length
+  session = 'sess-3'
+  await $.session.start(START)
+  expect(toasts.filter(t => t.includes('late through ToolSearch'))).toHaveLength(told)
+  await $.tool.call({ ...search, tool_use_id: 't3', query: 'select:Monitor' })
+  session = 'sess-4'
+  await $.session.start(START)
+  expect(toasts.filter(t => t.includes('late through ToolSearch'))).toHaveLength(told + 1)
 })
 
 // The guards' `.catch`: refuse where the check failed before `next`; where `next` had run, replay its settle.

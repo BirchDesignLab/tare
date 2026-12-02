@@ -3,19 +3,19 @@
 // every word outlined to paths and at least 16 px at 960 wide, red means one thing (the 300k line, or a cache about to
 // go cold), and the file is dark only.
 import { glyph } from './glyphs.mjs'
-import { BREAKS, BY_ID, nn } from './palette.mjs'
+import { BREAKS, BY_ID, LAST, levelAt, nn } from './palette.mjs'
 import { f1, plate, still, SV, uniq } from './svg.mjs'
 import { textPaths, textWidth } from './outline.mjs'
 
 const tx = (str, o) => textPaths(str, o)
 
-/* ---------- the feature plate: one template for all 17 pages ---------- */
+/* ---------- the feature plate: one template for all 18 pages ---------- */
 export const banner = (P, id) => {
   const f = BY_ID[id]
   const u = uniq('b')
   const W = 960
   const H = 180
-  const X = i => 186 + i * (736 / 16)
+  const X = i => 186 + i * (736 / LAST)
   const ry = 134
   let s = plate(P, W, H, u)
   s += `<g transform="translate(34 30) scale(2.45)">${glyph(id, P)}</g>`
@@ -23,15 +23,15 @@ export const banner = (P, id) => {
   const lv = f.level === 'every' ? 'EVERY LEVEL' : f.level.toUpperCase()
   s += tx(`${lv} · NO. ${nn(f.no)}`, { font: 'mono', size: 16, x: 922, y: 44, anchor: 'end', tracking: 2, fill: P.mut })
   s += `<line x1="186" x2="922" y1="86" y2="86" stroke="${P.ink}" stroke-width=".8"/>`
-  s += `<line x1="${X(0)}" x2="${X(16)}" y1="${ry}" y2="${ry}" stroke="${P.ink}" stroke-width="1"/>`
+  s += `<line x1="${X(0)}" x2="${X(LAST)}" y1="${ry}" y2="${ry}" stroke="${P.ink}" stroke-width="1"/>`
   for (const [name, [a, b]] of Object.entries(BREAKS)) {
     const own = f.level === name || f.level === 'every'
     s += `<rect x="${f1(X(a) + 2)}" y="${ry + 7}" width="${f1(X(b) - X(a) - 4)}" height="3" fill="${own ? P.ink : P.fine}" opacity="${own ? 1 : 0.45}"/>`
     s += tx(name.toUpperCase(), { font: 'mono', size: 16, x: (X(a) + X(b)) / 2, y: ry + 28, anchor: 'middle', tracking: 2, fill: own ? P.text : P.mut })
   }
-  for (let i = 0; i <= 16; i++) {
+  for (let i = 0; i <= LAST; i++) {
     const cur = i === f.no
-    const lvOf = i === 0 ? 'every' : i <= 4 ? 'core' : i <= 12 ? 'flow' : 'fleet'
+    const lvOf = levelAt(i)
     const own = lvOf === f.level
     s += `<line x1="${f1(X(i))}" x2="${f1(X(i))}" y1="${ry}" y2="${ry - (cur ? 14 : own ? 9 : 6)}" stroke="${cur ? P.acc : own ? P.ink : P.fine}" stroke-width="${cur ? 2 : own ? 1.1 : 0.8}"/>`
   }
@@ -49,20 +49,21 @@ export const levels = P => {
   const u = uniq('v')
   const W = 960
   const H = 300
-  const X = i => 262 + i * 41.1
+  const X = i => 262 + i * (658 / LAST)
   const ry = 112
   let s = plate(P, W, H, u, false)
   s += tx('Each level holds', { font: 'serifItalic', size: 24, x: 40, y: 62, fill: P.text })
   s += tx('the one before.', { font: 'serifItalic', size: 24, x: 40, y: 92, fill: P.text })
-  s += `<line x1="${X(0)}" x2="${X(16)}" y1="${ry}" y2="${ry}" stroke="${P.ink}" stroke-width="1.2"/>`
-  for (let i = 0; i <= 16; i++) {
-    const brk = [0, 4, 12, 16].includes(i)
+  const stops = [0, ...Object.values(BREAKS).map(([, b]) => b)]
+  s += `<line x1="${f1(X(0))}" x2="${f1(X(LAST))}" y1="${ry}" y2="${ry}" stroke="${P.ink}" stroke-width="1.2"/>`
+  for (let i = 0; i <= LAST; i++) {
+    const brk = stops.includes(i)
     s += `<line x1="${f1(X(i))}" x2="${f1(X(i))}" y1="${ry}" y2="${ry - (brk ? 16 : 9)}" stroke="${P.ink}" stroke-width="${brk ? 1.5 : 0.9}"/>`
   }
-  for (const i of [4, 12, 16]) s += tx(nn(i), { font: 'mono', size: 16, x: X(i), y: ry - 24, anchor: 'middle', fill: P.mut })
+  for (const i of stops.slice(1)) s += tx(nn(i), { font: 'mono', size: 16, x: X(i), y: ry - 24, anchor: 'middle', fill: P.mut })
   s += tx('00', { font: 'mono', size: 16, x: X(0), y: ry - 24, anchor: 'middle', fill: P.acc })
-  s += `<path d="M${f1(X(4))} ${ry + 20}l-5 9h10z" fill="${P.acc}"/>` + tx('default', { font: 'mono', size: 16, x: X(4) + 10, y: ry + 32, fill: P.acc })
-  const rows = [['core', 4, 0, 176], ['flow', 12, 4, 226], ['fleet', 16, 12, 276]]
+  s += `<path d="M${f1(X(BREAKS.core[1]))} ${ry + 20}l-5 9h10z" fill="${P.acc}"/>` + tx('default', { font: 'mono', size: 16, x: X(BREAKS.core[1]) + 10, y: ry + 32, fill: P.acc })
+  const rows = Object.entries(BREAKS).map(([name, [prev, n]], k) => [name, n, prev, 176 + k * 50])
   for (const [name, n, prev, y] of rows) {
     s += tx(name, { font: 'serifItalic', size: 28, x: 40, y: y + 2, fill: P.text })
     s += `<line x1="${f1(X(n))}" x2="${f1(X(n))}" y1="${ry + 6}" y2="${y - 2}" stroke="${P.fine}" stroke-dasharray="2 3"/>`
@@ -72,7 +73,9 @@ export const levels = P => {
     s += tx(prev ? `+${n - prev} → ${n}` : `${n} features`, { font: 'monoMedium', size: 16, x: X(n) - 8, y: y - 18, anchor: 'end', fill: P.text })
   }
 
-  return SV(W, H, s, 'Three levels drawn as nested dimension lines on a 16-feature scale: core spans 4 features, flow spans 12, fleet spans all 16. Each level holds the one before.')
+  const [c, fl] = [BREAKS.core[1], BREAKS.flow[1]]
+
+  return SV(W, H, s, `Three levels drawn as nested dimension lines on a ${LAST}-feature scale: core spans ${c} features, flow spans ${fl}, fleet spans all ${LAST}. Each level holds the one before.`)
 }
 
 /* ---------- Read the status line: numbered parts of the real string ---------- */

@@ -15,15 +15,16 @@ export const contrast = (a, b) => {
 }
 
 /**
- * The catalogue, numbered along one scale: 01-16 in the order of the levels, 00 for the two commands that come with
- * every level. The level breaks sit at 4 (core), 12 (flow) and 16 (fleet). A new feature renumbers the plates: rerun
- * the build. Never cite a number in prose.
+ * The catalogue, numbered along one scale: 01-17 in the order of the levels, 00 for the two commands that come with
+ * every level. The level breaks (BREAKS) follow from the counts: core 5 (usage-meter to look), flow 13, fleet 17. A new
+ * feature renumbers the plates: rerun the build. Never cite a number in prose.
  */
 export const FEATURES = [
   ['usage-meter', 'core', 'What every model call costs, on screen, with a price on anything that would rebuild the prompt cache.'],
   ['lean-gate', 'core', 'MCP servers, skills, agents and other plugins stay out of the prompt until you turn them on.'],
   ['tiering-guard', 'core', 'Every subagent runs on the model and effort you meant, not silently on your main model.'],
   ['sessions', 'core', 'Every session leaves a small presence file; /sessions lists the live ones and how to resume the recent ones.'],
+  ['look', 'core', 'Optional looks for the desktop and mobile apps: Balance, Meniscus and Thermal draw the context and the cache behind the chat. The default is the app’s own look.'],
   ['radar', 'flow', 'Git, the PR and CI, watched with no model tokens, so Claude ends its turn instead of polling.'],
   ['turf', 'flow', 'Says when another live session in the same work tree touched the file you are about to change.'],
   ['fanout', 'flow', 'Counts the main thread’s subagents and what their reports cost the context; warns before a fan-out floods it.'],
@@ -40,9 +41,23 @@ export const FEATURES = [
 
 export const CHECK_AND_DOCTOR = { id: 'check-and-doctor', level: 'every', line: 'Two commands that come with every level: bring up each surface Tare draws, and check the setup.', no: 0 }
 
-/** All 17 pages, 00 first. */
+/** All 18 pages, 00 first. */
 export const PAGES = [CHECK_AND_DOCTOR, ...FEATURES]
 export const BY_ID = Object.fromEntries(PAGES.map(f => [f.id, f]))
 export const nn = n => String(n).padStart(2, '0')
-/** Level breaks on the catalogue scale. */
-export const BREAKS = { core: [0, 4], flow: [4, 12], fleet: [12, 16] }
+/** The scale's last number: the count of features. */
+export const LAST = FEATURES.length
+/** Level breaks on the catalogue scale, from the features' levels. */
+export const BREAKS = (() => {
+  const out = {}
+  let at = 0
+  for (const level of ['core', 'flow', 'fleet']) {
+    const n = FEATURES.filter(f => f.level === level).length
+    out[level] = [at, at + n]
+    at += n
+  }
+
+  return out
+})()
+/** The level a number on the scale falls in; 0 is every level's. */
+export const levelAt = i => (i === 0 ? 'every' : Object.entries(BREAKS).find(([, [, b]]) => i <= b)?.[0])
