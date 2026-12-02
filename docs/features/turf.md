@@ -54,7 +54,7 @@ Every step fails open: a failure inside turf lets the call run unchecked, and th
 
 <details><summary><b>Limits</b></summary>
 
-- A peer's touch shows here after its presence file is written (up to 15 seconds) and read (up to 20 seconds later).
+- A peer's touch is written to its presence file as it is recorded and shows here once that file is read again, up to 20 seconds later.
 - Only sessions with Tare and sessions on are seen; an editor or a terminal outside Claude Code is not.
 - Paths, not lines: two sessions editing different parts of one file are still named.
 - The work tree is read once a session; a session that changes folder keeps the first.

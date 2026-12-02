@@ -4,6 +4,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.3.5] 2026-12-02: follow-ups from the desktop check
+
+### Fixed
+
+- turf: a peer's edit went unseen for about 35 seconds: the presence file was written up to 15 seconds after a touch and read from a 20-second cache. A touch is now written as it is recorded, so the lag is the read cache alone, up to 20 seconds.
+- usage-meter: a desktop session was named after the app's spare folder (`spare-0lGnTX`) in `/meter` and its spend booked to that name. The desktop app starts a session in `~/.claude/spares/` and moves it to the project later; the ledger was described once, at the start. Each main turn now checks the folder and, when it moved, records it and reads the repository again. Ledgers already written keep the old name until their session runs again.
+
+### Added
+
+- `/tare` ends with the options this session loaded that differ from their defaults (`options this session loaded, where not the default: level=fleet, turfGit=ask`), so whether a setting applies in a session can be read there. Options in a repository's settings are ignored, and a session open before an edit keeps what it loaded.
+
 ## [1.3.4] 2026-12-02: the check pane's Show works again
 
 ### Fixed
