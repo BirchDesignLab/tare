@@ -68,7 +68,7 @@ const disk = (on: On, files: Record<string, unknown>, store: Record<string, unkn
 }
 
 /** Only the probe on: the migration is the entry module's, whatever features are on. */
-const ENTRY_ONLY = levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', sessions: 'off' })
+const ENTRY_ONLY = levelOptions('core', { 'usage-meter': 'off', 'lean-gate': 'off', 'tiering-guard': 'off', sessions: 'off', look: 'off' })
 
 describe('pure', () => {
   test('old store names: the plugin, then the generic-build-tools or tare marketplace, then a hash', () => {
@@ -166,7 +166,7 @@ describe('at session start', () => {
     expect(seen.toasts).toEqual([])
   })
 
-  test("runs before the features: lean-gate's first session starts from the carried list", levelOptions('core', { 'usage-meter': 'off', 'tiering-guard': 'off', sessions: 'off' }), async ($, on) => {
+  test("runs before the features: lean-gate's first session starts from the carried list", levelOptions('core', { 'usage-meter': 'off', 'tiering-guard': 'off', sessions: 'off', look: 'off' }), async ($, on) => {
     const seen = disk(on, { 'lean-gate_generic-build-tools-1.json': LEAN_OLD })
     on('session.id', () => ({ value: 'sess-1' }))
     on('session.repo', () => ({ value: null }))

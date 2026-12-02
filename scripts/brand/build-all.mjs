@@ -1,19 +1,85 @@
-// Regenerates every Tare brand asset: the contrast check first, then the feature icons and the plugin
-// mark, the brand files in assets/brand/, the levels picture and the ten feature banners.
-// Dependency-free; needs only node.
-// Usage: node scripts/brand/build-all.mjs
+// Regenerates every Tare brand asset, (dark only), from the one palette in lib/palette.mjs.
+// Dependency-free; needs only node. Usage: node scripts/brand/build-all.mjs
+//
+// Writes:
+//   assets/brand/{hero,levels,status-line,measured,looks}.svg
+//   docs/features/assets/<page>/{banner,icon}.svg   for the 18 pages (01-17, and 00 for check-and-doctor)
+// Leaves alone: docs/features/assets/<page>/demo.svg and assets/demo/*, which scripts/screenshots/ draws.
 import { execFileSync } from 'node:child_process'
-import { dirname, join } from 'node:path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { banner, levels, measured, statusLine } from './lib/diagrams.mjs'
+import { icon } from './lib/glyphs.mjs'
+import { hero } from './lib/hero.mjs'
+import { looks } from './lib/looks.mjs'
+import { PAGES, PAL as P } from './lib/palette.mjs'
+import { write } from './lib/svg.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const steps = ['check-contrast.mjs', 'make-icons.mjs', 'make-brand.mjs', 'make-levels.mjs', 'make-banners.mjs'].map(s => join(HERE, s))
-for (const script of steps) {
-  console.log(`> node ${script.slice(join(HERE, '..', '..').length + 1).replace(/\\/g, '/')}`)
-  try {
-    execFileSync(process.execPath, [script], { stdio: 'inherit' })
-  } catch {
-    console.error(`stopped: ${script} failed`)
-    process.exit(1)
+const ROOT = resolve(HERE, '..', '..')
+const written = []
+const out = (rel, svg) => {
+  write(join(ROOT, rel), svg)
+  written.push(rel)
+}
+
+console.log('> node scripts/brand/check-contrast.mjs')
+try {
+  execFileSync(process.execPath, [join(HERE, 'check-contrast.mjs')], { stdio: 'inherit' })
+} catch {
+  console.error('stopped: the contrast check failed')
+  process.exit(1)
+}
+
+out(`assets/brand/hero.svg`, hero(P))
+out(`assets/brand/levels.svg`, levels(P))
+out(`assets/brand/status-line.svg`, statusLine(P))
+out(`assets/brand/measured.svg`, measured(P))
+out(`assets/brand/looks.svg`, looks(P))
+for (const page of PAGES) {
+  out(`docs/features/assets/${page.id}/banner.svg`, banner(P, page.id))
+  out(`docs/features/assets/${page.id}/icon.svg`, icon(page.id, P))
+}
+
+// The files must be safe for GitHub's <img>: no script, no external reference, no live text, no foreignObject.
+let bad = 0
+for (const rel of written) {
+  const text = readFileSync(join(ROOT, rel), 'utf8')
+  const problems = []
+  if (/<script|<foreignObject|<text[\s>]|<image|\bhref=|xlink:|@import/.test(text)) problems.push('script, text, image or reference')
+  if (/https?:\/\//.test(text.replace('xmlns="http://www.w3.org/2000/svg"', ''))) problems.push('external URL')
+  const kb = statSync(join(ROOT, rel)).size / 1024
+  if (kb > 150) problems.push(`${kb.toFixed(0)} KB`)
+  if (problems.length > 0) {
+    bad++
+    console.error(`BAD ${rel}: ${problems.join(', ')}`)
   }
+}
+console.log(`wrote ${written.length} files`)
+if (bad > 0) process.exit(1)
+
+// Report anything under the asset folders that this build did not write and the cast build does not own.
+const owned = new Set(written)
+const stray = []
+const walk = dir => {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) walk(p)
+    else {
+      const rel = relative(ROOT, p).replace(/\\/g, '/')
+      if (!owned.has(rel) && !/\/demo\.svg$/.test(rel) && !rel.startsWith('assets/demo/')) stray.push(rel)
+    }
+  }
+}
+walk(join(ROOT, 'docs', 'features', 'assets'))
+walk(join(ROOT, 'assets'))
+if (stray.length > 0) console.log(`not written by this build (stale?):\n  ${stray.join('\n  ')}`)
+
+console.log('> node scripts/brand/check-docs.mjs')
+try {
+  execFileSync(process.execPath, [join(HERE, 'check-docs.mjs')], { stdio: 'inherit' })
+} catch {
+  console.error('stopped: the docs check failed')
+  process.exit(1)
 }

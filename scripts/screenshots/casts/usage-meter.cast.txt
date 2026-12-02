@@ -1,7 +1,7 @@
 title: Claude Code · acme/app
-label: usage-meter: its segment of tare's status entry ticks with every call, and the turn ends with a one-line receipt
+label: usage-meter: the band at rest is a gauge on a 0-400k scale with the 300k line, the status entry ticks with every call, a big tool result carries its weight, the spinner adds its calls and price, and the turn ends with a one-line receipt
 cols: 108
-rows: 16
+rows: 17
 
 --- 2200ms
 
@@ -16,36 +16,46 @@ rows: 16
 
 
 
+█████████████████████{dim}░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 214k of 300k · 86k to the line · ≈ 9 calls to the line  {key}Meter{/}
 {rule}
 ❯ {type}Fix the failing parser test, then run the suite.
 {rule}
-{warn}  ⚠ tare: 58k ctx · $0.04/call · session $0.99 · Nov $38 · 5h 16% · cache 52m | 6 off · ~4.1k tok kept out
+{dim}  214k ctx · $0.11/call · session $3.80 · Dec $41.2 · 5h 38%→15:40 · cache 52m · 6 off · ~4.1k tok kept out
 
 --- 700ms patch
 1| {bold}❯ Fix the failing parser test, then run the suite.
-3| {dim}✻ Pondering… (esc to interrupt)
-14| ❯
-16| {warn}  ⚠ tare: 58k ctx · $0.04/call · session $0.99 · Nov $38 · 5h 16% | 6 off · ~4.1k tok kept out
+3| {dim}✻ Pondering…
+15| ❯
+17| {dim}  214k ctx · $0.11/call · session $3.80 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
 
 --- 1000ms patch
-3| ● Read(src/parser.ts)
-4| {dim}  ⎿  Read 212 lines
-16| {warn}  ⚠ tare: 60k ctx · $0.04/call · session $1.03 · Nov $38 · 5h 16% | 6 off · ~4.1k tok kept out
+3| ● Read(src/parser.ts) {dim}7.8k{/}
+4| {dim}  ⎿  Read 640 lines
+12| {dim}✻ Pondering… · 1 call · $0.11 this turn
+13| ██████████████████████{dim}░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 222k of 300k · 78k to the line · ≈ 9 calls to the line  {key}Meter{/}
+17| {dim}  222k ctx · $0.11/call · session $3.91 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
 
 --- 1100ms patch
 5| ● Update(src/parser.ts)
 6| {dim}  ⎿  Updated src/parser.ts with 2 additions and 1 removal
-16| {warn}  ⚠ tare: 61k ctx · $0.04/call · session $1.08 · Nov $38 · 5h 16% | 6 off · ~4.1k tok kept out
+12| {dim}✻ Pondering… · 2 calls · $0.23 this turn
+13| ███████████████████████{dim}░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 226k of 300k · 74k to the line · ≈ 11 calls to the line  {key}Meter{/}
+17| {dim}  226k ctx · $0.11/call · session $4.03 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
 
 --- 1300ms patch
 7| ● Bash(npm test)
 8| {dim}  ⎿  Tests: 48 passed, 48 total
-16| {warn}  ⚠ tare: 63k ctx · $0.04/call · session $1.12 · Nov $38 · 5h 17% | 6 off · ~4.1k tok kept out
+12| {dim}✻ Pondering… · 3 calls · $0.34 this turn
+13| ███████████████████████{dim}░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 231k of 300k · 69k to the line · ≈ 11 calls to the line  {key}Meter{/}
+17| {dim}  231k ctx · $0.11/call · session $4.14 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
 
 --- 1200ms patch
 10| ● Fixed: the tokenizer dropped a trailing comma. All 48 tests pass.
-16| {warn}  ⚠ tare: 64k ctx · $0.04/call · session $1.16 · Nov $38 · 5h 17% | 6 off · ~4.1k tok kept out
+12| {dim}✻ Pondering… · 4 calls · $0.46 this turn
+13| ████████████████████████{dim}░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 237k of 300k · 63k to the line · ≈ 11 calls to the line  {key}Meter{/}
+17| {dim}  237k ctx · $0.11/call · session $4.26 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
 
 --- 2600ms patch fade
-11| {dim}usage-meter: 5 calls · $0.21
-16| {warn}  ⚠ tare: 64k ctx · $0.04/call · session $1.20 · Nov $38 · 5h 17% · cache 1h | 6 off · ~4.1k tok kept out
+11| {dim}usage-meter: 5 calls · $0.58
+12|
+17| {dim}  237k ctx · $0.11/call · session $4.38 · Dec $41.2 · 5h 38%→15:40 · cache 1h · 6 off · ~4.1k tok kept out

@@ -1,38 +1,44 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-  <img src="assets/brand/hero-light.svg" alt="Tare, a plugin for Claude Code: see what every call costs, then spend less of it" width="100%">
-</picture>
+<img src="assets/brand/hero.svg" alt="Tare, a plugin for Claude Code. Calls land on a zeroed scale (Balance), the level rises to the 300k line (Meniscus), and crossing it lights 'Hand off · $0.15' (Thermal). Then it settles on Balance at 214k, 86k to the line." width="100%">
 
 **See what every Claude Code call costs, then spend less of it.**
 
-[![Claude Code 2.1.331 or later](https://img.shields.io/badge/Claude%20Code-2.1.331%2B-d97757)](#requirements)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.4.1](https://img.shields.io/badge/version-1.4.1-555)](CHANGELOG.md)
+[![Claude Code 2.1.331 or later](https://img.shields.io/badge/Claude%20Code-2.1.331%2B-2b4f8e?labelColor=1d1b17)](#requirements)
+[![MIT license](https://img.shields.io/badge/license-MIT-2b4f8e?labelColor=1d1b17)](LICENSE)
+[![Version 1.6.0](https://img.shields.io/badge/version-1.6.0-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
 
 </div>
 
-One plugin for Claude Code, three levels: **core** prices every call, keeps the prompt lean and lists your sessions, **flow** catches the slips that cost round trips, **fleet** runs a manager session and its lanes. No server, no telemetry.
+One plugin for Claude Code, three levels: **core** prices every call, keeps the prompt lean, lists your sessions and offers optional looks, **flow** catches the slips that cost round trips, **fleet** runs a manager session and its lanes. No server, no telemetry.
+
+## Install
 
 ```
 claude plugin marketplace add BirchDesignLab/tare
 claude plugin install tare@tare
 ```
 
-Start a session and core is on. `/tare` says what is on, and why.
+Start a session: core is on. `/tare` says what is on, and why.
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/demo/hero-cast-light.svg">
-  <img src="assets/demo/hero-cast.svg" alt="Animated terminal: a Claude Code session with Tare, its one status entry updating with context, cost per call, the PR and the subagent mix as the session works" width="100%">
-</picture>
+<img src="assets/demo/hero-cast.svg" alt="Animated terminal: a Claude Code session with Tare. A prompt goes out, an Explore subagent with no model is routed to Haiku, the spinner adds its calls and price, the status entry gains the agent mix, and past the 300k line the gauge gives way to one alarm row with Hand off and its price" width="100%">
+
+## Read the status line
+
+<img src="assets/brand/status-line.svg" alt="Tare's status entry, 214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m, with its six parts numbered one to six" width="100%">
+
+1. **Context**, in tokens. Past 300k the entry adds `▲ line`, and the band offers **Hand off**.
+2. **Per call**: the average of the last five main calls.
+3. **Session**: what this session has cost, at list price.
+4. **Month**: against your budget, when you set one.
+5. **5h limit**, and when it fills at this pace. The 7-day window too.
+6. **Cache**: minutes until it goes cold, once context passes 20k.
+
+Above the prompt, the band at rest draws the same context on one scale, 0 to 400k with the 300k line marked: `214k of 300k · 86k to the line · ≈ 9 calls to the line`. Beside the prompt sit the cache clock and the next call's price, `cache 52m` and `next $0.11`; within ten minutes of cold (two on a five-minute cache) they say `cold $2.60` instead.
 
 ## Three levels
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/levels-dark.svg">
-  <img src="assets/brand/levels-light.svg" alt="Three stacked levels: core holds usage-meter, lean-gate and tiering-guard; flow adds radar, papercut, shadow-undo and handoff; fleet adds inbox-batcher, fleet-skills and sdd" width="100%">
-</picture>
+<img src="assets/brand/levels.svg" alt="Three levels as nested dimension lines: core spans 5 features, flow adds 8 to make 13, fleet adds 4 to make 17" width="100%">
 
 Each level holds the one before it. Change it with `/tare level flow`; tare reloads with the new level (if the change does not show, `/reload-plugins`). Every feature also has its own `auto`, `on` or `off` in the plugin's options, which wins over the level.
 
@@ -40,22 +46,23 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 
 | | Feature | What you see |
 |---|---|---|
-| <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `44k ctx · $0.02/call · session $0.05 · Nov $4.10 · 5h 22% · cache 1h` |
-| <img src="docs/features/assets/lean-gate/icon.svg" width="40" alt="lean-gate icon"> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. `/lean audit` weighs your instruction files. | `16 off · ~8.2k tok kept out` |
+| <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m` |
+| <img src="docs/features/assets/lean-gate/icon.svg" width="40" alt="lean-gate icon"> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. `/lean audit` weighs your instruction files. | `9 off · ~6.1k tok kept out` |
 | <img src="docs/features/assets/tiering-guard/icon.svg" width="40" alt="tiering-guard icon"> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
-| | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent. | `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2` |
+| <img src="docs/features/assets/sessions/icon.svg" width="40" alt="sessions icon"> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first, with Keep warm and Hand off where they apply. | `demo · lane-a · ctx 268k · cools in 7m · idle 1m · PR #12 CI failed 2` |
+| <img src="docs/features/assets/look/icon.svg" width="40" alt="look icon"> | **[look](docs/features/look.md)**<br>Optional looks for the desktop and mobile apps; the default is the app's own. `/tare theme` tries one. | `Tare has looks: Balance · Meniscus · Thermal · Keep the app's look` |
 
 ### flow: fewer wasted round trips
 
 | | Feature | What you see |
 |---|---|---|
 | <img src="docs/features/assets/radar/icon.svg" width="40" alt="radar icon"> | **[radar](docs/features/radar.md)**<br>Watches git, the PR and CI at zero tokens; names a file another worktree's branch also changed. | `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 · 1 failed` |
-| | **[turf](docs/features/turf.md)**<br>Says when another live session touched the file you edit, or a git command could take its work. | `turf: the session on lane-a touched src/a.ts 3m ago in this work tree: re-read it before building on it.` |
-| | **[fanout](docs/features/fanout.md)**<br>Counts subagents and what their reports cost the context; warns before a fan-out floods it. | `fanout: 4 subagents out at ~9k each would take the context from ~120k to ~156k` |
+| <img src="docs/features/assets/turf/icon.svg" width="40" alt="turf icon"> | **[turf](docs/features/turf.md)**<br>Says when another live session touched the file you edit, or a git command could take its work. | `turf: the session on lane-a touched src/a.ts 3m ago in this work tree: re-read it before building on it.` |
+| <img src="docs/features/assets/fanout/icon.svg" width="40" alt="fanout icon"> | **[fanout](docs/features/fanout.md)**<br>Counts subagents and what their reports cost the context; warns before a fan-out floods it. | `fanout: 4 subagents out at ~9k each would take the context from ~270k to ~306k` |
 | <img src="docs/features/assets/papercut/icon.svg" width="40" alt="papercut icon"> | **[papercut](docs/features/papercut.md)**<br>Rescues near-miss Edits, refuses shell slips, hints at waste. | `papercut: old_string differed from the file only in line endings; matched one place and applied it` |
-| | **[checks](docs/features/checks.md)**<br>Runs the check you set after each edit, and your tests when a turn that edited ends. Inert until you set one. | ``checks: `npm test` failed (exit 1); follow-up turn 1 of 1 started (it costs tokens you did not type).`` |
+| <img src="docs/features/assets/checks/icon.svg" width="40" alt="checks icon"> | **[checks](docs/features/checks.md)**<br>Runs the check you set after each edit, and your tests when a turn that edited ends. Inert until you set one. | ``checks: `npm test` failed (exit 1); follow-up turn 1 of 1 started (it costs tokens you did not type).`` |
 | <img src="docs/features/assets/shadow-undo/icon.svg" width="40" alt="shadow-undo icon"> | **[shadow-undo](docs/features/shadow-undo.md)**<br>Undo for the shell and agent writes `/rewind` misses. | `#3 · 14:02 · Bash: npm run gen · 3 changed paths` |
-| | **[condense](docs/features/condense.md)**<br>A long passing test, lint or build run reaches the model as its head and tail. Off until you set `condenseMode`. | `... 287 lines left out by tare condense; full output: ~/.claude/tare/condense/<session>/3.txt ...` |
+| <img src="docs/features/assets/condense/icon.svg" width="40" alt="condense icon"> | **[condense](docs/features/condense.md)**<br>A long passing test, lint or build run reaches the model as its head and tail. Off until you set `condenseMode`. | `... 287 lines left out by tare condense; full output: ~/.claude/tare/condense/<session>/3.txt ...` |
 | <img src="docs/features/assets/handoff/icon.svg" width="40" alt="handoff icon"> | **[handoff](docs/features/handoff.md)**<br>Writes the handoff from the cache, then starts fresh. `/rule` rulings survive compaction. | `written from the cache (read 212k, wrote 9k)` |
 
 ### fleet: run a manager and its lanes
@@ -63,40 +70,51 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 | | Feature | What you see |
 |---|---|---|
 | <img src="docs/features/assets/inbox-batcher/icon.svg" width="40" alt="inbox-batcher icon"> | **[inbox-batcher](docs/features/inbox-batcher.md)**<br>Holds lane messages for an idle manager, then one digest. | `inbox 2 held · digest 7m` |
-| | **[board](docs/features/board.md)**<br>An append-only board per repository: sessions post status, asks and rulings, and read them merged. | `[12m ago] ruling · manager (main): Append-only.` |
+| <img src="docs/features/assets/board/icon.svg" width="40" alt="board icon"> | **[board](docs/features/board.md)**<br>An append-only board per repository: sessions post status, asks and rulings, and read them merged. | `[12m ago] ruling · manager (main): Append-only.` |
 | <img src="docs/features/assets/fleet-skills/icon.svg" width="40" alt="fleet-skills icon"> | **[fleet-skills](docs/features/fleet-skills.md)**<br>Manager, lane and planner skills, with the message format. | `LANE · BRANCH · HEAD · ASK · OPTIONS` |
 | <img src="docs/features/assets/sdd/icon.svg" width="40" alt="sdd icon"> | **[sdd](docs/features/sdd.md)**<br>Subagent-driven development as workflows, set up by `/sdd install`. | `sdd-task: implement → review → rule → fix → gate` |
 
-Figures above are sample data. Each feature's page has its commands, options and limits.
+Figures above are sample data. Each feature's page has its commands, options and limits; [the catalogue](docs/README.md) lists them all, and [check and doctor](docs/features/check-and-doctor.md) covers the two commands that come with every level.
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/demo/levels-cast-light.svg">
-  <img src="assets/demo/levels-cast.svg" alt="Animated terminal: /tare lists the core features as on, /tare level flow raises the level, and radar, papercut, shadow-undo and handoff come on" width="100%">
-</picture>
+<img src="assets/demo/levels-cast.svg" alt="Animated terminal: /tare level flow raises the level, tare reloads, the status entry gains radar's segment, and a toast names radar, turf, fanout, papercut, checks, shadow-undo, condense and handoff as now on" width="100%">
 
 ## Without and with
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/demo/without-with-light.svg">
-  <img src="assets/demo/without-with.svg" alt="Side by side: a Claude Code session without Tare, where cost and context are invisible, and the same session with it, where each call's cost, the context size and what the prompt carries are on screen" width="100%">
-</picture>
+<img src="assets/demo/without-with.svg" alt="Side by side: a Claude Code session without Tare, where cost and context are invisible, and the same session with it, where an alarm row past the 300k line offers Hand off with its price and one status entry shows the context, the cost per call, the session and the cache" width="100%">
+
+## Pick a look
+
+<img src="assets/brand/looks.svg" alt="Four looks to pick from: Balance, Meniscus, Thermal, and the app's own look" width="100%">
+
+The default is **the app's own look**: Tare's numbers and buttons are drawn plainly in whatever look your Claude Code already has. Tare also ships three of its own, **Balance**, **Meniscus** and **Thermal**. Each draws a backdrop that carries the same facts as the band: the context level against the 300k line, and whether the cache is warm, cooling or cold.
+
+- `/tare theme` opens the Look pane: a card per look, with **Try**, then **Keep** or **Back**. `/tare theme balance` (or `meniscus`, `thermal`, `none`) sets one directly. It works in a terminal too.
+- After you install, Tare asks once, in a single row of the band: "Tare has looks: Balance · Meniscus · Thermal · Keep the app's look". It never sets a look by itself, and it does not ask again once you answer or dismiss it.
+- It is the plugin option `lookTheme` (`none`, `balance`, `meniscus`, `thermal`), shown as **Look: Theme** under tare in `/config`. `look` itself (`auto`, `on`, `off`) only switches the feature.
+- Swapping moves no number and no button: the status line, the gauge, the prices and the actions are the same in every look.
 
 ## A first session
 
-1. **Before you type**, the band above the prompt says what lean-gate keeps out; **Manage** opens `/lean`.
-2. **After the first answer**, the status entry shows context, cost per call, the session, the month, limits and the cache; `/meter backfill` once imports past sessions.
-3. **When a subagent runs**, the entry adds the model mix; a fan-out at xhigh or max asks first, with its price.
-4. **When something needs you**, the band warns of a large context (**Hand off**), an expiring cache (**Keep warm**), a rate limit past 80% or a month over budget. One row at a time, the most urgent first.
-5. **At flow**, radar adds the PR and CI to the entry and wakes the session that pushed when its CI finishes; `/snapback` undoes a shell command that went wrong.
-6. **Any time**, `/tare` lists each feature, on or off and why; `/tare doctor` checks the setup.
+1. **Above the prompt**, the band is a gauge: where this session's context stands against the 300k line, how far is left, and about how many calls at the recent pace. **Beside the prompt**, the cache clock and the next call's price.
+2. **After the first answer**, the status entry shows context, cost per call, the session, the month, limits and the cache. Run `/meter backfill` once to import past sessions.
+3. **While Claude works**, a tool row carries a weight chip (tokens it added to the context) from 5k up, and the spinner adds `· 9 calls · $0.31 this turn` after its own words. No price sits on a tool row: right-click a reply and pick **What did this cost?** for the last turn's price (`Last turn: ≈ $0.31 · 9 calls · 205k read from cache`).
+4. **When a subagent runs**, the entry adds the model mix and its row shows the report's weight; a fan-out at xhigh or max asks first, with its price.
+5. **When something needs you**, the band swaps the gauge for one alarm row, the most urgent first. Past 300k with the cache cooling, it is one row: `332k · cools in 3:39 · Hand off · $0.15 (cold $2.60) · Compact · Hide`. Cooling alone: `Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 · Hand off · $0.13 · Let it cool`. A rate limit past 80% and a month over budget have rows of their own.
+6. **At flow**, radar adds the PR and CI to the entry and wakes the session that pushed when its CI finishes; `/snapback` undoes a shell command that went wrong.
+7. **Any time**, `/tare` lists each feature, on or off and why; `/tare doctor` checks the setup; `/meter` opens the Meter: this session, the limits, the month, what was kept cold this month, and a map of the hours you spend most.
+
+In a terminal the gauge is drawn in text, and a dim receipt line after each turn adds the calls and the price; the desktop app draws the gauge as a picture and has no receipt line.
 
 ## Measured
+
+<img src="assets/brand/measured.svg" alt="First request: 53.0k input tokens with no gate, 38.9k with lean-gate, 27.1k with the Artifact tool deferred too. A handoff at 300k context: a cold resume wrote 246k of cache, the cache-written handoff wrote 13k and read 289k from the cache" width="100%">
 
 - **A smaller first request.** A headless session's first request, on the author's setup: 53.0k input tokens with no gate, 38.9k with lean-gate, 27.1k with the Artifact tool deferred too (Haiku 5.5; [lean-gate](docs/features/lean-gate.md)).
 - **Shorter tool descriptions.** lean-gate's opt-in trims take a first request from 39,337 to 36,878 input tokens, -6.2% ([lean-gate](docs/features/lean-gate.md)).
 - **A handoff without the rebuild.** At 300k context, the cache-written handoff read 289k tokens from the cache and wrote 13k, where a cold resume of the same session wrote 246k of cache again ([the probe's results](scripts/probes/handoff-fork/RESULTS.md)).
 
-No overall saving is claimed: a before-and-after census of real sessions has not shown a clear win yet. usage-meter is there so you can measure your own.
+> [!NOTE]
+> No overall saving is claimed: a before-and-after census of real sessions has not shown a clear win yet. usage-meter is there so you can measure your own.
 
 ## Requirements
 
@@ -108,7 +126,15 @@ No overall saving is claimed: a before-and-after census of real sessions has not
 
 ## On a Team or Enterprise seat
 
-Claude Code loads a built-in guard (`cc-plugin-sec-default`) ahead of every mod you install when the session runs on a Team or Enterprise `/login`, or when the machine has managed settings or a `managed-mcp.json` file. Where it loads, a user-installed mod's hooks on some events never run: settings-hook events (`classic.*`), the system prompt (`prompt.compose`), the messages Claude Code adds for Claude (`prompt.attachment`), compaction (`session.compact`) and a few more, and the descriptions of the organization's own tools (`tool.describe`); the full list is under "Know which hooks of a user's mod don't run" in [Manage mods for your organization](https://code.claude.com/docs/en/plugins/mods/admin). Tare cannot tell from inside whether that is so; on Claude Code 2.1.299 or later, the **Errors** tab of `/plugin` notes it and names the hooks. `/tare doctor` points here. What stops there:
+> [!IMPORTANT]
+> Claude Code's built-in guard skips some of a user-installed mod's hooks there. lean-gate, fleet-skills, usage-meter and handoff each lose part of what they do; everything else runs as usual. `/tare doctor` points here.
+
+<details>
+<summary><b>What stops, and how an administrator lets it run</b></summary>
+
+<br>
+
+Claude Code loads a built-in guard (`cc-plugin-sec-default`) ahead of every mod you install when the session runs on a Team or Enterprise `/login`, or when the machine has managed settings or a `managed-mcp.json` file. Where it loads, a user-installed mod's hooks on some events never run: settings-hook events (`classic.*`), the system prompt (`prompt.compose`), the messages Claude Code adds for Claude (`prompt.attachment`), compaction (`session.compact`) and a few more, and the descriptions of the organization's own tools (`tool.describe`); the full list is under "Know which hooks of a user's mod don't run" in [Manage mods for your organization](https://code.claude.com/docs/en/plugins/mods/admin). Tare cannot tell from inside whether that is so; on Claude Code 2.1.299 or later, the **Errors** tab of `/plugin` notes it and names the hooks. What stops there:
 
 - **lean-gate**: the skill listing, the deferred-tools notice, MCP server instructions and classic plugins' hook context are no longer filtered, so an off group's skills, tool names, instructions and hook text still reach Claude (calls to its skills and MCP tools are still refused). It cannot defer or count the tools of the organization's managed MCP servers. Built-in tool deferral and trims, and other MCP servers, work as before.
 - **fleet-skills**, while lean-gate is off: below the fleet level the fleet skills stay in the skill listing; a Skill call to one is still refused.
@@ -116,6 +142,8 @@ Claude Code loads a built-in guard (`cc-plugin-sec-default`) ahead of every mod 
 - **handoff**: compaction is Claude Code's own, with no handoff-shaped summary and no saved span for recall. The toast pricing a cold resume against a handoff does not show.
 
 Everything else runs as usual. An administrator can let these hooks run by installing Tare as the organization's own mod, listed in `prependPlugins` with `sec-default@builtin` ([how](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods)). Where the organization sets `allowManagedModsOnly`, no hook of a Tare you installed yourself runs at all.
+
+</details>
 
 ## Developing
 

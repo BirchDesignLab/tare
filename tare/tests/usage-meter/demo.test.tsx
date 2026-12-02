@@ -119,30 +119,30 @@ test('band-handover: the real row with Hand off; pressing it only toasts and cle
   await $.session.start(START)
   expect(await meter($, 'demo band-handover')).toBe('band-handover: shown in the band above the prompt (demo); Hide or /meter demo off clears it.')
   const ui = await $.ui.mount(BAND)
-  expect((await ui.find({ type: 'Text', text: /handover line/ }))?.text).toBe(
-    'usage-meter: Context 182k is past the 150k handover line: hand off or /compact before it grows. (demo)',
-  )
+  expect((await ui.find({ type: 'Text', text: /past the line/ }))?.text).toBe('32k past the line')
+  expect(await ui.find({ type: 'Text', text: /^\(demo\)$/ })).toBeDefined()
   expect(await ui.find({ key: 'hide-demo-handover' })).toBeDefined()
+  expect((await ui.find({ key: 'hand-off-demo-handover' }))?.props?.label).toMatch(/^Hand off · \$\d/)
   await ui.press({ key: 'hand-off-demo-handover' })
   expect(w.toasts.at(-1)).toBe('demo: would run /handoff')
-  expect(await ui.find({ type: 'Text', text: /handover line/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /past the line/ })).toBeUndefined()
   await ui.unmount()
   untouched(w)
 })
 
-test('band-cache: Keep warm and Let it go with the rebuild cost; Let it go writes no hold', solo('usage-meter'), async ($, on) => {
+test('band-cache: Keep warm · $ and Let it cool on the cooling row; Let it cool writes no hold', solo('usage-meter'), async ($, on) => {
   const w = world(on)
   mock.clock(on, { now: OCT_22 })
   await $.session.start(START)
   await meter($, 'demo band-cache')
   const ui = await $.ui.mount(BAND)
-  expect((await ui.find({ type: 'Text', text: /Cache expires/ }))?.text).toBe(
-    'usage-meter: Cache expires in 7m on 300k: a call after that writes it again, about $2.34 extra. (demo)',
-  )
-  expect(await ui.find({ key: 'keep-warm-demo-cache' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Cache$/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^\(cold / }))?.text).toMatch(/^\(cold \$\d/)
+  expect((await ui.find({ key: 'keep-warm-demo-cache' }))?.props?.label).toMatch(/^Keep warm · \$\d/)
+  expect((await ui.find({ key: 'let-go-demo-cache' }))?.props?.label).toBe('Let it cool')
   await ui.press({ key: 'let-go-demo-cache' })
   expect(w.toasts.at(-1)).toBe('demo: would let the cache lapse, no pings this gap')
-  expect(await ui.find({ type: 'Text', text: /Cache expires/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^Cache$/ })).toBeUndefined()
   await ui.unmount()
   untouched(w)
 })
@@ -153,13 +153,13 @@ test('band-limit and band-budget: one demo row at a time; Hide and demo off clea
   await $.session.start(START)
   await meter($, 'demo band-limit')
   const ui = await $.ui.mount(BAND)
-  expect((await ui.find({ type: 'Text', text: /limit at/ }))?.text).toMatch(/^usage-meter: 5h limit at 86%, resets \d\d:\d\d\. \(demo\)$/)
+  expect((await ui.find({ type: 'Text', text: /limit at/ }))?.text).toMatch(/^5h limit at 86%, resets \d\d:\d\d\. \(demo\)$/)
   await meter($, 'demo band-forecast')
-  expect((await ui.find({ type: 'Text', text: /limit at/ }))?.text).toMatch(/^usage-meter: 5h limit at 64%, full about \d\d:\d\d at this pace, resets \d\d:\d\d\. \(demo\)$/)
+  expect((await ui.find({ type: 'Text', text: /limit at/ }))?.text).toMatch(/^5h limit at 64%, full about \d\d:\d\d at this pace, resets \d\d:\d\d\. \(demo\)$/)
   await meter($, 'demo band-budget')
   expect(await ui.find({ type: 'Text', text: /limit at/ })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /on pace/ }))?.text).toBe(
-    'usage-meter: Oct is on pace for $3,400 against a $2,500 budget ($1,900 so far). (demo)',
+    'Oct is on pace for $3,400 against a $2,500 budget ($1,900 so far). (demo)',
   )
   await ui.press({ key: 'hide-demo-pace' })
   expect(w.toasts.at(-1)).toBe('demo: would hide the row until it crosses again')

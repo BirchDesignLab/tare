@@ -21,7 +21,7 @@
     "type": "number",
     "title": "Cold-resume offer (tokens)",
     "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
-    "default": 150000
+    "default": 300000
   },
   "loopCompactions": {
     "type": "number",

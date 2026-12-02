@@ -4,5 +4,6 @@
   "level": "core",
   "order": 10,
   "blurb": "cost in the status entry, /meter for the pane: a local ledger of every model call, cache keeper, receipts, budget stop.",
-  "band": 30
+  "band": 30,
+  "bandRest": 0
 }

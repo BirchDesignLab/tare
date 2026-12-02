@@ -4,11 +4,15 @@ import { atom, read } from 'claude-code'
 import type { RenderInput } from 'claude-code'
 
 import { guard, log } from '../../shared/guard'
+import { NEUTRAL } from '../../shared/modecss'
+import { activeLook } from '../look/active'
+import type { State as LeanState } from '../lean-gate/state'
 import { writeReport } from './commands'
 import { refreshMonth } from './disk'
 import { forecastSection } from './forecast'
+import { hourMapAlt, hourMapSvg } from './hours'
 import type { Section } from './format'
-import { paneRows, paneSections, wasteSections } from './format'
+import { paneRows, paneSections, usd, wasteSections } from './format'
 import { holdAny } from './keeper'
 import { monthKey } from './ledger'
 import { PANE, S, WASTE_PANE, agentTtl, ttl } from './live'
@@ -19,6 +23,7 @@ const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['h
 const holdsAtom = atom({ plugin: 'tare', key: 'holds' } as const, {} as State['holds'])
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
 const monthAtom = atom({ plugin: 'tare', key: 'month' } as const, null as State['month'])
+const keptAtom = atom({ plugin: 'tare', key: 'leanGateKept' } as const, null as LeanState['leanGateKept'])
 const wasteViewAtom = atom({ plugin: 'tare', key: 'wasteView' } as const, null as State['wasteView'])
 
 export async function currentSections($: Engine): Promise<Section[]> {
@@ -28,9 +33,12 @@ export async function currentSections($: Engine): Promise<Section[]> {
   const month = await read($, monthAtom)
   const forecast = S.cfg.forecast && ledger !== null ? forecastSection({ ledger, month, now, tzOffset: S.tzOffset }) : undefined
 
+  const kept = await read($, keptAtom)
+
   return paneSections({
     ledger,
     month,
+    ...(kept === null ? {} : { kept: [{ who: 'lean-gate', tokens: kept.tokens }] }),
     ...(forecast === undefined ? {} : { forecast }),
     monthKey: monthKey(now, S.tzOffset),
     now,
@@ -65,15 +73,21 @@ export async function openWaste($: Engine): Promise<string> {
 }
 
 export async function meterPane($: Engine, e: RenderInput<'Pane'>) {
-  const { Box, Button, Text } = $.ui.resolve(e)
+  const els = $.ui.resolve(e)
+  const { Box, Button, Text } = els
   const sections = await currentSections($)
+  const hasSvg = e.surface !== 'terminal' && 'Svg' in els
+  const look = hasSvg ? await activeLook($) : undefined
 
   return (
     <Box flexDirection="column" gap={1}>
       {sections.map(section => (
         <Box key={`section-${section.heading}`} flexDirection="column">
           <Text weight="bold">{section.heading}</Text>
-          {section.rows.map(row =>
+          {hasSvg && section.id === 'hours' && (
+            <els.Svg key="hours-map" source={hourMapSvg(section.grid ?? [], look?.modes ?? NEUTRAL)} alt={hourMapAlt(section.grid ?? [])} width={340} height={96} />
+          )}
+          {(section.id === 'hours' && hasSvg ? section.rows.slice(-1) : section.rows).map(row =>
             typeof row === 'string' ? (
               <Text wrap="wrap">{row}</Text>
             ) : (
@@ -83,8 +97,8 @@ export async function meterPane($: Engine, e: RenderInput<'Pane'>) {
                   <Button key={`release-${row.sessionId}`} label="Release" plain dimColor onPress={() => holdAny($, row.sessionId, null)} />
                 ) : row.canPing ? (
                   [
-                    <Button key={`warm-${row.sessionId}`} label="Keep warm" plain dimColor onPress={() => holdAny($, row.sessionId, 'warm')} />,
-                    <Button key={`go-${row.sessionId}`} label="Let go" plain dimColor onPress={() => holdAny($, row.sessionId, 'let-go')} />,
+                    <Button key={`warm-${row.sessionId}`} label={row.ping === undefined ? 'Keep warm' : `Keep warm · ${usd(row.ping)}`} plain dimColor onPress={() => holdAny($, row.sessionId, 'warm')} />,
+                    <Button key={`go-${row.sessionId}`} label="Let it cool" plain dimColor onPress={() => holdAny($, row.sessionId, 'let-go')} />,
                   ]
                 ) : null}
               </Box>

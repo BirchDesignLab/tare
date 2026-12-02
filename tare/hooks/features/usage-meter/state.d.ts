@@ -134,6 +134,8 @@ export type Ledger = {
     mainEffort?: string
     /** The last 30 main-thread calls' costs. */
     mainCosts: number[]
+    /** The last 10 main-thread calls' contexts, oldest first: the band's pips and its calls to the line. Absent on older ledgers. */
+    mainCtxs?: number[]
   }
   heavy: { fable: number; xhigh: number; max: number }
   /** Absent on ledgers written before 1.2.0 and on backfilled ones. */
@@ -142,6 +144,25 @@ export type Ledger = {
   /** The forecast's readings and spend: absent on older ledgers and while the forecast is off. */
   trail?: TrailSample[]
   burn?: BurnBucket[]
+  /** List-price spend by local hour, keyed `YYYY-MM-DDTHH`: the Meter's hour-of-week map. Absent on older and backfilled ledgers. */
+  hourly?: Record<string, number>
+}
+
+/** The numbers an alarm row draws itself (its countdown ticks in a Client), beside the alert's `text`. */
+export type AlarmRow = {
+  /** `combined`: over the line and the cache cooling; `cooling`; `line`: over the line alone. */
+  kind: 'combined' | 'cooling' | 'line'
+  ctx: number
+  /** Tokens past the line (`combined`, `line`). */
+  past?: number
+  /** When the cache goes cold (`combined`, `cooling`). */
+  coldAt?: number
+  /** The next call's price on a cold cache. */
+  cold?: number
+  /** What a handoff from the warm cache would cost, about. */
+  handoff?: number
+  /** What a ping that keeps the cache warm costs. */
+  ping?: number
 }
 
 /** `actions`: the cache alert's Keep warm and Let it go, the handover's Hand off (with Hide), in place of Hide. */
@@ -149,7 +170,11 @@ export type Alert = {
   id: string
   level: 'warn' | 'info'
   text: string
-  actions?: readonly ('keep-warm' | 'let-go' | 'release' | 'hand-off' | 'hide')[]
+  actions?: readonly ('keep-warm' | 'let-go' | 'release' | 'hand-off' | 'compact' | 'hide')[]
+  /** What the band draws the row from; without it the row is the text and Hide. */
+  row?: AlarmRow
+  /** Other alerts this row stands for (the combined row's cooling half): Hide dismisses them too. */
+  also?: readonly string[]
 }
 
 /** Another session's ledger, read from disk: not ended and written within the last 12 hours. */
@@ -198,6 +223,8 @@ export type MonthView = {
   byDay: Record<string, number>
   byModel: Record<string, number>
   byRepo: Record<string, number>
+  /** Spend by local hour, keyed `YYYY-MM-DDTHH` (ledgers that keep it). */
+  byHour?: Record<string, number>
   live: LiveRow[]
   /** The newest rate limits another session reported, windows not yet reset: shown until this session's first measure. */
   rateLimits?: RateLimit[]
@@ -216,4 +243,8 @@ export interface State {
   holds: Record<string, Hold>
   /** `/meter demo band-*`: one sample row drawn by the band beside the real ones, until Hide or `/meter demo off`. */
   usageMeterDemo: Alert | null
+  /** The running main turn's calls and spend, for the spinner's suffix; null between turns. */
+  usageMeterTurn: { calls: number; cost: number } | null
+  /** The last turn's price, as the right-click menu's "What did this cost?" shows it (`≈ $0.31 · 9 calls · 205k read from cache`); null before one. */
+  usageMeterCost: { text: string } | null
 }

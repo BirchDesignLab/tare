@@ -1,8 +1,12 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/shadow-undo/banner-dark.svg"><img src="assets/shadow-undo/banner-light.svg" alt="shadow-undo: undo for what /rewind cannot reach"></picture>
+<img src="assets/shadow-undo/banner.svg" alt="shadow-undo, flow level">
+
+[Tare](../../README.md) › [docs](../README.md) › flow › shadow-undo · [next: condense →](condense.md)
 
 **Undo for what `/rewind` cannot reach: shell commands, formatters, code generators and subagents.**
 
-Level: **flow** · on by default at that level and above · override with the `shadowUndo` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | on at flow and above | `shadowUndo`: `auto` · `on` · `off` | `/snapback` |
 
 <img src="assets/shadow-undo/demo.svg" alt="/snapback shows the diff stat back to the snapshot taken before npm run gen, asks Snap back or Cancel, and restores three files after the answer." width="100%">
 
@@ -93,4 +97,4 @@ node tare/tests/shadow-undo/check.mjs
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="handoff.md">handoff</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="checks.md">checks</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <b>shadow-undo</b> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="condense.md">condense</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

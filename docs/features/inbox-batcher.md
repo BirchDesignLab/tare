@@ -1,21 +1,25 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/inbox-batcher/banner-dark.svg"><img src="assets/inbox-batcher/banner-light.svg" alt="inbox-batcher: holds lane messages while a manager session is idle and delivers them as one digest"></picture>
+<img src="assets/inbox-batcher/banner.svg" alt="inbox-batcher, fleet level">
+
+[Tare](../../README.md) › [docs](../README.md) › fleet › inbox-batcher · [next: board →](board.md)
 
 **Holds lane messages while a manager session is idle and delivers them as one digest.**
 
-Level: **fleet** · on by default at that level and above · override with the `inboxBatcher` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **fleet** | on at fleet and above | `inboxBatcher`: `auto` · `on` · `off` | `/inbox` |
 
-<img src="assets/inbox-batcher/demo.svg" alt="In a manager session, two lane messages wait in a band above the prompt with a seven-minute countdown, then arrive together as one digest turn." width="100%">
+<img src="assets/inbox-batcher/demo.svg" alt="In a manager session, three lane messages arrive as one digest turn; then two more wait in a row that takes the gauge's place, with a seven-minute countdown and Deliver now." width="100%">
 
 ## What you see
 
 | Surface | What it shows |
 |---|---|
-| Band above the prompt | What waits, with **Deliver now**: `inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m.` |
+| Band above the prompt | What waits, with **Deliver now**: `2 messages held (lane-a, lane-b), digest in 7m.` |
 | Status segment | In a manager only: `inbox 2 held · digest 7m`, or `inbox batching` when nothing waits |
 | Digest turn | One turn for all held messages: `inbox-batcher digest: 3 peer messages held while this session was idle` |
 | Note on a lane's message | A stop message missing parts of the format leaves with: `[inbox-batcher check: missing OPTIONS.]` |
 
-The segment sits in Tare's one status entry, after usage-meter's and radar's. The band shares Tare's one band row: a usage-meter alert ranks above it, lean-gate's session-open summary below.
+The segment sits in Tare's one status entry, after usage-meter's and radar's. The band shares Tare's one band row, and this is the last of the alarm rows: the over-the-line, cooling and limit-forecast rows rank above it. While it shows, it takes the gauge's place.
 
 Holding starts only in a session you mark: `/inbox on` in the session that manages lanes. Every other session keeps receiving messages as they arrive.
 
@@ -83,4 +87,4 @@ Under tare in `/config`; the rows show while inbox-batcher is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · fleet level: <a href="fleet-skills.md">fleet-skills</a> · <a href="sdd.md">sdd</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <b>fleet</b>: <b>inbox-batcher</b> · <a href="board.md">board</a> · <a href="fleet-skills.md">fleet-skills</a> · <a href="sdd.md">sdd</a> &nbsp;·&nbsp; <a href="board.md">board</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

@@ -1,10 +1,14 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/radar/banner-dark.svg"><img src="assets/radar/banner-light.svg" alt="radar: git, the PR and CI, watched with no model tokens"></picture>
+<img src="assets/radar/banner.svg" alt="radar, flow level">
+
+[Tare](../../README.md) › [docs](../README.md) › flow › radar · [next: turf →](turf.md)
 
 **Git, the PR and CI, watched with no model tokens, so Claude ends its turn instead of polling.**
 
-Level: **flow** · on by default at that level and above · override with the `radar` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | on at flow and above | `radar`: `auto` · `on` · `off` | `/radar` |
 
-<img src="assets/radar/demo.svg" alt="After a push, radar's segment of Tare's status entry counts PR checks from 4 of 6 to 6 of 6 while the session sits idle, then a turn of its own starts with the line that CI finished." width="100%">
+<img src="assets/radar/demo.svg" alt="After a push, radar's segment of Tare's status entry counts PR checks from 0 of 6 to 5 of 6 while the session sits idle, then a turn of its own starts with the line that CI finished." width="100%">
 
 ## What you see
 
@@ -137,4 +141,4 @@ In `/config`, under tare. The rows show while radar is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="look.md">look</a> &nbsp;·&nbsp; <b>flow</b>: <b>radar</b> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="turf.md">turf</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

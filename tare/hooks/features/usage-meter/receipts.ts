@@ -14,7 +14,7 @@ import type { TurnTally } from './extras'
 import { withBurn } from './forecast'
 import { tok, ttlMs, usd } from './format'
 import { cacheAtOf, learnTtl } from './keeper'
-import { applyStep, dayKey } from './ledger'
+import { applyStep, dayKey, hourKey } from './ledger'
 import { MAX_ROWS, S, agentTtl, commandOf, indexIn, ttl } from './live'
 import type { Engine } from './live'
 import { FALLBACK_NAME, callCost, contextOf, isPriced, rebuildCost } from './pricing'
@@ -22,6 +22,8 @@ import type { AgentKind, Ledger, MissCause, State, Waste } from './state'
 import { showStatus } from './statusline'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
+const turnAtom = atom({ plugin: 'tare', key: 'usageMeterTurn' } as const, null as State['usageMeterTurn'])
+const costAtom = atom({ plugin: 'tare', key: 'usageMeterCost' } as const, null as State['usageMeterCost'])
 
 type Sense = {
   cause: MissCause | undefined
@@ -121,6 +123,7 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
       : burned(withSense(applyStep(l, {
           at: now,
           day: dayKey(now, S.tzOffset),
+          hour: hourKey(now, S.tzOffset),
           kind,
           model,
           usage,
@@ -147,8 +150,16 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
     ])
   }
   markDirty($)
-  S.turnTally = { ...S.turnTally, calls: S.turnTally.calls + 1, cost: S.turnTally.cost + cost, rebuild: S.turnTally.rebuild + (sense?.missCost ?? 0) }
   S.sinceInput = { calls: S.sinceInput.calls + 1, cost: S.sinceInput.cost + cost }
+  // The turn's tally, the spinner's suffix and the right-click price count the main thread's calls only: an agent's call
+  // that lands after the turn ended would start a "last turn" of one call.
+  if (kind === 'main') {
+    S.turnTally = { ...S.turnTally, calls: S.turnTally.calls + 1, cost: S.turnTally.cost + cost, rebuild: S.turnTally.rebuild + (sense?.missCost ?? 0) }
+    S.turnRead += usage.cache_read_input_tokens
+    const turn = S.turnTally
+    await update($, turnAtom, () => ({ calls: turn.calls, cost: turn.cost }))
+    await update($, costAtom, () => ({ text: costNote(turn.calls, turn.cost, S.turnRead) }))
+  }
   await stopIfOver($)
   await showStatus($, now)
   if (kind === 'main') await evaluateAlerts($, now)
@@ -183,10 +194,15 @@ export function receiptLine($: Engine, t: TurnTally, stopped?: string, tag = '')
   $.ui.log(`usage-meter: ${receiptText(t, stopped)}${tag}`)
 }
 
-/** One dim transcript line after each main turn; the model never reads it. */
+/** `≈ $0.31 · 9 calls · 205k read from cache`: what a turn cost, as the right-click menu says it. */
+export const costNote = (calls: number, cost: number, read: number): string =>
+  `≈ ${usd(cost)} · ${calls} call${calls === 1 ? '' : 's'} · ${tok(read)} read from cache`
+
+/** One dim transcript line after each main turn, in a terminal only (the desktop has the spinner's suffix and the right-click price); the model never reads it. */
 export function receipt($: Engine, isAborted: boolean): void {
   const t = S.turnTally
   S.turnTally = emptyTally()
-  if (!S.cfg.receipts || t.calls === 0) return
+  S.turnRead = 0
+  if (!S.cfg.receipts || t.calls === 0 || S.surface !== 'terminal') return
   receiptLine($, t, isAborted && S.stoppedFor !== undefined ? 'budget' : undefined)
 }

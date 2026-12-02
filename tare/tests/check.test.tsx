@@ -77,7 +77,7 @@ describe('catalog and report', () => {
     const md = reportText(results, ['usage-meter'], T0)
     expect(md).toStartWith('# tare check 2026-10-23')
     expect(md).toContain(`## desktop: 1 ok, 1 wrong, ${CHECKS.length - 2} not checked`)
-    expect(md).toContain('| usage-meter: Cache band, Keep warm and Let it go | WRONG |')
+    expect(md).toContain('| usage-meter: Cooling row, Keep warm · $ and Let it cool | WRONG |')
     expect(md).toContain('| usage-meter: Status segment | ok |')
     expect(md).toContain('| usage-meter: Turn receipt line | not checked |')
     expect(md).toContain('| radar: Native notification (says whether it showed) | off |')
@@ -104,12 +104,12 @@ test('/tare check opens the pane at any level; an off feature says so and has no
   await ui.press({ key: 'ok:usage-meter/band-cache' })
   await ui.press({ key: 'wrong:usage-meter/receipt' })
   expect((await ui.find({ type: 'Text', text: /^tare check/ }))?.text).toBe(`tare check · desktop · 2 of ${CHECKS.length} checked · 1 wrong`)
-  expect((await ui.find({ type: 'Text', text: /Cache band/ }))?.text).toBe('✓ Cache band, Keep warm and Let it go')
+  expect((await ui.find({ type: 'Text', text: /Cooling row/ }))?.text).toBe('✓ Cooling row, Keep warm · $ and Let it cool')
   await ui.unmount()
 
   // The terminal keeps its own marks.
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await term.find({ type: 'Text', text: /Cache band/ }))?.text).toBe('· Cache band, Keep warm and Let it go')
+  expect((await term.find({ type: 'Text', text: /Cooling row/ }))?.text).toBe('· Cooling row, Keep warm · $ and Let it cool')
   await term.unmount()
 })
 
@@ -118,12 +118,12 @@ test('/tare check results writes the report under the config folder and hands it
   await $.session.start(START)
   await $.command.run({ command: 'tare', args: 'check', ...CMD })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'wrong:lean-gate/band' })
+  await ui.press({ key: 'wrong:lean-gate/audit' })
   await ui.unmount()
 
   const r = await $.command.run({ command: 'tare', args: 'check results', ...CMD })
   expect(r.text).toBe('results written to C:/Users/me/.claude/tare/checks-2026-10-23.md; Claude reads them with your next prompt.')
-  expect(w.written.find(([p]) => p.endsWith('checks-2026-10-23.md'))?.[1]).toContain('| lean-gate: Session-open band, Manage and Hide | WRONG |')
+  expect(w.written.find(([p]) => p.endsWith('checks-2026-10-23.md'))?.[1]).toContain('| lean-gate: Instruction audit pane (sample files) | WRONG |')
 
   const first = await $.prompt.submit({ text: 'go', wait: false, origin: { kind: 'composer' } })
   expect(first.context?.at(-1)).toContain("tare check: the user's surface check results")

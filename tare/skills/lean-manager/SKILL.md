@@ -33,7 +33,7 @@ Lanes never track their own context or the 5-hour and weekly windows, and lane a
 | 5-hour window | past 85-90%: no new jobs or workflows; finish the current item |
 | Weekly window | past 80-90%: same |
 
-The lean target is a context of about 150k tokens: a fresh session whose state lives in files starts near 100k.
+The lean target is a context of about 300k tokens: a fresh session whose state lives in files starts near 100k.
 
 - **Hand over at a logical point** (task or wave boundary), never mid-task or mid-workflow. Tell the lane to finish its current item, commit, and write its handoff (`lean-handoff`).
 - **Soft for small tasks**: past the line on a small, well-scoped task, say the number and recommend; the developer decides.

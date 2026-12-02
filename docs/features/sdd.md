@@ -1,8 +1,12 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/sdd/banner-dark.svg"><img src="assets/sdd/banner-light.svg" alt="sdd: subagent-driven development as three Workflow scripts that take each plan task to a clean head"></picture>
+<img src="assets/sdd/banner.svg" alt="sdd, fleet level">
+
+[Tare](../../README.md) › [docs](../README.md) › fleet › sdd · [all docs](../README.md)
 
 **Subagent-driven development as three Workflow scripts: implement, review, rule and gate each plan task.**
 
-Level: **fleet** · on by default at that level and above · override with the `sdd` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **fleet** | on at fleet and above | `sdd`: `auto` · `on` · `off` | `/sdd` |
 
 <img src="assets/sdd/demo.svg" alt="sdd-task takes one plan task through an implementer, one reviewer and a gate, and returns complete with the ledger lines to append." width="100%">
 
@@ -177,4 +181,4 @@ claude plugin test tare             # /sdd: help, status, install
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · fleet level: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="fleet-skills.md">fleet-skills</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="fleet-skills.md">fleet skills</a> &nbsp;·&nbsp; <b>fleet</b>: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="board.md">board</a> · <a href="fleet-skills.md">fleet-skills</a> · <b>sdd</b> &nbsp;·&nbsp; <a href="../README.md">all docs</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

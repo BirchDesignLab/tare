@@ -33,8 +33,8 @@ export type CheckResults = Record<string, Record<string, CheckResult>>
 
 /** Labels for demo ids; an id with none shows as itself. */
 const LABELS: Readonly<Record<string, string>> = {
-  'usage-meter/band-handover': 'Handover band, Hand off',
-  'usage-meter/band-cache': 'Cache band, Keep warm and Let it go',
+  'usage-meter/band-handover': 'Over-the-line row, Hand off · $ and Compact',
+  'usage-meter/band-cache': 'Cooling row, Keep warm · $ and Let it cool',
   'usage-meter/band-limit': 'Rate-limit band',
   'usage-meter/band-forecast': 'Rate-limit band from the forecast (fill under 30 minutes)',
   'usage-meter/band-budget': 'Over-budget band',
@@ -43,7 +43,6 @@ const LABELS: Readonly<Record<string, string>> = {
   'usage-meter/toast-rebuild': 'Rebuild toast',
   'usage-meter/receipt': 'Turn receipt line',
   'usage-meter/notify': 'Budget-stop notice (notification, else toast)',
-  'lean-gate/band': 'Session-open band, Manage and Hide',
   'lean-gate/audit': 'Instruction audit pane (sample files)',
   'tiering-guard/dialog': 'Effort dialog with the price line',
   'sessions/pane': 'Sessions pane, Live and Recent with resume lines',
@@ -80,7 +79,19 @@ const look = (feature: string, command: string, id: string, label: string, hint:
 
 /** Every surface, by feature in catalog order. */
 export const CHECKS: readonly Check[] = [
-  look('usage-meter', 'meter', 'status', 'Status segment', "the footer: context, cost, month, limits, cache; first in tare's entry"),
+  look('look', 'tare', 'ask', 'One-time ask: Tare has looks', "with no look chosen, one low-priority band row: `Tare has looks: Balance · Meniscus · Thermal · Keep the app's look`; nothing changes until a name is pressed; any answer (a name, Keep, or /tare theme <name>) ends it for good, in later sessions too. To see it again: close the app, delete the `lookAsked` entry from this plugin's file under <config folder>/plugins/store/, set the look back to none, start a session"),
+  look('look', 'tare', 'balance', 'Balance: backdrop and gauge in each demo state', "/tare theme balance, then /tare theme demo warm, cooling, cold, over, then off (cooling is 2 minutes left, over is 332k, off is the real state): the scene fills the window, the needle at the level, the line in red, the reserve hand running down (red at the end), the lamp fading cold; the band gauge is a small dial with an ink needle, red only past the line"),
+  look('look', 'tare', 'meniscus', 'Meniscus: backdrop and gauge in each demo state', "/tare theme meniscus, then /tare theme demo warm, cooling, cold, over, then off: the liquid level against the red etch, frost growing from the top corners as the cache cools (a step each minute) and full when cold, red and hatched above the etch when over; the band gauge is one hairline in the cache's color with a red etch; the person's bubble is a specimen label, solid in the middle, a green band down its left edge"),
+  look('look', 'tare', 'thermal', 'Thermal: backdrop and gauge in each demo state', "/tare theme thermal, then /tare theme demo warm, cooling, cold, over, then off: posterized 50k bands, the red isotherm, the cold front climbing while cooling and blue when cold, white-hot past 300k by night and red dots by day; the band gauge is eight bands (dots by day) with nothing red before the line; the bubble's left edge steps amber, orange, amber, purple at about 20, 40 and 60 percent"),
+  look('look', 'tare', 'pane', 'Look pane, in light and dark', "/tare theme opens the pane with a look showing, once with the app in light mode and once in dark: every word and border readable; Try, then Keep or Back; with another plugin's look standing a line says Trying replaces it; Keep toasts and the look survives the reload"),
+  look('look', 'tare', 'sound', 'Look sound', 'with a look showing: a soft ambience while the cache is warm, thinner while cooling (/tare theme demo cooling), silence when cold (/tare theme demo cold), the send, tool and done cues, and no change past the line (/tare theme demo over)'),
+
+  look('usage-meter', 'meter', 'status', 'Status segment', "the footer: context, cost, month, limits, cache; first in tare's entry; past 300k the context reads ▲ line"),
+  look('usage-meter', 'meter', 'gauge', 'Band at rest: the context gauge', 'send a prompt: the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`; an alarm row (the demo rows below) takes its place'),
+  look('usage-meter', 'meter', 'beside', 'Cache clock beside the prompt', 'after a turn on a context over 20k: `cache 52m` over `next $0.11` beside the prompt box; the clock counts down by itself, and within the last 10 minutes of the cache (2 on a 5m cache) it reads `cache 3:39` over `cold $2.10`'),
+  look('usage-meter', 'meter', 'chip', 'Tool-row weight chip', 'ask Claude to read a big file: its row carries a weight such as `7.8k` from 5k tokens up, and never a price'),
+  look('usage-meter', 'meter', 'menu', 'Right-click: What did this cost?', 'right-click a reply (desktop app): a row `What did this cost?` with `Last turn: ≈ $0.31 · 9 calls · 205k read from cache` under it (main-thread calls only)'),
+  look('usage-meter', 'meter', 'spinner', 'Spinner suffix', "while a turn runs the spinner keeps the engine's own word and ends `· 9 calls · $0.31 this turn`"),
   ...demos('usage-meter', 'meter', meterDemos),
   open('usage-meter', 'meter', 'pane', '/meter pane and switchboard buttons'),
   open('usage-meter', 'meter', 'waste', '/meter waste pane', 'waste'),
@@ -94,7 +105,7 @@ export const CHECKS: readonly Check[] = [
   ...demos('tiering-guard', 'tiering', tieringDemos),
 
   ...demos('sessions', 'sessions', sessionsDemos),
-  open('sessions', 'sessions', 'open', '/sessions pane with this session and its peers'),
+  open('sessions', 'sessions', 'open', '/sessions pane with this session and its peers; Open copies the resume line, and a live session opens in its own window'),
 
   ...demos('radar', 'radar', radarDemos),
   open('radar', 'radar', 'answer', '/radar answer'),

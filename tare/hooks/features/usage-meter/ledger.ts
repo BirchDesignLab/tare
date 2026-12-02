@@ -48,6 +48,8 @@ const combine = (a: Acc | undefined, b: Acc, sign: 1 | -1): Acc => {
 const shifted = (ms: number, tzOffset: number): Date => new Date(ms - tzOffset * 60_000)
 export const dayKey = (ms: number, tzOffset: number): string => shifted(ms, tzOffset).toISOString().slice(0, 10)
 export const monthKey = (ms: number, tzOffset: number): string => dayKey(ms, tzOffset).slice(0, 7)
+/** `YYYY-MM-DDTHH`, the local hour a call fell in. */
+export const hourKey = (ms: number, tzOffset: number): string => shifted(ms, tzOffset).toISOString().slice(0, 13)
 
 const monthParts = (month: string): [number, number] => [Number(month.slice(0, 4)), Number(month.slice(5, 7))]
 const monthOf = (year: number, month: number): string => `${year}-${String(month).padStart(2, '0')}`
@@ -98,6 +100,8 @@ export const newLedger = (init: { sessionId: string; path: string; startedAt: nu
 export type Step = {
   at: number
   day: string
+  /** `hourKey` of the call; left out, the hour map does not count it. */
+  hour?: string
   kind: AgentKind
   agentId?: string
   model: string
@@ -140,8 +144,10 @@ export const applyStep = (l: Ledger, s: Step): Ledger => {
             mainModel: s.model,
             ...(s.effort === undefined ? {} : { mainEffort: s.effort }),
             mainCosts: [...l.last.mainCosts, s.cost].slice(-30),
+            mainCtxs: [...(l.last.mainCtxs ?? []), ctx].slice(-10),
           }
         : l.last,
+    ...(s.hour === undefined ? {} : { hourly: { ...l.hourly, [s.hour]: (l.hourly?.[s.hour] ?? 0) + s.cost } }),
     heavy:
       isMain
         ? {
@@ -255,6 +261,7 @@ const addTo = (map: Record<string, number>, key: string, n: number): void => {
 
 /** The month from other sessions' ledgers, read from disk (the caller leaves its own session out). */
 export const buildMonthView = (month: string, ledgers: readonly Ledger[], at: number): MonthView => {
+  const byHour: Record<string, number> = {}
   const view: MonthView = {
     month,
     refreshedAt: at,
@@ -264,6 +271,7 @@ export const buildMonthView = (month: string, ledgers: readonly Ledger[], at: nu
     byDay: {},
     byModel: {},
     byRepo: {},
+    byHour,
     live: [],
   }
   let limitsAt = 0
@@ -282,6 +290,7 @@ export const buildMonthView = (month: string, ledgers: readonly Ledger[], at: nu
       for (const [model, acc] of Object.entries(l.byModel)) addTo(view.byModel, familyOf(model), acc.cost * share)
       addTo(view.byRepo, repoLabel(l), cost)
     }
+    for (const [hour, cost] of Object.entries(l.hourly ?? {})) if (hour.startsWith(month)) addTo(byHour, hour, cost)
     if (l.endedAt === undefined && at - l.updatedAt < LIVE_MS) view.live.push(liveRow(l))
     if (l.engine.rateLimits.length > 0 && l.updatedAt > limitsAt) {
       limitsAt = l.updatedAt

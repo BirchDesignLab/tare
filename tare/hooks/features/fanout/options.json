@@ -3,7 +3,7 @@
     "type": "number",
     "title": "Warn at this context (thousand tokens)",
     "description": "One toast and one note to the model when the context plus the agents still out, times the median report, would pass this many thousand tokens.",
-    "default": 150
+    "default": 300
   },
   "returnWarnTokens": {
     "type": "number",

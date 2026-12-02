@@ -64,12 +64,15 @@ export type LevelAsk =
   | { kind: 'help' }
   | { kind: 'check'; sub: CheckSub }
   | { kind: 'doctor' }
+  | { kind: 'theme'; args: string }
 
-/** `/tare`, `/tare level [<level>]`, `/tare check [results|clear]`, `/tare doctor`, or something else. */
+/** `/tare`, `/tare level [<level>]`, `/tare check [results|clear]`, `/tare doctor`, `/tare theme [<look>]`, or something else. */
 export const parseArgs = (args: string): LevelAsk => {
   const words = args.trim().toLowerCase().split(/\s+/).filter(w => w !== '')
   if (words.length === 0) return { kind: 'show' }
   if (words[0] === 'doctor' && words.length === 1) return { kind: 'doctor' }
+  // The look feature owns what follows `theme` (features/look); the entry module only routes it.
+  if (words[0] === 'theme') return { kind: 'theme', args: words.slice(1).join(' ') }
   if (words[0] === 'check') {
     if (words.length === 1) return { kind: 'check', sub: 'open' }
     if (words.length === 2 && (words[1] === 'results' || words[1] === 'clear')) return { kind: 'check', sub: words[1] }

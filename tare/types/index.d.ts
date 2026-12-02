@@ -14,6 +14,28 @@ export type TareCheckResult = {
   at: number
 }
 
+// ---- look
+// look's $.state values. Other features read the first two through `active.ts` (activeLook, lookState), never by key.
+
+/** The state the themes draw from (see types.ts LookState, which has the same shape): published on a step, never on a timer. */
+export type LookSnapshot = {
+  ctx: number
+  line: 300000
+  over: boolean
+  warmth: 'warm' | 'cooling' | 'cold'
+  minutesToCold: number | null
+  coldAt: number | null
+  coolingMs?: number
+  calls?: number[]
+  mode: 'light' | 'dark'
+}
+
+/** The Look pane's try: `trying` the look being previewed, `before` the look kept when the try began. */
+export type LookPane = { trying: 'none' | 'balance' | 'meniscus' | 'thermal' | null; before: 'none' | 'balance' | 'meniscus' | 'thermal' | null }
+
+/** The look Tare is showing now (`none` while another plugin's look stands, or nothing draws) and the mode its palette is for. */
+export type LookShowing = { id: 'none' | 'balance' | 'meniscus' | 'thermal'; mode: 'light' | 'dark' }
+
 // ---- usage-meter
 // usage-meter's $.state values: what the status entry, the band and the pane draw from.
 // A session's ledger is also the JSON file written to <ledger folder>/<YYYY-MM>/<session id>.json.
@@ -151,6 +173,8 @@ export type Ledger = {
     mainEffort?: string
     /** The last 30 main-thread calls' costs. */
     mainCosts: number[]
+    /** The last 10 main-thread calls' contexts, oldest first: the band's pips and its calls to the line. Absent on older ledgers. */
+    mainCtxs?: number[]
   }
   heavy: { fable: number; xhigh: number; max: number }
   /** Absent on ledgers written before 1.2.0 and on backfilled ones. */
@@ -159,6 +183,25 @@ export type Ledger = {
   /** The forecast's readings and spend: absent on older ledgers and while the forecast is off. */
   trail?: TrailSample[]
   burn?: BurnBucket[]
+  /** List-price spend by local hour, keyed `YYYY-MM-DDTHH`: the Meter's hour-of-week map. Absent on older and backfilled ledgers. */
+  hourly?: Record<string, number>
+}
+
+/** The numbers an alarm row draws itself (its countdown ticks in a Client), beside the alert's `text`. */
+export type AlarmRow = {
+  /** `combined`: over the line and the cache cooling; `cooling`; `line`: over the line alone. */
+  kind: 'combined' | 'cooling' | 'line'
+  ctx: number
+  /** Tokens past the line (`combined`, `line`). */
+  past?: number
+  /** When the cache goes cold (`combined`, `cooling`). */
+  coldAt?: number
+  /** The next call's price on a cold cache. */
+  cold?: number
+  /** What a handoff from the warm cache would cost, about. */
+  handoff?: number
+  /** What a ping that keeps the cache warm costs. */
+  ping?: number
 }
 
 /** `actions`: the cache alert's Keep warm and Let it go, the handover's Hand off (with Hide), in place of Hide. */
@@ -166,7 +209,11 @@ export type Alert = {
   id: string
   level: 'warn' | 'info'
   text: string
-  actions?: readonly ('keep-warm' | 'let-go' | 'release' | 'hand-off' | 'hide')[]
+  actions?: readonly ('keep-warm' | 'let-go' | 'release' | 'hand-off' | 'compact' | 'hide')[]
+  /** What the band draws the row from; without it the row is the text and Hide. */
+  row?: AlarmRow
+  /** Other alerts this row stands for (the combined row's cooling half): Hide dismisses them too. */
+  also?: readonly string[]
 }
 
 /** Another session's ledger, read from disk: not ended and written within the last 12 hours. */
@@ -215,6 +262,8 @@ export type MonthView = {
   byDay: Record<string, number>
   byModel: Record<string, number>
   byRepo: Record<string, number>
+  /** Spend by local hour, keyed `YYYY-MM-DDTHH` (ledgers that keep it). */
+  byHour?: Record<string, number>
   live: LiveRow[]
   /** The newest rate limits another session reported, windows not yet reset: shown until this session's first measure. */
   rateLimits?: RateLimit[]
@@ -329,6 +378,18 @@ export type SessionsRow = {
   resume?: string
   /** The handoff it published, if any. */
   handoff?: string
+  /** Live rows: the session's context in tokens, and where it stands (the order of the pane: past the line, cooling, the rest). */
+  ctx?: number
+  urgency?: 'line' | 'cooling' | 'warm' | 'cold'
+  /** When its cache goes cold (ms), while the meter knows its TTL. */
+  coldAt?: number
+  /** About what a handoff from its warm cache costs, and a ping that keeps the cache warm (the meter's prices); known with a model and a context. */
+  handoffUsd?: number
+  pingUsd?: number
+  /** This session's own row: Hand off runs here; the others are only Opened or kept warm. */
+  isSelf?: boolean
+  /** The line that resumes it, for Open (live rows too). */
+  resumeLine?: string
 }
 
 /** The pane's two sections. */
@@ -365,6 +426,12 @@ export type Stake = {
   /** What gave it, for `/radar`: `pushed feat/x`, `opened PR #41`, `/radar watch`. */
   why: string
 }
+
+// ---- fanout
+// fanout's $.state values.
+
+/** The size in tokens of each agent's report, by agent id: the agent row shows it (`report 2.4k`). Kept for the session. */
+export type ReportWeights = Record<string, number>
 
 // ---- shadow-undo
 // shadow-undo's $.state values: this session's snapshots, the repository, and the diff on show while /snapback asks.
@@ -502,6 +569,15 @@ declare module 'claude-code' {
       // tare (entry)
       /** By check id (`<feature>/<surface>`), then by surface. */
       checkResults: Record<string, Record<string, TareCheckResult>>
+      // look
+      /** The published LookState; null before the first. */
+      lookState: LookSnapshot | null
+      /** The plugin whose theme stands (from the `theme.set` hook's `next.origin`); null when none, or after a clear. */
+      lookOwner: string | null
+      lookPane: LookPane
+      lookShowing: LookShowing
+      /** The one-time ask: false while it is open, true once answered; null until the session has read the store. */
+      lookAsked: boolean | null
       // usage-meter
       ledger: Ledger | null
       alerts: Alert[]
@@ -514,13 +590,14 @@ declare module 'claude-code' {
       holds: Record<string, Hold>
       /** `/meter demo band-*`: one sample row drawn by the band beside the real ones, until Hide or `/meter demo off`. */
       usageMeterDemo: Alert | null
+      /** The running main turn's calls and spend, for the spinner's suffix; null between turns. */
+      usageMeterTurn: { calls: number; cost: number } | null
+      /** The last turn's price, as the right-click menu's "What did this cost?" shows it (`≈ $0.31 · 9 calls · 205k read from cache`); null before one. */
+      usageMeterCost: { text: string } | null
       // lean-gate
       view: GateView | null
-      isBandHidden: boolean
-      /** `/lean demo band`: the session-open band is up with sample figures, whatever the real one's state. Never persisted as a setting. */
-      isDemoBand: boolean
-      /** Main-thread prompts since lean-gate loaded: the band shows until the second, since the desktop starts a session's engine only at the first. */
-      turnsSeen: number
+      /** What is kept out of every call, in tokens (the status segment's figure): the Meter's kept-cold list prices it. Null while nothing is off. */
+      leanGateKept: { tokens: number } | null
       /** What the model was not shown, by group and item, so turning a group on mid-session can tell it (lean-gate's `held`). */
       leanGateHeld: Record<string, Record<string, string>>
       /** Groups turned on or off since the last prompt, to be told beside the next. */
@@ -539,6 +616,8 @@ declare module 'claude-code' {
       stake: Stake
       /** Files (repo-relative, lower case) whose overlap with another worktree this session was already told of. */
       radarOverlapTold: string[]
+      // fanout
+      fanoutReports: ReportWeights
       // shadow-undo
       snaps: Snap[]
       preview: Preview | null

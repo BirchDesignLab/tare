@@ -179,9 +179,13 @@ async function demo($: EngineInterface, id: string): Promise<string> {
   return `demo ids: ${[...DEMO_IDS, 'off'].join(', ')}`
 }
 
+/** The row's words: the held messages and when the digest goes, without the feature's name (a band row names none). */
+const rowText = (held: Held[], now: number): string => bandText(held, cfg.holdMs, now).replace(/^inbox-batcher: /, '')
+
 /**
- * inbox-batcher's offer to tare's ranked band (shared/band.ts): the held messages and Deliver now; undefined when
- * nothing is held or a survey holds the band, so a lower offer draws.
+ * inbox-batcher's offer to tare's ranked band (shared/band.ts): the last of the alarm rows, below usage-meter's, and in
+ * the gauge's place while it shows (usage-meter's resting gauge ranks below it); undefined when nothing is held or a
+ * survey holds the band, so a lower offer draws.
  */
 export async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
   const sample = (await read($, demoAtom)).band
@@ -194,7 +198,7 @@ export async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
     <Box flexDirection="column">
       <Box flexDirection="row" gap={1}>
         <Text color="suggestion" wrap="wrap">
-          {isDemo ? `${bandText(held, cfg.holdMs, now)}${DEMO_TAG}` : bandText(held, cfg.holdMs, now)}
+          {isDemo ? `${rowText(held, now)}${DEMO_TAG}` : rowText(held, now)}
         </Text>
         <Button
           key="inbox-now"

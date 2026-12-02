@@ -1,17 +1,21 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/lean-gate/banner-dark.svg"><img src="assets/lean-gate/banner-light.svg" alt="lean-gate: MCP servers, skills, agents and other plugins stay out of the prompt until you turn them on"></picture>
+<img src="assets/lean-gate/banner.svg" alt="lean-gate, core level">
+
+[Tare](../../README.md) › [docs](../README.md) › core › lean-gate · [next: tiering guard →](tiering-guard.md)
 
 **MCP servers, skills, agents and other plugins stay out of the prompt until you turn them on.**
 
-Level: **core** · on by default at that level and above · override with the `leanGate` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **core** | on at core and above | `leanGate`: `auto` · `on` · `off` | `/lean` |
 
-<img src="assets/lean-gate/demo.svg" alt="A session opens with lean-gate's band saying nine extensions are off and about 6k tokens a call are kept out; the /lean pane lists each group by size with On here and On everywhere buttons." width="100%">
+<img src="assets/lean-gate/demo.svg" alt="lean-gate's segment of the status entry says how many extensions are off and how many tokens a call are kept out; the /lean pane lists each group by size with On here and On everywhere buttons." width="100%">
 
 ## What you see
 
 | Surface | What it shows |
 |---|---|
-| Band above the prompt | When a session opens: `lean-gate: 9 extensions off, about 6.1k tokens a call kept out (last session).` |
-| Status segment | Its part of Tare's one status entry: `9 off · ~6.1k tok kept out` |
+| Status line | Its part of Tare's one status entry: `9 off · ~6.1k tok kept out` |
+| `/meter` pane, kept cold | What lean-gate keeps out of every call, priced: `lean-gate · 6.1k tok a call · ≈ $3.80` |
 | Toast, once | What it hid: `lean-gate hid Gmail (MCP), Slack (MCP), caveman (plugin) and 2 more: off until you turn it on.` |
 | `/lean` pane | Each group, biggest first, with state, size and four buttons, from `On here` to `Off everywhere`. |
 | `/lean audit` pane | Each instruction file loaded into every request, biggest first, with its findings beneath and a total. |
@@ -46,7 +50,7 @@ It comes with Tare; there is nothing separate to install. It is in the core leve
 | `/lean untrim [<tool>] [all]` | Puts the engine's text back. |
 | `/lean list` | Every group, its state, its key and size. |
 | `/lean audit` | Audits the instruction files (below). Reads them, changes none, costs no tokens. |
-| `/lean demo band` | Shows the session-open band with sample figures marked `(demo)`; `/lean demo off` clears it. `/lean demo audit` opens the audit pane with sample files. |
+| `/lean demo audit` | Opens the audit pane with sample files marked `(demo)`; `/lean demo off` clears it. |
 
 A group can be named by part of its key or label (`/lean on gmail`); `skill:<name>` and `agent:<name>` turn on one item.
 
@@ -82,7 +86,7 @@ Tare's own features are not groups here: the level and each feature's option dec
 
 **Tare's fleet skills.** Tare ships five skills for running lanes (`tare:lean-manager`, `tare:lean-handoff`, `tare:lean-lane-brief`, `tare:lean-lane-message`, `tare:lean-planner-brief`). While the fleet-skills feature is off (below the fleet level, unless its option says on), lean-gate takes them out of the skill listing and refuses a Skill call to one with a note naming `/tare level fleet`. With lean-gate off, Tare hides them the same way.
 
-**The band** shows from when the session's engine starts until the second prompt; the status segment stays after. Tare draws one band row at a time and lean-gate's ranks last, after usage-meter's alerts and inbox-batcher's held messages.
+**Where it shows.** The band at rest is the context gauge and carries nothing from lean-gate. The status segment keeps the count and the tokens kept out for the whole session, and the Meter's kept-cold list prices them.
 
 **The one-time toast.** The first time lean-gate hides a group it has not named before, it names up to three, with the command that turns one on everywhere. At most one toast a load; each group is named once.
 
@@ -147,12 +151,12 @@ It reports only what it is sure of. Not checked: paths inside code fences (often
 - **On a Team or Enterprise seat**, or with managed settings, Claude Code's guard passes lean-gate's `prompt.attachment` hooks by and its `tool.describe` hook for the organization's own tools: off groups' skills, tool names, MCP instructions and hook text still reach Claude (calls stay refused), and managed MCP servers' tools are neither deferred nor counted. See [On a Team or Enterprise seat](../../README.md#on-a-team-or-enterprise-seat).
 - Trims are off by default: shorter is not free if a model leans on an example. The checks above are small; `/lean untrim` if a tool's use gets worse.
 - The token and trim figures above were measured against Claude Code 2.1.308; another CLI version words some descriptions differently. Run `tare/scripts/lean-gate/check-live.ps1` again to measure your own setup.
-- Before a session's first request the band's figures are the last session's in this repo, and say so.
+- Before a session's first request the status segment's figures are the last session's in this repo, and say so.
 - In a terminal the pane opens inline above the prompt; focus it and scroll with the arrows.
-- Desktop app: `/lean` On here and Off here were seen working before lean-gate joined Tare; the band and status segment are not yet checked by eye (`/tare check` walks them). The desktop starts a session's engine only with the first prompt, so the band shows from then until the second. Desktop sessions word some built-in descriptions differently, so fewer trims apply there. claude.ai connectors are named by an id: lean-gate labels one from its instructions (`Claude Docs (MCP)`) or its first tools.
+- Desktop app: `/lean` On here and Off here were seen working before lean-gate joined Tare; the status segment is not yet checked by eye (`/tare check` walks it). The desktop starts a session's engine only with the first prompt, so the segment shows from then. Desktop sessions word some built-in descriptions differently, so fewer trims apply there. claude.ai connectors are named by an id: lean-gate labels one from its instructions (`Claude Docs (MCP)`) or its first tools.
 - VS Code draws no mod UI.
 
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · core level: <a href="usage-meter.md">usage-meter</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="usage-meter.md">usage meter</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <b>lean-gate</b> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> · <a href="look.md">look</a> &nbsp;·&nbsp; <a href="tiering-guard.md">tiering guard</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

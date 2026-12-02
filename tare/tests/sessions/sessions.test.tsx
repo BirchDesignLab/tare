@@ -7,7 +7,8 @@ import type { Engine } from 'claude-code/testing'
 import { LIVE_MS, forgetPeers, isLive, onPublish, publish, published, readPeers, repoKey, samePath } from '../../hooks/shared/peers'
 import type { Peer } from '../../hooks/shared/peers'
 import { cut, monthOf, parseRev, resumeLine, viewOf } from '../../hooks/features/sessions/presence'
-import { solo } from '../solo'
+import { LIST_PRICES } from '../../hooks/features/usage-meter/pricing'
+import { also, solo } from '../solo'
 
 const MINUTE = 60_000
 const NOW = Date.UTC(2026, 11, 1, 18, 0)
@@ -38,10 +39,10 @@ const peer = (o: Partial<Peer> & { sessionId: string }): Peer => ({
   ...o,
 })
 
-type World = { files: Map<string, string>; writes: string[]; opened: number; registered: string[] }
+type World = { files: Map<string, string>; writes: string[]; opened: number; registered: string[]; toasts: string[] }
 
 const world = (on: On, files = new Map<string, string>(), commands: unknown[] = []): World => {
-  const w: World = { files, writes: [], opened: 0, registered: [] }
+  const w: World = { files, writes: [], opened: 0, registered: [], toasts: [] }
   mock.store(on, { welcomed: ['sessions'] })
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -79,7 +80,10 @@ const world = (on: On, files = new Map<string, string>(), commands: unknown[] = 
     return { value: { isPlaced: true } }
   })
   on('ui.close', () => ({ value: undefined }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    w.toasts.push(e.text)
+    return { value: undefined }
+  })
   on('ui.log', () => ({ value: undefined }))
   return w
 }
@@ -258,10 +262,128 @@ test('/sessions: the pane lists this session and live peers, Recent rows carry t
   expect(new Set(w.writes)).toEqual(new Set([OWN]))
 })
 
+test('Open on a live peer copies its resume line and says it is open elsewhere; it never types into this prompt box', solo('sessions'), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const files = new Map<string, string>([[`${ROOT}/2026-12/a.json`, JSON.stringify(peer({ sessionId: 'a', branch: 'lane-a', ctx: 120_000 }))]])
+  const w = world(on, files)
+  const copied: string[] = []
+  const filled: string[] = []
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  })
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true }
+  })
+  await $.session.start(START)
+  await sessions($, '')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-a' })
+  expect(copied).toEqual(['cd C:/git/demo; claude --resume a'])
+  expect(filled).toEqual([])
+  expect(w.toasts.at(-1)).toContain('open in another window')
+  expect(w.toasts.at(-1)).toContain('claude --resume a')
+  await ui.unmount()
+})
+
+test('Open when nothing took the copy: the toast carries the line', solo('sessions'), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const files = new Map<string, string>([[`${ROOT}/2026-12/a.json`, JSON.stringify(peer({ sessionId: 'a', ctx: 120_000 }))]])
+  const w = world(on, files)
+  on('ui.copy', () => ({ value: { isCopied: false, reason: 'no-surface' } }))
+  await $.session.start(START)
+  await sessions($, '')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-a' })
+  expect(w.toasts.at(-1)).toContain('cd C:/git/demo; claude --resume a')
+  expect(w.toasts.at(-1)).toContain('open in another window')
+  await ui.unmount()
+})
+
 test('the view puts the live first and the rest newest first', solo('sessions'), () => {
   const view = viewOf(null, [peer({ sessionId: 'old', aliveAt: NOW - 99 * MINUTE }), peer({ sessionId: 'x' }), peer({ sessionId: 'y', endedAt: NOW - MINUTE, aliveAt: NOW - MINUTE })], NOW)
   expect(view.live.map(r => r.id)).toEqual(['x'])
   expect(view.recent.map(r => r.id)).toEqual(['y', 'old'])
+})
+
+describe('most urgent first', () => {
+  const caches: Record<string, { ctx: number; cacheAt?: number; ttl?: '5m' | '1h'; model?: string }> = {
+    me: { ctx: 142_000, cacheAt: NOW - 20 * MINUTE, ttl: '1h', model: 'claude-opus-5-5' },
+    a: { ctx: 268_000, cacheAt: NOW - 53 * MINUTE, ttl: '1h', model: 'claude-opus-5-5' },
+    b: { ctx: 312_000, cacheAt: NOW - 5 * MINUTE, ttl: '1h', model: 'claude-opus-5-5' },
+    c: { ctx: 64_000, cacheAt: NOW - 90 * MINUTE, ttl: '1h', model: 'claude-opus-5-5' },
+    d: { ctx: 250_000, cacheAt: NOW - 59 * MINUTE, ttl: '1h', model: 'claude-opus-5-5' },
+    e: { ctx: 331_000, cacheAt: NOW - 40 * MINUTE, ttl: '1h', model: 'claude-opus-5-5' },
+  }
+  const view = viewOf(
+    peer({ sessionId: 'me' }),
+    ['a', 'b', 'c', 'd', 'e'].map(id => peer({ sessionId: id, branch: `lane-${id}` })),
+    NOW,
+    id => caches[id],
+  )
+
+  test('past the line (the biggest first), then the cache that goes cold soonest, then the rest', solo('sessions'), () => {
+    expect(view.live.map(r => r.id)).toEqual(['e', 'b', 'd', 'a', 'me', 'c'])
+    expect(view.live.map(r => r.urgency)).toEqual(['line', 'line', 'cooling', 'cooling', 'warm', 'cold'])
+  })
+
+  test('each row says where it stands, and carries the prices of its actions', solo('sessions'), () => {
+    const rows = Object.fromEntries(view.live.map(r => [r.id, r]))
+    expect(rows.b?.line).toBe('demo · lane-b · ctx 312k · past the line · idle 1m')
+    expect(rows.d?.line).toBe('demo · lane-d · ctx 250k · cools in 1m · idle 1m')
+    expect(rows.a?.line).toBe('demo · lane-a · ctx 268k · cools in 7m · idle 1m')
+    expect(rows.me?.line).toBe('this session: demo · ctx 142k · cache 40m · idle 1m')
+    expect(rows.c?.line).toBe('demo · lane-c · ctx 64k · cache cold · idle 1m')
+    expect(rows.a?.handoffUsd).toBeGreaterThan(0)
+    expect(rows.a?.pingUsd).toBeGreaterThan(0)
+    expect(rows.me?.isSelf).toBe(true)
+    expect(rows.a?.resumeLine).toBe('cd C:/git/demo; claude --resume a')
+  })
+
+  test('the row prices use your prices when they are passed (priceOverrides), the list otherwise', solo('sessions'), () => {
+    const dear = LIST_PRICES.map(([re, p]) => [re, { ...p, in: p.in * 2, out: p.out * 2, read: p.read * 2 }] as const)
+    const list = viewOf(peer({ sessionId: 'me' }), [peer({ sessionId: 'a' })], NOW, id => caches[id])
+    const own = viewOf(peer({ sessionId: 'me' }), [peer({ sessionId: 'a' })], NOW, id => caches[id], dear)
+    const of = (v: typeof list) => Object.fromEntries(v.live.map(r => [r.id, r]))
+    expect((of(own).a?.handoffUsd ?? 0) / (of(list).a?.handoffUsd ?? 1)).toBeGreaterThan(1.99)
+    expect((of(own).a?.pingUsd ?? 0) / (of(list).a?.pingUsd ?? 1)).toBeGreaterThan(1.99)
+  })
+
+  test('no cache known (the meter is off): the rest, as before: this session first, then the newest', solo('sessions'), () => {
+    const plain = viewOf(peer({ sessionId: 'me' }), [peer({ sessionId: 'x', aliveAt: NOW - 2 * MINUTE }), peer({ sessionId: 'y' })], NOW)
+    expect(plain.live.map(r => r.id)).toEqual(['me', 'y', 'x'])
+    expect(plain.live.every(r => r.urgency === 'cold')).toBe(true)
+  })
+
+  test('the demo pane: urgent rows carry their actions; Hand off is for this session alone; a press only says what it would do', also(solo('sessions'), 'usage-meter', 'handoff'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on)
+    const toasts = w.toasts
+    await $.session.start(START)
+    await sessions($, 'demo pane')
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    // lane-b is past the line, lane-a cooling, this session warm: the order of the sample
+    const lines = [await ui.find({ type: 'Text', text: /lane-b/ }), await ui.find({ type: 'Text', text: /lane-a/ })]
+    expect(lines[0]?.text).toContain('past the line')
+    expect(lines[1]?.text).toContain('cools in 7m')
+    expect((await ui.find({ key: 'warm-demo-a' }))?.props?.label).toMatch(/^Keep warm · \$\d/)
+    expect((await ui.find({ key: 'cool-demo-a' }))?.props?.label).toBe('Let it cool')
+    expect(await ui.find({ key: 'open-demo-b' })).toBeDefined()
+    expect(await ui.find({ key: 'handoff-demo-b' })).toBeUndefined()
+    expect(await ui.find({ key: 'open-demo-self' })).toBeUndefined()
+    // a mini gauge on the desktop, none in the terminal
+    expect((await ui.find({ type: 'Svg' }))?.props?.alt).toMatch(/^Context \d+k/)
+    await ui.press({ key: 'open-demo-b' })
+    expect(toasts.at(-1)).toContain('demo: Open would copy "cd C:/git/demo; claude --resume demo-b"')
+    await ui.press({ key: 'warm-demo-a' })
+    expect(toasts.at(-1)).toBe('demo: Keep warm would ping before each lapse.')
+    await ui.unmount()
+    const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await term.find({ type: 'Svg' })).toBeUndefined()
+    await term.unmount()
+    expect(w.writes.length).toBeGreaterThanOrEqual(0)
+  })
 })
 
 describe('demo', () => {

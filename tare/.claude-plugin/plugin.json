@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.4.1",
+  "version": "1.6.0",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"
@@ -11,7 +11,7 @@
     "level": {
       "type": "string",
       "title": "Level",
-      "description": "Each level holds the one before it. core: usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, board, fleet-skills, sdd.",
+      "description": "Each level holds the one before it. core: look, usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, board, fleet-skills, sdd.",
       "default": "core",
       "options": [
         "core",
@@ -28,6 +28,29 @@
         "auto",
         "5m",
         "1h"
+      ]
+    },
+    "look": {
+      "type": "string",
+      "title": "Look",
+      "description": "auto: on from level core. on or off: always, whatever the level. Optional looks for the desktop and mobile apps: Balance, Meniscus, Thermal; /tare theme. The default is the app's own look.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "lookTheme": {
+      "type": "string",
+      "title": "Look: Theme",
+      "description": "How Tare draws in the desktop and mobile apps. none: the app's own look (Tare's surfaces still draw, plainly). balance, meniscus, thermal: a look of Tare's own, with a backdrop that shows the context against the 300k line and the cache. /tare theme tries one and keeps it. Tare never sets a look over another plugin's unless you pick.",
+      "default": "none",
+      "options": [
+        "none",
+        "balance",
+        "meniscus",
+        "thermal"
       ]
     },
     "usageMeter": {
@@ -50,8 +73,8 @@
     "usageMeterHandoverTokens": {
       "type": "number",
       "title": "Usage meter: Handover line (tokens)",
-      "description": "Main-thread context that raises the handover alert.",
-      "default": 150000
+      "description": "Main-thread context that raises the handover alert. The gauge, the ▲ line in the status and the looks keep their fixed 300k line, so a changed value moves only the alert.",
+      "default": 300000
     },
     "usageMeterAlertPercent": {
       "type": "number",
@@ -92,7 +115,7 @@
       "type": "number",
       "title": "Usage meter: Cold-send guard (tokens)",
       "description": "A prompt into a cold cache over this context asks first: send, compact first or cancel. 0 turns it off.",
-      "default": 200000
+      "default": 300000
     },
     "usageMeterPriceTags": {
       "type": "boolean",
@@ -376,7 +399,7 @@
       "type": "number",
       "title": "Fan-out: Warn at this context (thousand tokens)",
       "description": "One toast and one note to the model when the context plus the agents still out, times the median report, would pass this many thousand tokens.",
-      "default": 150
+      "default": 300
     },
     "fanoutReturnWarnTokens": {
       "type": "number",
@@ -661,7 +684,7 @@
       "type": "number",
       "title": "Handoff: Cold-resume offer (tokens)",
       "description": "A resume past the cache's TTL over this context says what the rebuild costs and offers /handoff. 0 turns it off.",
-      "default": 150000
+      "default": 300000
     },
     "handoffLoopCompactions": {
       "type": "number",

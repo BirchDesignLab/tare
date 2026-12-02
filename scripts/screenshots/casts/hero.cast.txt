@@ -1,6 +1,6 @@
 title: Claude Code · acme/app
-label: A prompt goes out, an Explore subagent with no model is routed to Haiku, tare's one status entry gains a segment as the cost ticks up, and the band above the prompt offers Hand off
-cols: 114
+label: A prompt goes out, an Explore subagent with no model is routed to Haiku and its row carries the report's weight, the spinner adds its calls and price, the status entry gains the agent mix, and past the 300k line the band's gauge gives way to one alarm row with Hand off and its price
+cols: 126
 rows: 15
 typeMs: 24
 
@@ -15,31 +15,37 @@ typeMs: 24
 
 
 
-
+█████████████████████████████{dim}░{/}{err}┃{/}{dim}░░░░░░░░░{/} 286k of 300k · 14k to the line · ≈ 5 calls to the line  {key}Meter{/}
 {rule}
 ❯ {type}Find where the session loader reads its config, then sum it up in one line.
 {rule}
-{warn}  ⚠ tare: 141k ctx · $0.06/call · session $1.02 · Nov $38 | 6 off · ~4.1k tok kept out
+{dim}  286k ctx · $0.12/call · session $3.80 · cache 52m · 6 off · ~4.1k tok kept out
 
 --- 800ms patch
 1| {bold}❯ Find where the session loader reads its config, then sum it up in one line.
 2|
-3| {dim}✻ Pondering… (esc to interrupt)
+3| {dim}✻ Pondering…
 13| ❯
+15| {dim}  286k ctx · $0.12/call · session $3.80 · 6 off · ~4.1k tok kept out
 
 --- 1600ms patch
 3| ● Explore(Find the session config loader [lookup: haiku])
 4| {dim}  ⎿  Grep(loadConfig) · Read(src/session/load.ts)
-15| {warn}  ⚠ tare: 144k ctx · $0.06/call · session $1.08 · Nov $38 | agents haiku 1 · 1 routed | 6 off · ~4.1k tok kept out
+6| {dim}✻ Pondering… · 2 calls · $0.24 this turn
+11| █████████████████████████████{dim}░{/}{err}┃{/}{dim}░░░░░░░░░{/} 289k of 300k · 11k to the line · ≈ 4 calls to the line  {key}Meter{/}
+15| {dim}  289k ctx · $0.12/call · session $3.92 · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
 
 --- 1300ms patch
+3| ● Explore(Find the session config loader [lookup: haiku]) {dim}report 1.6k{/}
 4| {dim}  ⎿  Done (5 tool uses · 14k tokens · 8s)
-15| {warn}  ⚠ tare: 147k ctx · $0.06/call · session $1.11 · Nov $38 | agents haiku 1 · 1 routed | 6 off · ~4.1k tok kept out
+6| {dim}✻ Pondering… · 3 calls · $0.36 this turn
+15| {dim}  293k ctx · $0.12/call · session $4.04 · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
 
 --- 1400ms patch
 6| ● src/session/load.ts:41 reads config/session.json, then lets ACME_* env vars override it.
-15| {warn}  ⚠ tare: 149k ctx · $0.06/call · session $1.17 · Nov $38 | agents haiku 1 · 1 routed | 6 off · ~4.1k tok kept out
+15| {dim}  297k ctx · $0.12/call · session $4.16 · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
 
---- 2400ms patch fade
-11| {warn}usage-meter: Context 152k is past the 150k handover line: hand off or /compact before it grows.  {btn}Hand off{/}   {key}Hide{/}
-15| {warn}  ⚠ tare: 152k ctx · $0.06/call · session $1.20 · Nov $38 | agents haiku 1 · 1 routed | 6 off · ~4.1k tok kept out
+--- 2800ms patch fade
+8| {dim}usage-meter: 4 calls · $0.48
+11| {err}304k{/} · 4k past the line · {btn}Hand off · $0.14{/}  {key}Compact{/}  {key}Hide{/}
+15| {dim}  304k ctx ▲ line · $0.12/call · session $4.28 · cache 1h · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out

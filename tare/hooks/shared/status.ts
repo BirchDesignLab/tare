@@ -5,7 +5,7 @@
 
 import type { EngineInterface } from 'claude-code'
 
-export const SEPARATOR = ' | '
+export const SEPARATOR = ' · '
 
 /**
  * The segments' fixed order, most important first: the desktop footer cuts a long entry at its right end, and past

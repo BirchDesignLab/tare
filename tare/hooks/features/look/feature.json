@@ -1,0 +1,8 @@
+{
+  "name": "look",
+  "title": "Look",
+  "level": "core",
+  "order": 5,
+  "blurb": "optional looks for the desktop and mobile apps: Balance, Meniscus, Thermal; /tare theme. The default is the app's own look.",
+  "band": 1
+}

@@ -1,7 +1,7 @@
 title: Claude Code · acme/app
-label: tiering-guard: three Explore agents sent with no model are routed by their task, each row says its route, and the status entry counts the mix
-cols: 108
-rows: 19
+label: tiering-guard: three Explore agents sent with no model are routed by their task, each row says its route and the weight of its report, and the status entry counts the mix
+cols: 120
+rows: 20
 
 --- 2900ms
 
@@ -17,15 +17,18 @@ rows: 19
 
 
 
+
+████████{dim}░░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 82k of 300k · 218k to the line · ≈ 70 calls to the line  {key}Meter{/}
 {rule}
 ❯ {type}Map the auth flow: where routes register, how sessions are checked, which tests cover login.
 {rule}
-{warn}  ⚠ tare: 82k ctx · $0.05/call · session $0.55 · Nov $38 | 6 off · ~4.1k tok kept out
+{dim}  82k ctx · $0.05/call · session $0.55 · cache 52m · 6 off · ~4.1k tok kept out
 
 --- 700ms patch
 1| {bold}❯ Map the auth flow: where routes register, how sessions are checked, which tests cover login.
-3| {dim}✻ Pondering… (esc to interrupt)
-15| ❯
+3| {dim}✻ Pondering…
+17| ❯
+19| {dim}  82k ctx · $0.05/call · session $0.55 · 6 off · ~4.1k tok kept out
 
 --- 2600ms patch fade
 3| ● Explore(find route registration [lookup: haiku])
@@ -34,15 +37,21 @@ rows: 19
 7| {dim}  ⎿  Running…
 9| ● Explore(judge login test coverage [judgment: sonnet high, read-only cap])
 10| {dim}  ⎿  Running…
-17| {warn}  ⚠ tare: 85k ctx · $0.05/call · session $0.58 · Nov $38 | agents haiku 1 · sonnet 2 · 3 routed | 6 off ·
-18| {warn}  ~4.1k tok kept out
-19| {info}  tare: 3 subagents launched on routed models; each row says its route
+13| {dim}✻ Pondering… · 1 call · $0.05 this turn
+15| █████████{dim}░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 85k of 300k · 215k to the line · ≈ 70 calls to the line  {key}Meter{/}
+19| {dim}  85k ctx · $0.05/call · session $0.58 · agents haiku 1 · sonnet 2 · 3 routed · 6 off · ~4.1k tok kept out
+20| {info}  tare: 3 subagents launched on routed models; each row says its route
 
 --- 1500ms patch
+3| ● Explore(find route registration [lookup: haiku]) {dim}report 0.9k{/}
 4| {dim}  ⎿  Done (4 tool uses · 9k tokens · 5s)
+6| ● Explore(trace session checks [research: sonnet medium]) {dim}report 2.4k{/}
 7| {dim}  ⎿  Done (11 tool uses · 31k tokens · 22s)
+9| ● Explore(judge login test coverage [judgment: sonnet high, read-only cap]) {dim}report 1.6k{/}
 10| {dim}  ⎿  Done (7 tool uses · 18k tokens · 16s)
 
 --- 2600ms patch
 12| ● Routes register in src/server/routes.ts, sessions are checked in middleware/auth.ts, login has 6 tests.
-17| {warn}  ⚠ tare: 88k ctx · $0.05/call · session $0.62 · Nov $38 | agents haiku 1 · sonnet 2 · 3 routed | 6 off ·
+13|
+15| █████████{dim}░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/}88k of 300k · 212k to the line · ≈ 70 calls to the line  {key}Meter{/}
+19| {dim}  88k ctx · $0.05/call · session $0.62 · cache 1h · agents haiku 1 · sonnet 2 · 3 routed · 6 off · ~4.1k tok kept out

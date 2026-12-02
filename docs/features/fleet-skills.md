@@ -1,8 +1,12 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/fleet-skills/banner-dark.svg"><img src="assets/fleet-skills/banner-light.svg" alt="fleet-skills: five skills for running a manager and its lane sessions with small contexts and one message per stop"></picture>
+<img src="assets/fleet-skills/banner.svg" alt="fleet-skills, fleet level">
+
+[Tare](../../README.md) › [docs](../README.md) › fleet › fleet-skills · [next: sdd →](sdd.md)
 
 **Five skills for running a manager and its lane sessions with small contexts and one message per stop.**
 
-Level: **fleet** · on by default at that level and above · override with the `fleetSkills` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **fleet** | on at fleet and above | `fleetSkills`: `auto` · `on` · `off` | none (skills: `tare:lean-manager` and four more) |
 
 <img src="assets/fleet-skills/demo.svg" alt="A lane stops and sends its manager one structured message with the branch, the head sha from git, one ask and numbered options; the manager answers with a number." width="100%">
 
@@ -38,7 +42,7 @@ None beyond `fleetSkills`. The thresholds live in the `tare:lean-manager` skill 
 
 <details><summary><b>How it works</b></summary>
 
-The levers are smaller contexts (hand over near 150k tokens and keep state in files), fewer calls per wake (one message per stop) and a cheaper router (a Sonnet manager that sends a real ruling to a one-shot Opus subagent).
+The levers are smaller contexts (hand over near 300k tokens and keep state in files), fewer calls per wake (one message per stop) and a cheaper router (a Sonnet manager that sends a real ruling to a one-shot Opus subagent).
 
 - **`tare:lean-manager`.** Roles: a planner writes plans, a lane implements one, the manager briefs lanes, rules on their questions, approves pushes and tracks every lane; the developer merges every PR. One lane needs no manager; two or more get one. The manager alone reads context and the 5-hour and weekly windows, with `get_usage` on each lane's session id, never a lane's own claim. It checks at each lane message, before approving a push, before a new job and before a workflow launch. Its thresholds, soft and private:
 
@@ -73,4 +77,4 @@ The levers are smaller contexts (hand over near 150k tokens and keep state in fi
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · fleet level: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="sdd.md">sdd</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="board.md">board</a> &nbsp;·&nbsp; <b>fleet</b>: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="board.md">board</a> · <b>fleet-skills</b> · <a href="sdd.md">sdd</a> &nbsp;·&nbsp; <a href="sdd.md">sdd</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

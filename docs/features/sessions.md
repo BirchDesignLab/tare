@@ -1,12 +1,18 @@
+<img src="assets/sessions/banner.svg" alt="sessions, core level">
+
+[Tare](../../README.md) › [docs](../README.md) › core › sessions · [next: look →](look.md)
+
 **Every session leaves a small presence file; `/sessions` lists the live ones and how to resume the recent ones.**
 
-Level: **core** · on by default at that level and above · override with the `sessions` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **core** | on at core and above | `sessions`: `auto` · `on` · `off` | `/sessions` |
 
 ## What you see
 
 | Surface | What it shows |
 |---|---|
-| `/sessions` pane, Live | This session first, then every live session on the machine: `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2`, and its last answer below when prompt text is kept |
+| `/sessions` pane, Live | Every live session on the machine, most urgent first (past the 300k line, then a cache about to go cold, then the rest), each row saying where its cache stands, `demo · lane-a · ctx 268k · cools in 7m · idle 1m · PR #12 CI failed 2` (`past the line`, `cache 52m` or `cache cold` on the others), its last answer below when prompt text is kept, and its actions: **Keep warm · $** and **Let it cool** on a cooling row, **Open** on the other sessions, and **Hand off · $** on this session's own row only, and only past the line or while its cache cools. **Open** copies the line that resumes that session and says it is open in another window: it never types into your prompt box, because another session cannot be handed off from here and resuming a live one by mistake is unsafe |
 | `/sessions` pane, Recent | Sessions that ended or went quiet, newest first (12 at most), each with the line that resumes it, `cd C:/git/demo; claude --resume <id>`, and the handoff it saved, if any |
 
 A session is live while it has not ended and its file was written in the last five minutes (a two-minute heartbeat keeps it so). The pane reads the files when it opens; **Refresh** reads them again.
@@ -59,4 +65,4 @@ Under tare in `/config`; the rows show while sessions is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · core level: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="tiering-guard.md">tiering guard</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <b>sessions</b> · <a href="look.md">look</a> &nbsp;·&nbsp; <a href="look.md">look</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

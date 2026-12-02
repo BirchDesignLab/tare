@@ -1,8 +1,12 @@
-# condense
+<img src="assets/condense/banner.svg" alt="condense, flow level">
+
+[Tare](../../README.md) › [docs](../README.md) › flow › condense · [next: handoff →](handoff.md)
 
 **A long test, lint or build run that passed reaches the model as its first and last lines; the whole output waits in a file.**
 
-Level: **flow** · **off until you set `condenseMode` to `on`**, even at flow and above · override with the `condense` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | off until you set `condenseMode` to `on`, even at flow and above | `condense`: `auto` · `on` · `off` | none |
 
 ## What is hidden from the model, and when
 
@@ -83,4 +87,4 @@ Under tare in `/config`; the rows show while condense is on at the level in forc
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a></sub>
+<sub>← <a href="shadow-undo.md">shadow undo</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <b>condense</b> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="handoff.md">handoff</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

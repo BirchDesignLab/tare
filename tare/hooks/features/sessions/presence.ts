@@ -1,7 +1,12 @@
 // sessions' pure parts: the presence record, git's answer, and the rows /sessions draws. Tested without the engine.
 
+import { LINE, ttlMs, warmthOf } from '../../shared/scale'
+import type { Ttl } from '../../shared/scale'
 import { isLive, monthOf } from '../../shared/peers'
 import type { Peer } from '../../shared/peers'
+import { handoffCost, nextCallCost } from '../usage-meter/format'
+import { LIST_PRICES } from '../usage-meter/pricing'
+import type { PriceRow } from '../../shared/prices'
 import type { SessionsRow, SessionsView } from './state'
 
 export { monthOf }
@@ -63,18 +68,54 @@ const handoffOf = (pub: Record<string, unknown>): string | undefined => {
   return typeof h === 'object' && h !== null && typeof h.path === 'string' ? h.path : undefined
 }
 
-/** A live row: label (or the folder while prompts are off) · branch · ctx · idle · CI · last say. */
-export const liveRow = (p: Peer, now: number, isSelf = false): SessionsRow => {
+/** What the meter knows of a session's cache, from its ledger (this one) or the month view's live rows (the others). */
+export type CacheInfo = { ctx: number; cacheAt?: number; ttl?: Ttl; model?: string }
+
+const kilo = (n: number): string => `${Math.round(n / 1000)}k`
+
+/** Past the line, cooling, warm or cold: the pane's order of urgency, and the row's words about it. */
+export const standing = (ctx: number | undefined, cache: CacheInfo | undefined, now: number): { urgency: NonNullable<SessionsRow['urgency']>; words?: string; coldAt?: number } => {
+  const coldAt = cache?.cacheAt === undefined || cache.ttl === undefined ? undefined : cache.cacheAt + ttlMs(cache.ttl)
+  const left = coldAt === undefined ? undefined : coldAt - now
+  if (ctx !== undefined && ctx > LINE) return { urgency: 'line', words: 'past the line', ...(coldAt === undefined ? {} : { coldAt }) }
+  if (left !== undefined && cache?.ttl !== undefined) {
+    const stage = warmthOf(left, cache.ttl)
+    if (stage === 'cooling') return { urgency: 'cooling', words: `cools in ${Math.max(1, Math.ceil(left / 60_000))}m`, coldAt: coldAt as number }
+    if (stage === 'warm') return { urgency: 'warm', words: `cache ${Math.max(1, Math.floor(left / 60_000))}m`, coldAt: coldAt as number }
+
+    return { urgency: 'cold', words: 'cache cold', coldAt: coldAt as number }
+  }
+
+  return { urgency: 'cold' }
+}
+
+/** A live row: label (or the folder while prompts are off) · branch · ctx · cache · idle · CI · last say. */
+export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo, prices: readonly PriceRow[] = LIST_PRICES): SessionsRow => {
+  const ctx = cache?.ctx ?? p.ctx
+  const stand = standing(ctx, cache, now)
   const line = [
     p.label || folderOf(p),
     p.branch,
-    p.ctx === undefined ? undefined : `ctx ${Math.round(p.ctx / 1000)}k`,
+    ctx === undefined ? undefined : `ctx ${kilo(ctx)}`,
+    stand.words,
     `${p.turn} ${ago(now - p.turnAt)}`,
     ciOf(p.pub),
   ]
     .filter(Boolean)
     .join(' · ')
-  return { id: p.sessionId, line: isSelf ? `this session: ${line}` : line, ...(p.lastSay === '' ? {} : { say: p.lastSay }) }
+  const model = cache?.model
+  const priced = ctx !== undefined && ctx > 0 && model !== undefined
+
+  return {
+    id: p.sessionId,
+    line: isSelf ? `this session: ${line}` : line,
+    ...(p.lastSay === '' ? {} : { say: p.lastSay }),
+    ...(ctx === undefined ? {} : { ctx }),
+    urgency: stand.urgency,
+    ...(stand.coldAt === undefined ? {} : { coldAt: stand.coldAt }),
+    ...(priced ? { handoffUsd: handoffCost(prices, model, ctx), pingUsd: nextCallCost(prices, model, ctx, cache?.ttl).warm } : {}),
+    ...(isSelf ? { isSelf: true } : { resumeLine: resumeLine(p.cwd, p.sessionId) }),
+  }
 }
 
 /** A recent row: what it was, when it went, how to resume it, its handoff. */
@@ -89,12 +130,38 @@ export const recentRow = (p: Peer, now: number): SessionsRow => {
   }
 }
 
-/** The pane's two sections: this session and the live first, then the rest newest first (12 at most). */
-export const viewOf = (self: Peer | null, peers: readonly Peer[], now: number): SessionsView => {
+const GROUP = { line: 0, cooling: 1, warm: 2, cold: 2 } as const
+
+/**
+ * The pane's two sections. Live, most urgent first: past the 300k line (the biggest first), then a cache in its
+ * cooling window (the soonest to go cold first), then the rest (this session first, then the newest). Recent: the
+ * rest, newest first, 12 at most. `cacheOf` is what the meter knows of a session's cache.
+ */
+export const viewOf = (
+  self: Peer | null,
+  peers: readonly Peer[],
+  now: number,
+  cacheOf: (id: string) => CacheInfo | undefined = () => undefined,
+  prices: readonly PriceRow[] = LIST_PRICES,
+): SessionsView => {
   const byNewest = [...peers].sort((a, b) => b.aliveAt - a.aliveAt)
+  const live = [...(self === null ? [] : [liveRow(self, now, true, cacheOf(self.sessionId), prices)]), ...byNewest.filter(p => isLive(p, now)).map(p => liveRow(p, now, false, cacheOf(p.sessionId), prices))]
+  const order = live
+    .map((row, at) => ({ row, at }))
+    .sort((a, b) => {
+      const ga = GROUP[a.row.urgency ?? 'cold']
+      const gb = GROUP[b.row.urgency ?? 'cold']
+      if (ga !== gb) return ga - gb
+      if (ga === 0) return (b.row.ctx ?? 0) - (a.row.ctx ?? 0) || a.at - b.at
+      if (ga === 1) return (a.row.coldAt ?? 0) - (b.row.coldAt ?? 0) || a.at - b.at
+
+      return a.at - b.at
+    })
+    .map(x => x.row)
+
   return {
     at: now,
-    live: [...(self === null ? [] : [liveRow(self, now, true)]), ...byNewest.filter(p => isLive(p, now)).map(p => liveRow(p, now))],
+    live: order,
     recent: byNewest.filter(p => !isLive(p, now)).slice(0, RECENT_ROWS).map(p => recentRow(p, now)),
   }
 }
@@ -117,11 +184,19 @@ export const sampleView = (now: number): SessionsView => {
   return viewOf(
     base('demo-self', { tree: 'C:/git/demo', branch: 'main', ctx: 64_000, turnAt: now - 60_000, aliveAt: now }),
     [
-      base('demo-a', { tree: 'C:/git/demo-a', branch: 'lane-a', ctx: 120_000, turn: 'running', turnAt: now - 240_000, aliveAt: now - 30_000, pub: { radar: { pr: 12, checks: 'passed', at: now } } }),
-      base('demo-b', { tree: 'C:/git/demo-b', branch: 'lane-b', ctx: 41_000, turnAt: now - 720_000, aliveAt: now - 60_000, pub: { radar: { pr: 13, checks: 'failed', failed: 2, at: now } } }),
+      base('demo-a', { tree: 'C:/git/demo-a', branch: 'lane-a', ctx: 268_000, turn: 'running', turnAt: now - 240_000, aliveAt: now - 30_000, pub: { radar: { pr: 12, checks: 'passed', at: now } } }),
+      base('demo-b', { tree: 'C:/git/demo-b', branch: 'lane-b', ctx: 312_000, turnAt: now - 720_000, aliveAt: now - 60_000, pub: { radar: { pr: 13, checks: 'failed', failed: 2, at: now } } }),
       base('demo-c', { cwd: 'C:/git/demo-c', tree: 'C:/git/demo-c', branch: 'lane-c', endedAt: now - 7_200_000, aliveAt: now - 7_200_000, pub: { handoff: { path: 'docs/handoffs/12-01-26-lane-c.md', at: now } } }),
       base('demo-d', { cwd: 'C:/git/demo', branch: 'main', aliveAt: now - 86_400_000 }),
     ],
     now,
+    id => SAMPLE_CACHE(now)[id],
   )
 }
+
+/** The sample's caches: this session warm, lane-a cooling, lane-b past the line. */
+const SAMPLE_CACHE = (now: number): Record<string, CacheInfo> => ({
+  'demo-self': { ctx: 64_000, cacheAt: now - 60_000, ttl: '1h', model: 'claude-opus-5-5' },
+  'demo-a': { ctx: 268_000, cacheAt: now - 53 * 60_000, ttl: '1h', model: 'claude-opus-5-5' },
+  'demo-b': { ctx: 312_000, cacheAt: now - 10 * 60_000, ttl: '1h', model: 'claude-opus-5-5' },
+})

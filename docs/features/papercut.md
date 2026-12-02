@@ -1,8 +1,12 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/papercut/banner-dark.svg"><img src="assets/papercut/banner-light.svg" alt="papercut: stops the shell and Edit slips that fail every time, and flags waste where it starts"></picture>
+<img src="assets/papercut/banner.svg" alt="papercut, flow level">
+
+[Tare](../../README.md) › [docs](../README.md) › flow › papercut · [next: checks →](checks.md)
 
 **Stops the shell and Edit slips that fail every time, and flags waste where it starts.**
 
-Level: **flow** · on by default at that level and above · override with the `papercut` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | on at flow and above | `papercut`: `auto` · `on` · `off` | none |
 
 <img src="assets/papercut/demo.svg" alt="A Bash command with an unclosed quote is refused before it runs, and the refusal names the fix and the setting that turns the rule off." width="100%">
 
@@ -122,4 +126,4 @@ The hints only observe; they never change or deny a call. When a pattern passes 
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="fanout.md">fanout</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <b>papercut</b> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="checks.md">checks</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
