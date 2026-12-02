@@ -101,7 +101,7 @@ export const CHECKS: readonly Check[] = [
 
   look('turf', 'tare', 'note', 'Path note', 'with a second session live in the same work tree, edit a file there, then ask Claude here to edit it: the result carries one turf: line naming the session and how long ago; the entry shows 1 peer here'),
 
-  look('fanout', 'tare', 'note', 'Report-size note', 'ask Claude to dispatch an agent that returns a report over 6,000 tokens: its result carries one fanout line asking for a summary plus a file path'),
+  look('fanout', 'tare', 'note', 'Report-size note', 'ask Claude to dispatch an agent that returns a report over 6,000 tokens: its result carries one fanout line asking for a summary plus a file path (in the desktop app agents run in the background and fanout skips them, so only the pre-spawn warning shows there)'),
 
   look('papercut', 'tare', 'hint', 'Waste hint line', 'ask Claude to run sleep 1 three times in a row: the third result carries one papercut hint line'),
 
@@ -109,7 +109,7 @@ export const CHECKS: readonly Check[] = [
 
   ...demos('shadow-undo', 'snapback', shadowDemos),
 
-  look('condense', 'tare', 'result', 'Condensed passing run', 'set condenseMode to on, then ask Claude to run claude plugin test tare: the result keeps 5 + 20 lines with a "lines left out" line between, and names the file under tare/condense/ that holds the whole output'),
+  look('condense', 'tare', 'result', 'Condensed passing run', 'set condenseMode to on, then ask Claude to run node --test many.test.js on a file of 80 empty tests (claude plugin test tare is too big: core saves its 63 KB to its own file first, so condense leaves it alone): the result keeps 5 + 20 lines with a "lines left out" line between, and names the file under tare/condense/ that holds the whole output'),
 
   ...demos('handoff', 'handoff', handoffDemos),
 

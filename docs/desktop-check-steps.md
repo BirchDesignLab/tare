@@ -54,7 +54,7 @@ Mark **Wrong** when it does not show, is cut off or unreadable, a button is miss
 
 ## fanout
 
-27. **Report-size note** (no Show): ask Claude to dispatch an agent that returns a report over 6,000 tokens. The Agent result carries one `fanout:` line asking for a summary plus a file path.
+27. **Report-size note** (no Show): ask Claude to dispatch an agent that returns a report over 6,000 tokens. The Agent result carries one `fanout:` line asking for a summary plus a file path. In the desktop app agents run in the background and fanout skips background agents, so this note does not show there; the pre-spawn warning does.
 
 ## papercut
 
@@ -71,7 +71,7 @@ Mark **Wrong** when it does not show, is cut off or unreadable, a button is miss
 
 ## condense
 
-32. **Condensed passing run** (no Show): set `condenseMode` to `on`, then ask Claude to run `claude plugin test tare`. The result keeps the first 5 and last 20 lines with a "lines left out" line between, and names the file under `tare/condense/` that holds the whole output. Set `condenseMode` back to `off` after.
+32. **Condensed passing run** (no Show): set `condenseMode` to `on`, then ask Claude to run `node --test many.test.js` in a folder holding that file of 80 empty tests (make it with `node -e "let q=String.fromCharCode(39),s='const t=require('+q+'node:test'+q+')\n';for(let i=0;i<80;i++)s+='t('+q+'t'+i+q+',()=>{})\n';require('fs').writeFileSync('many.test.js',s)"`). `claude plugin test tare` prints about 63 KB, which core saves to its own file first, so condense leaves it alone; this run is over 60 lines and under core's size cap. The result keeps the first 5 and last 20 lines with a "lines left out" line between, and names the file under `tare/condense/` that holds the whole output. Set `condenseMode` back to `off` after.
 
 ## handoff
 
