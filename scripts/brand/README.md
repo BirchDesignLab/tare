@@ -12,7 +12,7 @@ It runs the contrast check, then writes every file below in a light and a dark v
 
 | Writes | From |
 | --- | --- |
-| `assets/brand/hero-{light,dark}.svg` | `lib/hero.mjs`: Balance's still end frame (six calls on the pan, the needle at 214k of the 300k line) |
+| `assets/brand/hero-{light,dark}.svg` | `lib/hero.mjs`: the cycling three-theme hero (below) |
 | `assets/brand/levels-{light,dark}.svg` | `lib/diagrams.mjs`: the levels as nested dimension lines on the 16-feature scale |
 | `assets/brand/status-line-{light,dark}.svg` | `lib/diagrams.mjs`: "Read the status line", six numbered parts of the real string |
 | `assets/brand/measured-{light,dark}.svg` | `lib/diagrams.mjs`: the README's measured numbers, no new claims |
@@ -26,7 +26,7 @@ One-off scripts that put the docs into their current shape (`migrations/docs-ske
 
 It does not touch `docs/features/assets/<page>/demo.svg` or `assets/demo/`: those are the casts, drawn by `scripts/screenshots/` (see its README).
 
-The hero is a still for now. The cycling three-theme hero plugs in at the top of `lib/hero.mjs` (a comment there says how).
+The hero cycles through three themes on one 14.4 s clock: six calls land on Balance's zeroed scale, the level rises to the 300k line in Meniscus, crossing it lights "Hand off" in Thermal, then it fades back to Balance's end frame. It plays once and holds there; under `prefers-reduced-motion` it shows that end frame. Generator: `lib/hero.mjs` stacks the three legs (`lib/hero-balance.mjs`, `hero-meniscus.mjs`, `hero-thermal.mjs`) on the shared clock in `lib/hero-timeline.mjs`; `lib/hero-compact.mjs` shrinks the markup to stay under 150 KB. `heroStill` is the end frame alone.
 
 ## Where to change things
 

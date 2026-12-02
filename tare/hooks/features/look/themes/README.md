@@ -23,6 +23,8 @@ Passed to `themeArgs` and `backdrop`. It is built from what usage-meter publishe
 | `line` | 300 000, always. The shared scale is 0 to 400k (`SCALE`) with the line at 75%; `fractionOf(ctx)` gives the position |
 | `over` | `ctx > line` |
 | `warmth` | `warm`, `cooling` (the cache's last 10 minutes), `cold` |
+| `coolingMs` | the cooling window of the cache's TTL in ms (10 minutes of a 1h cache, 2 of a 5m one); absent while the TTL is unknown, then fall back to 10 minutes. Animate the cooling stage from it |
+| `calls` | optional: the last main-thread calls' context sizes in tokens, newest last, up to 9; absent before the meter has them. One pip each; their spacing is the pace |
 | `minutesToCold`, `coldAt` | whole minutes (rounded up) and the moment the cache goes cold; null while the cache TTL or a first call is unknown. Exact while `cooling`: animate from them with a CSS delay, not a redraw |
 | `mode` | `dark` unless your `themeArgs` sets `overrideColorScheme`. A hook cannot read the app's own mode; a scene gets it from `@media (prefers-color-scheme)` |
 
@@ -30,13 +32,13 @@ Passed to `themeArgs` and `backdrop`. It is built from what usage-meter publishe
 
 ## palette(mode)
 
-Hex colors (six digits) for Tare's own trees (the band gauge, the cache clock, a pane's Box and Text) while your look is showing. Give `makeColors` the same colors so a Tare tree sits on the app around it. Text 7:1 on `ground` and `card`; `danger` stays red and is used only where action is due.
+Hex colors (six digits) for Tare's own drawn trees (the band gauge, the cache clock, a pane's chart) while your look is showing. Give `makeColors` the same colors so a Tare tree sits on the app around it. The palette is for Svg only: Box and Text in Tare's trees use ThemeKeys, which the app resolves in the look's own colors. An Svg must be right in light and dark, so it is given both modes (`modes`, `{ light, dark }`; `paletteCss` writes both). `Palette.free` is optional: the mark of a call the cache served for free, where a surface shows per-call heat; a palette without one falls back to `good`. Text 7:1 on `ground` and `card`; `danger` stays red and is used only where action is due.
 
 ## themeArgs(state)
 
 Returns `ThemeSetArgs` for `$.theme.set`. Colors come from `makeColors` (copied beside this feature as `../make-colors.js`): work until `checkColors(colors)` has no line starting `Desktop won't paint`. Backdrop is either a still ground (`{ color }`, `{ gradient }`, `{ vector }`) or a scene named by your id: `backdrop: { scene: '<id>', glass? }`. The scene is drawn by `backdrop()` below. Optionally `sound` and `style` (see the engine's look guide; sound is numbers only, and `$.theme.set` refuses one out of range, and the feature then sets the look again without it).
 
-It is called at session start and again only when `state.warmth` becomes or stops being `cold`, or the line is crossed (throttled), so those two are what sound and colors may depend on. Level and cooling reach the scene through `backdrop`, not through a new theme. Pure: no `$`, no clock.
+It is called at session start and again when `state.warmth` steps (warm to cooling, cooling to cold), the line is crossed, or the mode changes (throttled; `setKey` in `derive.ts`), so those are what sound and colors may depend on. Level and cooling reach the scene through `backdrop`, not through a new theme. Pure: no `$`, no clock.
 
 ## backdrop(state, surface)
 

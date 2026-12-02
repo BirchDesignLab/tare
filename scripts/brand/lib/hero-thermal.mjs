@@ -97,8 +97,9 @@ export const thermalLeg = P0 => {
     s += `<rect x="0" y="${y}" width="9" height="1.2" fill="${c.tk}" opacity=".5"/><rect x="${W - 9}" y="${y}" width="9" height="1.2" fill="${c.tk}" opacity=".5"/>`
   }
   // ghost chat column
-  for (const [x, y, w, h, fill] of [[470, 196, 420, 40, c.slab2], [380, 250, 520, 64, c.slab], [380, 326, 470, 30, c.slab], [380, 368, 520, 64, c.slab], [560, 444, 340, 40, c.slab2]]) s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${fill}" opacity=".96"/>`
-  for (const [x, y, w] of [[400, 270, 300], [400, 288, 240], [400, 388, 330], [400, 406, 210], [490, 212, 220], [580, 460, 180]]) s += `<rect x="${x}" y="${y}" width="${w}" height="6" rx="3" fill="${c.ghost}"/>`
+  // same geometry as Meniscus's ghost column (400-880), so the two do not double up while they crossfade
+  for (const [x, y, w, h, fill] of [[590, 96, 290, 46, c.slab2], [400, 160, 480, 78, c.slab], [400, 250, 480, 30, c.slab], [400, 292, 480, 62, c.slab], [400, 440, 480, 40, c.slab2]]) s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${fill}" opacity=".96"/>`
+  for (const [x, y, w] of [[608, 114, 220], [418, 178, 420], [418, 194, 380], [418, 210, 250], [416, 262, 150], [418, 310, 400], [418, 326, 300], [418, 454, 190]]) s += `<rect x="${x}" y="${y}" width="${w}" height="6" rx="3" fill="${c.ghost}"/>`
   // the 300k isotherm, etched, with cursors that flare once
   s += `<g mask="url(#tlm)"><rect x="0" y="${f1(LINE - 2.5)}" width="${W}" height="5" fill="${c.g}"/><rect x="0" y="${f1(LINE - 1)}" width="${W}" height="2" fill="${c.ln}"/></g>`
   s += `<path class="tcu" d="M0 ${f1(LINE - 10)}L15 ${f1(LINE)}L0 ${f1(LINE + 10)}Z" fill="${c.ln}"/><path class="tcu" d="M${W} ${f1(LINE - 10)}L${W - 15} ${f1(LINE)}L${W} ${f1(LINE + 10)}Z" fill="${c.ln}"/>`

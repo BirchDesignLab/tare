@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-  <img src="assets/brand/hero-light.svg" alt="Tare, a plugin for Claude Code: a scale with six calls on its pan and the needle at 214k of the 300k line, 86k to go" width="100%">
+  <img src="assets/brand/hero-light.svg" alt="Tare, a plugin for Claude Code. Calls land on a zeroed scale (Balance), the level rises to the 300k line (Meniscus), and crossing it lights 'Hand off · $0.15' (Thermal). Then it settles on Balance at 214k, 86k to the line." width="100%">
 </picture>
 
 **See what every Claude Code call costs, then spend less of it.**
