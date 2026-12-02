@@ -1,19 +1,26 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/usage-meter/banner-dark.svg"><img src="assets/usage-meter/banner-light.svg" alt="usage-meter: what every model call costs, with a price on anything that would rebuild the cache"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/usage-meter/banner-dark.svg"><img src="assets/usage-meter/banner-light.svg" alt="usage-meter, core level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › core › usage-meter · [next: lean gate →](lean-gate.md)
 
 **What every model call costs, on screen, with a price on anything that would rebuild the prompt cache.**
 
-Level: **core** · on by default at that level and above · override with the `usageMeter` option (`auto`, `on`, `off`)
-
-<img src="assets/usage-meter/demo.svg" alt="The usage-meter segment of Tare's status entry counts up through a session, the band warns that a large prompt cache is about to expire with Keep warm and Let it go, and the /meter pane opens on this session, the live sessions and the month." width="100%">
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **core** | on at core and above | `usageMeter`: `auto` · `on` · `off` | `/meter` |
 
 ## What you see
 
 | Surface | What it shows |
 |---|---|
-| Status segment | Its part of Tare's one status entry: `44k ctx · $0.02/call · session $0.31 · Nov $12 · 5h 22%→15:40 · cache 41m` |
-| Band above the prompt | Alerts that need action: `Context 332k is past the 300k handover line: hand off or /compact before it grows.` |
-| `/meter` pane | This session, the limits forecast, the month, each live session: `api · 120k ctx · warm 38m · next call $0.06 now, $0.30 cold` |
-| Turn receipt | A dim line after each turn, never sent to the model: `usage-meter: 5 calls · $0.12 · 1 poll` |
+| Status line | Tare's one status entry, with the meter's part first: `214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m`. Past 300k it adds `▲ line`: `332k ctx ▲ line · ...` |
+| Band at rest, above the prompt | Context on one scale, 0 to 400k with the 300k line marked, and the same in words: `214k of 300k · 86k to the line · ≈ 9 calls to the line`. The desktop app draws the gauge; a terminal draws it in text |
+| Band alarms | One row at a time, in place of the gauge. Past 300k with the cache cooling: `332k · cools in 3:39 · Hand off · $0.15 (cold $2.60)`. Cooling alone: `Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 · Hand off · $0.13 · Let it cool` |
+| Beside the prompt | The cache clock and the next call's price: `cache 52m` and `next $0.11`. Within ten minutes of cold, or cold: `cache 3:39` and `cold $2.10` |
+| Tool rows | A weight chip from 5k tokens up, `7.8k`: what the result adds to every later call. No price on a tool row |
+| Right-click on a reply | **What did this cost?**: `≈ $0.31 · 9 calls · 205k read from cache`. The ≈ price lives here and in the Meter |
+| Spinner | Claude Code's own words, then the meter's suffix: `· 9 calls · $0.31 this turn` |
+| Turn receipt (terminal only) | A dim line after each turn, never sent to the model: `usage-meter: 5 calls · $0.12 · 1 poll` |
+| `/meter` pane | This session, the limits forecast, the month, each live session (`api · 120k ctx · cache 38m · next call $0.06 now, $0.30 cold`), what was kept cold this month, and an hour-of-week map of when you spend, with its busiest hour in text |
 | Asks | A price before a cache rewrite: `/mcp may rewrite 160k cached tokens, about $0.80. Run it now?` |
 
 ## What it saves
@@ -28,7 +35,7 @@ It comes with Tare; there is nothing separate to install. It is in the core leve
 
 | Command | Does |
 |---|---|
-| `/meter` | Opens the pane: this session, the live sessions (the switchboard), the month. |
+| `/meter` | Opens the pane: this session, the live sessions (the switchboard), the month, what was kept cold this month, and when in the week you spend. |
 | `/meter waste` | Opens the waste pane: rebuilds, keeper pings, polls, tool errors, carry, priced. |
 | `/meter ask "<question>"` | Haiku answers from a summary of this and last month's ledgers, with its own price. |
 | `/meter refresh` | Reads the other sessions' ledgers again. |
@@ -70,18 +77,20 @@ In `/config`, under tare. The rows show while the usage meter is on.
 
 **The status segment** is the meter's part of Tare's one status entry, and it comes first: context, the average of the last five main calls, the session, the month (against the budget when one is set), rate limits (with the forecast's fill time, `5h 22%→15:40`, when there is one), and the cache's minutes left once the context is over 20k. Claude Code reports rate limits only on Pro, Max and Ultra plans, or behind a gateway spend limit; elsewhere the segment leaves them out and the `/meter` pane says why. Until a session's first measure, the segment shows the limits another session last saw.
 
-**The band** shows only when something needs action, one toast per crossing, and Hide dismisses a row until it crosses again:
-- context past the handover line, with **Hand off** when the handoff feature is on (it runs handoff directly);
-- a big cache about to expire, with the rebuild cost or when the keeper pings, and **Keep warm** / **Let it go**;
+**The band** rests as a gauge (`214k of 300k · 86k to the line · ≈ 9 calls to the line`; the calls are the headroom divided by the mean growth per call). When something needs action, one alarm row takes the gauge's place, with one toast per crossing, and Hide dismisses a row until it crosses again. The buttons use the same words in every look: **Hand off · $**, **Keep warm · $**, **Let it cool**, **Compact**, **Meter**.
+- context past the handover line, with **Hand off · $** when the handoff feature is on (it runs handoff directly); with the cache cooling too, one combined row that shows the handoff's price beside the cold price;
+- a big cache about to expire, with the rebuild cost or when the keeper pings, and **Keep warm · $** / **Let it cool**; with five minutes or less left it outranks the line;
 - a rate limit at `usageMeterAlertPercent` or more, or one the forecast fills within 30 minutes (`5h limit at 66%, full about 15:40 at this pace, resets 17:00.`);
 - the month on pace over budget;
 - Fable, or effort xhigh or max, on the main thread.
 
-Tare draws one band row at a time, and the meter's alerts rank first: while one is up, inbox-batcher's and lean-gate's rows wait.
+Tare draws one band row at a time, in this order: over the line and cooling together, then cooling with five minutes or less left, then over the line, then cooling, then the limit forecast, then inbox-batcher's. While an alarm shows, the gauge row is not drawn, so the number does not show twice.
+
+**Beside the prompt** the cache clock ticks by itself (it is a client, not a redraw) and the next call's price sits next to it; both switch to the cold price within ten minutes of cold. **Tool rows** carry a weight chip from 5k up and no price: a row's share of one call's cost is an estimate that points at the wrong thing to act on, so the price lives behind **What did this cost?** in the right-click menu and in the Meter. **The spinner** keeps Claude Code's own words and the meter adds `· N calls · $X this turn` as its suffix. The **turn receipt** is a terminal line only.
 
 **The forecast** (`usageMeterForecast`, on by default). Each session's ledger keeps a reading of the 5h and 7d windows at most every 5 minutes (the newest 24 each, from `session.measure`) and its spend in 5-minute buckets (the newest 12). The percent is the account's, so the readings of every live session's ledger merge into one set: more samples, never a sum. A window shows a fill time only when the last hour holds 3 readings over 10 minutes or more in the current window, the least-squares slope is rising, and the window fills before it resets; otherwise the limit shows as before. `/meter` adds a Limits forecast section: each window with its fill time and pace, or why there is none, and each live session's share of the last hour's spend (`last hour $4.00: api@main 75% · demo (this) 25%`). Off, no reading or bucket is written and every surface is as it was.
 
-**The switchboard** in `/meter` lists every live session on this machine: context, warm minutes left or cold, the next call's price now and cold, idle time, the keeper's plan, with **Keep warm** and **Let go** per row. Holds are files in `<ledger folder>/keeper/<session id>.json`, so any session can set them; each session's keeper obeys its own and clears it at your next prompt there.
+**The switchboard** in `/meter` lists every live session on this machine: context, the cache's minutes left or cold, the next call's price now and cold, idle time, the keeper's plan, with **Keep warm · $** and **Let it cool** per row. Holds are files in `<ledger folder>/keeper/<session id>.json`, so any session can set them; each session's keeper obeys its own and clears it at your next prompt there.
 
 **The keeper** pings with `$.model.fork`: one tool-less question over the session's own transcript, answered with one word that never enters the conversation. The cache serves it, and the read restarts the cache's TTL clock. Each ping is priced in the ledger.
 - `by hand` (default): pings only after **Keep warm**, five minutes before a 1h cache lapses (one minute before a 5m one), at most 12 pings per Keep warm. A turn you did not type (a plugin wake-up, a digest) does not reset that count; pressing Keep warm again does.
@@ -126,4 +135,4 @@ Tare draws one band row at a time, and the meter's alerts rank first: while one 
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · core level: <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="check-and-doctor.md">check and doctor</a> &nbsp;·&nbsp; <b>core</b>: <b>usage-meter</b> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> &nbsp;·&nbsp; <a href="lean-gate.md">lean gate</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

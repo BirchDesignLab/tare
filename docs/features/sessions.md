@@ -1,12 +1,18 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/sessions/banner-dark.svg"><img src="assets/sessions/banner-light.svg" alt="sessions, core level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › core › sessions · [next: radar →](radar.md)
+
 **Every session leaves a small presence file; `/sessions` lists the live ones and how to resume the recent ones.**
 
-Level: **core** · on by default at that level and above · override with the `sessions` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **core** | on at core and above | `sessions`: `auto` · `on` · `off` | `/sessions` |
 
 ## What you see
 
 | Surface | What it shows |
 |---|---|
-| `/sessions` pane, Live | This session first, then every live session on the machine: `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2`, and its last answer below when prompt text is kept |
+| `/sessions` pane, Live | Every live session on the machine, most urgent first (past the 300k line, then a cache about to go cold, then the rest), each row with its actions, such as **Hand off · $** and **Open**: `demo · lane-a · ctx 120k · idle 1m · PR #12 CI failed 2`, and its last answer below when prompt text is kept |
 | `/sessions` pane, Recent | Sessions that ended or went quiet, newest first (12 at most), each with the line that resumes it, `cd C:/git/demo; claude --resume <id>`, and the handoff it saved, if any |
 
 A session is live while it has not ended and its file was written in the last five minutes (a two-minute heartbeat keeps it so). The pane reads the files when it opens; **Refresh** reads them again.
@@ -59,4 +65,4 @@ Under tare in `/config`; the rows show while sessions is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · core level: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="tiering-guard.md">tiering guard</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <b>sessions</b> &nbsp;·&nbsp; <a href="radar.md">radar</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

@@ -1,68 +1,51 @@
-// The Tare palette, levels and feature table: the one place a colour or a promise line is edited.
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-
-export const THEME = {
-  light: { ink: '#0E1116', ink2: '#3D434C', bg: '#FAFAF7', line: '#DEDED6', strip: '#F3F3ED', accent: '#B45309' },
-  dark: { ink: '#E6E6E1', ink2: '#AEB2B8', bg: '#0E1116', line: '#2A2F37', strip: '#161B22', accent: '#E8A33D' },
+// Balance, the docs look: enamel and blued steel by day, lacquer and brass by night, one red for the line.
+// One source for every image. A file per mode, never an in-SVG prefers-color-scheme (that follows the OS, not
+// GitHub's own theme), so <picture> chooses.
+export const PAL = {
+  light: { mode: 'light', bg: '#fbf9f4', bg2: '#efeadf', ink: '#1d1b17', fine: '#8d8676', text: '#15130f', mut: '#6a6356', red: '#a8281f', acc: '#2b4f8e', line: '#d8d1c2' },
+  dark: { mode: 'dark', bg: '#0b0906', bg2: '#1b160f', ink: '#c9a25a', fine: '#7a6640', text: '#efe6d2', mut: '#978b74', red: '#d24a3c', acc: '#e2c27f', line: '#2e281e' },
 }
 
-// Glyphs on icon tiles are this tinted white, never pure #fff.
-export const GLYPH = '#FAFAF7'
+const lum = hex => {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
 
-// The hairline at the edge of the mark's ink tile: clears 3:1 against the tile and GitHub's dark page.
-export const MARK_EDGE = '#6B7280'
-
-// One colour per level. light / dark are the pair for text and lines on each page theme; tile is the
-// icon tile's mid tone, chosen so the glyph clears 4.5:1 on it and the tile clears 3:1 against both
-// GitHub page themes (#ffffff, #0d1117).
-export const LEVELS = {
-  core: { name: 'core', light: '#0F766E', dark: '#2DD4BF', tile: '#0F766E' },
-  flow: { name: 'flow', light: '#7C3AED', dark: '#A78BFA', tile: '#7C3AED' },
-  fleet: { name: 'fleet', light: '#2563EB', dark: '#60A5FA', tile: '#2563EB' },
-}
-export const LEVEL_ORDER = ['core', 'flow', 'fleet']
-
-// The ten features in level order. Output goes to docs/features/assets/<name>/.
-// Promise lines are shortened from each feature's description; 60 characters at most.
-export const FEATURES = [
-  { name: 'usage-meter', level: 'core', promise: 'Every model call priced, live in your status line' },
-  { name: 'lean-gate', level: 'core', promise: 'A hard off switch for MCP servers, skills and hooks' },
-  { name: 'tiering-guard', level: 'core', promise: 'Every subagent on the right model and effort' },
-  { name: 'radar', level: 'flow', promise: 'Watches git, the PR and CI for zero tokens' },
-  { name: 'papercut', level: 'flow', promise: 'Guards against repeat errors, a hint where waste starts' },
-  { name: 'shadow-undo', level: 'flow', promise: 'A snapshot before every write, restored on request' },
-  { name: 'handoff', level: 'flow', promise: 'Hand off at the line, written from the prompt cache' },
-  { name: 'inbox-batcher', level: 'fleet', promise: 'Lane messages held while idle, delivered as one digest' },
-  { name: 'fleet-skills', level: 'fleet', promise: 'Skills for a lean manager, its lanes and its planner' },
-  { name: 'sdd', level: 'fleet', promise: 'Subagent-driven development: task, wave, branch review' },
-]
-
-for (const f of FEATURES) {
-  if (f.promise.length > 60) throw new Error(`${f.name}: promise is ${f.promise.length} chars (max 60)`)
-  if (LEVELS[f.level] === undefined) throw new Error(`${f.name}: unknown level ${f.level}`)
-}
-
-export const featureDir = name => join(ROOT, 'docs', 'features', 'assets', name)
-
-export const SANS = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-export const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
-
-// WCAG 2 contrast ratio between two hex colours.
-const lum = h => {
-  const v = h.replace('#', '')
-  const [r, g, b] = [0, 2, 4].map(i => {
-    const c = parseInt(v.slice(i, i + 2), 16) / 255
-
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  })
-
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 export const contrast = (a, b) => {
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
 
-  return (x + 0.05) / (y + 0.05)
+  return (hi + 0.05) / (lo + 0.05)
 }
+
+/**
+ * The catalogue, numbered along one scale: 01-16 in the order of the levels, 00 for the two commands that come with
+ * every level. The level breaks sit at 4 (core), 12 (flow) and 16 (fleet). A new feature renumbers the plates: rerun
+ * the build. Never cite a number in prose.
+ */
+export const FEATURES = [
+  ['usage-meter', 'core', 'What every model call costs, on screen, with a price on anything that would rebuild the prompt cache.'],
+  ['lean-gate', 'core', 'MCP servers, skills, agents and other plugins stay out of the prompt until you turn them on.'],
+  ['tiering-guard', 'core', 'Every subagent runs on the model and effort you meant, not silently on your main model.'],
+  ['sessions', 'core', 'Every session leaves a small presence file; /sessions lists the live ones and how to resume the recent ones.'],
+  ['radar', 'flow', 'Git, the PR and CI, watched with no model tokens, so Claude ends its turn instead of polling.'],
+  ['turf', 'flow', 'Says when another live session in the same work tree touched the file you are about to change.'],
+  ['fanout', 'flow', 'Counts the main thread’s subagents and what their reports cost the context; warns before a fan-out floods it.'],
+  ['papercut', 'flow', 'Stops the shell and Edit slips that fail every time, and flags waste where it starts.'],
+  ['checks', 'flow', 'Runs the check you set after each edit, and your tests when a turn that edited is done.'],
+  ['shadow-undo', 'flow', 'Undo for what /rewind cannot reach: shell commands, formatters, code generators and subagents.'],
+  ['condense', 'flow', 'A long test, lint or build run that passed reaches the model as its first and last lines.'],
+  ['handoff', 'flow', 'Write the session’s handoff from the prompt cache, review it, and start fresh.'],
+  ['inbox-batcher', 'fleet', 'Holds lane messages while a manager session is idle and delivers them as one digest.'],
+  ['board', 'fleet', 'One board per repository: sessions post status, asks and rulings; every session reads them merged.'],
+  ['fleet-skills', 'fleet', 'Five skills for running a manager and its lane sessions with small contexts and one message per stop.'],
+  ['sdd', 'fleet', 'Subagent-driven development as three Workflow scripts: implement, review, rule and gate each task.'],
+].map(([id, level, line], i) => ({ id, level, line, no: i + 1 }))
+
+export const CHECK_AND_DOCTOR = { id: 'check-and-doctor', level: 'every', line: 'Two commands that come with every level: bring up each surface Tare draws, and check the setup.', no: 0 }
+
+/** All 17 pages, 00 first. */
+export const PAGES = [CHECK_AND_DOCTOR, ...FEATURES]
+export const BY_ID = Object.fromEntries(PAGES.map(f => [f.id, f]))
+export const nn = n => String(n).padStart(2, '0')
+/** Level breaks on the catalogue scale. */
+export const BREAKS = { core: [0, 4], flow: [4, 12], fleet: [12, 16] }

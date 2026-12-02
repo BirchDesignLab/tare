@@ -1,6 +1,12 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/board/banner-dark.svg"><img src="assets/board/banner-light.svg" alt="board, fleet level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › fleet › board · [next: fleet skills →](fleet-skills.md)
+
 **One board per repository: each session posts status, asks and rulings to its own file, and every session reads them merged.**
 
-Level: **fleet** · on by default at that level and above · override with the `board` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **fleet** | on at fleet and above | `board`: `auto` · `on` · `off` | `/board` |
 
 A shared `STATUS.md` breaks when many sessions run at once: every writer rewrites the whole file, and the last write wins. The board is the replacement. Each session only ever adds to its own file, and readers merge them, so no post is lost.
 
@@ -63,4 +69,4 @@ Under tare in `/config`; the row shows while board is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · fleet level: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="fleet-skills.md">fleet-skills</a> · <a href="sdd.md">sdd</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="inbox-batcher.md">inbox batcher</a> &nbsp;·&nbsp; <b>fleet</b>: <a href="inbox-batcher.md">inbox-batcher</a> · <b>board</b> · <a href="fleet-skills.md">fleet-skills</a> · <a href="sdd.md">sdd</a> &nbsp;·&nbsp; <a href="fleet-skills.md">fleet skills</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

@@ -1,6 +1,12 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/turf/banner-dark.svg"><img src="assets/turf/banner-light.svg" alt="turf, flow level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › flow › turf · [next: fanout →](fanout.md)
+
 **Says when another live session in the same work tree touched the file you are about to change, or when a git command could take its work.**
 
-Level: **flow** · on by default at that level and above · override with the `turf` option (`auto`, `on`, `off`) · needs [sessions](sessions.md)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | on at flow and above; needs [sessions](sessions.md) | `turf`: `auto` · `on` · `off` | none |
 
 ## What you see
 
@@ -63,4 +69,4 @@ Every step fails open: a failure inside turf lets the call run unchecked, and th
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="radar.md">radar</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <b>turf</b> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="fanout.md">fanout</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

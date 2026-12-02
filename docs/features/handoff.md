@@ -1,17 +1,19 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/handoff/banner-dark.svg"><img src="assets/handoff/banner-light.svg" alt="handoff: the session's handoff written from the prompt cache, reviewed, then a fresh start"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/handoff/banner-dark.svg"><img src="assets/handoff/banner-light.svg" alt="handoff, flow level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › flow › handoff · [next: inbox batcher →](inbox-batcher.md)
 
 **Write the session's handoff from the prompt cache, review it, and start fresh with its resume prompt.**
 
-Level: **flow** · on by default at that level and above · override with the `handoff` option (`auto`, `on`, `off`)
-
-<img src="assets/handoff/demo.svg" alt="Hand off is pressed on usage-meter's handover band, the Handoff pane fills with a handoff written from the cache, and Start fresh clears the session and puts the resume prompt in the prompt box." width="100%">
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | on at flow and above | `handoff`: `auto` · `on` · `off` | `/handoff`, `/rule` |
 
 ## What you see
 
 | Surface | What it shows |
 |---|---|
 | Handoff pane | With Start fresh and Write again: `written from the cache (read 182k, wrote 9k) · 4k out · about $0.17 · 38 s` |
-| Hand off button | On usage-meter's handover alert: `Context 332k is past the 300k handover line: hand off or /compact before it grows.` |
+| Hand off button | On the band's over-the-line row, with its price. With the cache cooling too, the cold price sits beside it: `332k · cools in 3:39 · Hand off · $0.15 (cold $2.60)` |
 | Toasts | When saved, or on a cold resume: `resumed cold at 310k: the first prompt writes it again, about $1.55.` |
 | Hand off instead | `Hand off instead` in usage-meter's ask before a prompt into a cold cache; writes from the transcript. |
 | Loop stop | Off by default. With `handoffLoopCompactions` set: a notification (a toast where none shows) when auto compactions repeat with little work between: `handoff: 3 automatic compactions in a row, each under 10 calls after the last, with no prompt from you: the turn is stopped. /handoff transcript writes a handoff from the transcript; start fresh from it.` |
@@ -99,4 +101,4 @@ In `/config`, under tare. The rows show while handoff is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="condense.md">condense</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <b>handoff</b> &nbsp;·&nbsp; <a href="inbox-batcher.md">inbox batcher</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

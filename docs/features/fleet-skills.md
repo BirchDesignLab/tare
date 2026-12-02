@@ -1,8 +1,12 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/fleet-skills/banner-dark.svg"><img src="assets/fleet-skills/banner-light.svg" alt="fleet-skills: five skills for running a manager and its lane sessions with small contexts and one message per stop"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/fleet-skills/banner-dark.svg"><img src="assets/fleet-skills/banner-light.svg" alt="fleet-skills, fleet level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › fleet › fleet-skills · [next: sdd →](sdd.md)
 
 **Five skills for running a manager and its lane sessions with small contexts and one message per stop.**
 
-Level: **fleet** · on by default at that level and above · override with the `fleetSkills` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **fleet** | on at fleet and above | `fleetSkills`: `auto` · `on` · `off` | none (skills: `tare:lean-manager` and four more) |
 
 <img src="assets/fleet-skills/demo.svg" alt="A lane stops and sends its manager one structured message with the branch, the head sha from git, one ask and numbered options; the manager answers with a number." width="100%">
 
@@ -73,4 +77,4 @@ The levers are smaller contexts (hand over near 300k tokens and keep state in fi
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · fleet level: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="sdd.md">sdd</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="board.md">board</a> &nbsp;·&nbsp; <b>fleet</b>: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="board.md">board</a> · <b>fleet-skills</b> · <a href="sdd.md">sdd</a> &nbsp;·&nbsp; <a href="sdd.md">sdd</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

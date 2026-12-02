@@ -1,6 +1,12 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/checks/banner-dark.svg"><img src="assets/checks/banner-light.svg" alt="checks, flow level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › flow › checks · [next: shadow undo →](shadow-undo.md)
+
 **Runs the check you set after each edit, so the model sees the type errors it just made in the same turn; and, if you set one, your test command when a turn that edited is done.**
 
-Level: **flow** · inert until you set `checksEdit` or `checksDone`, whatever the level · override with the `checks` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | inert until you set `checksEdit` or `checksDone`, whatever the level | `checks`: `auto` · `on` · `off` | none |
 
 ## What you see
 
@@ -97,4 +103,4 @@ Under tare in `/config`; the rows show while checks is on.
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="papercut.md">papercut</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <b>checks</b> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="shadow-undo.md">shadow undo</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

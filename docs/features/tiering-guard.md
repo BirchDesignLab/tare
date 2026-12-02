@@ -1,10 +1,12 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiering-guard/banner-dark.svg"><img src="assets/tiering-guard/banner-light.svg" alt="tiering-guard: every subagent runs on the model and effort you meant"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiering-guard/banner-dark.svg"><img src="assets/tiering-guard/banner-light.svg" alt="tiering-guard, core level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › core › tiering-guard · [next: sessions →](sessions.md)
 
 **Every subagent runs on the model and effort you meant, not silently on your main model.**
 
-Level: **core** · on by default at that level and above · override with the `tieringGuard` option (`auto`, `on`, `off`)
-
-<img src="assets/tiering-guard/demo.svg" alt="Three subagents dispatched with no model are routed to haiku, sonnet and opus by their task, each row tagged with its route, then a ten-agent fan-out at effort xhigh stops at a dialog showing its price with Use high first." width="100%">
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **core** | on at core and above | `tieringGuard`: `auto` · `on` · `off` | `/tiering` |
 
 ## What you see
 
@@ -12,7 +14,7 @@ Level: **core** · on by default at that level and above · override with the `t
 |---|---|
 | Status segment | Its part of Tare's one status entry: `agents haiku 3 · sonnet 1 · 2 routed · 1 defaulted` |
 | Toast at launch | Where a dispatch with no model went: `find loader: haiku (lookup)` |
-| Agent row | A routed agent's description says how it was classified: `review the diff [research: sonnet medium]` |
+| Agent row | A routed agent's description says how it was classified: `review the diff [research: sonnet medium]`. When its report lands, the row shows the report's weight: `report 2.4k` |
 | Effort dialog | A fan-out at xhigh or max asks first: `10 agents × ~46k cold prefix ≈ $2.30 on opus` |
 | Agent types | Nine types, each with its own model and effort, from `tare:haiku` to `tare:opus-xhigh`, plus `tare:session`. |
 
@@ -101,4 +103,4 @@ Explore and claude-code-guide only look things up, so they are capped at sonnet 
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · core level: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="lean-gate.md">lean gate</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <b>tiering-guard</b> · <a href="sessions.md">sessions</a> &nbsp;·&nbsp; <a href="sessions.md">sessions</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

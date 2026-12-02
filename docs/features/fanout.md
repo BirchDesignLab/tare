@@ -1,6 +1,12 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/fanout/banner-dark.svg"><img src="assets/fanout/banner-light.svg" alt="fanout, flow level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › flow › fanout · [next: papercut →](papercut.md)
+
 **Counts the main thread's subagents and what their reports cost the context, and warns before a fan-out floods it.**
 
-Level: **flow** · on by default at that level and above · override with the `fanout` option (`auto`, `on`, `off`)
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **flow** | on at flow and above | `fanout`: `auto` · `on` · `off` | none |
 
 ## What you see
 
@@ -8,6 +14,7 @@ Level: **flow** · on by default at that level and above · override with the `f
 |---|---|
 | Toast | Once, when the reports still out would pass the line: `fanout: 4 subagents out at ~9k each would take the context from ~270k to ~306k` |
 | Line note | The same, for the model, on the next Agent result: `fanout: the main context is ~270k tokens and 4 subagents are out; ... past the 300k line (fanoutLineK).` |
+| Agent row | When a subagent's report lands, its row shows the report's weight: `report 2.4k` |
 | Report note | On a report over the size: `fanout: this subagent's report put ~8.2k tokens into the main context ... Next time ask it for a short summary plus a file path for the details.` |
 | Refusal | Only with a cap set: `fanout: 3 subagents are still out, the most fanoutMaxConcurrent (3) allows at once.` |
 
@@ -74,4 +81,4 @@ Every step fails open: a failure inside fanout lets the spawn run uncounted, and
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · flow level: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · <a href="check-and-doctor.md">check and doctor</a></sub>
+<sub>← <a href="turf.md">turf</a> &nbsp;·&nbsp; <b>flow</b>: <a href="radar.md">radar</a> · <a href="turf.md">turf</a> · <b>fanout</b> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="papercut.md">papercut</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

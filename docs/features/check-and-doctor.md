@@ -1,8 +1,12 @@
-# check and doctor
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/check-and-doctor/banner-dark.svg"><img src="assets/check-and-doctor/banner-light.svg" alt="check-and-doctor, every level"></picture>
+
+[Tare](../../README.md) › [docs](../README.md) › every level › check-and-doctor · [next: usage meter →](usage-meter.md)
 
 **Two commands that come with every level: bring up each surface Tare draws, and check the setup.**
 
-<img src="assets/check-and-doctor/demo.svg" alt="The tare check pane lists each feature's surfaces; pressing Show on the rate-limit row draws usage-meter's band with sample figures, then OK marks the row with a check." width="100%">
+| Level | Default | Option | Command |
+|---|---|---|---|
+| **every level** | on at every level, even with every feature off | none | `/tare check` · `/tare doctor` |
 
 ## What you see
 
@@ -90,4 +94,4 @@ Results are kept in Tare's store by check and by surface (terminal or desktop, f
 </details>
 
 ---
-<sub>Part of <a href="../../README.md">Tare</a> · core: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · flow: <a href="radar.md">radar</a> · <a href="papercut.md">papercut</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="handoff.md">handoff</a> · fleet: <a href="inbox-batcher.md">inbox-batcher</a> · <a href="fleet-skills.md">fleet-skills</a> · <a href="sdd.md">sdd</a></sub>
+<sub>← <a href="../README.md">all docs</a> &nbsp;·&nbsp; <b>every level</b>: <b>check-and-doctor</b> &nbsp;·&nbsp; <a href="usage-meter.md">usage meter</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
