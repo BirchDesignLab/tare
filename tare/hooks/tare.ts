@@ -2,7 +2,7 @@
 
 import type { EngineInterface, PluginOptions } from 'claude-code'
 
-import { VERSION } from './catalog'
+import { OPTION_DEFAULTS, VERSION } from './catalog'
 import { isLevel, LEVELS, levelOf, verdict } from './levels'
 import type { CatalogEntry, Level } from './levels'
 
@@ -30,7 +30,25 @@ export const overviewText = (catalog: readonly CatalogEntry[], options: PluginOp
   return [
     `tare ${VERSION} at level ${level} (${LEVELS.join(' < ')}). /tare level <${LEVELS.join('|')}> changes it; each feature's own option (auto, on, off) overrides it.`,
     ...rows,
+    optionsText(options),
   ].join('\n')
+}
+
+/**
+ * The options this load of the plugin got that differ from their defaults, by name: whether a setting applies here is
+ * read off this line (options in a repository's settings are ignored, and a session open before an edit keeps what it
+ * loaded). The engine hands over every option, defaults filled in, so only the ones that differ are news. A string
+ * shows bare, anything else as JSON, a long value cut at 60 characters.
+ */
+export const optionsText = (options: PluginOptions, defaults: Readonly<Record<string, unknown>> = OPTION_DEFAULTS): string => {
+  const shown = Object.entries(options)
+    .filter(([name, value]) => value !== undefined && JSON.stringify(value) !== JSON.stringify(defaults[name]))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, value]) => {
+      const text = typeof value === 'string' ? value : JSON.stringify(value)
+      return `${name}=${text.length > 60 ? `${text.slice(0, 59)}…` : text}`
+    })
+  return `options this session loaded, where not the default: ${shown.length === 0 ? 'none' : shown.join(', ')}`
 }
 
 /** What to do by hand when the level cannot be set from here. */

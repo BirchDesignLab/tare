@@ -4,7 +4,8 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { ConfigSetResult, On } from 'claude-code'
 
-import { HELP, LEVEL_KEY, parseArgs, VERSION } from '../hooks/tare'
+import { CATALOG } from '../hooks/catalog'
+import { HELP, LEVEL_KEY, overviewText, parseArgs, VERSION } from '../hooks/tare'
 import { CMD, levelOptions, solo, START, world } from './solo'
 
 const run = async ($: Engine, args: string): Promise<string> => (await $.command.run({ command: 'tare', args, ...CMD })).text ?? ''
@@ -63,6 +64,18 @@ describe('/tare', () => {
     expect(text).toStartWith(`tare ${VERSION} at level flow`)
     expect(text).toContain('on  radar (from flow): zero-token watcher')
     expect(text).toContain('off handoff (override off)')
+  })
+
+  // "Does this setting apply here?": the options this load of the plugin got, as it got them.
+  test('lists the options this session loaded that differ from their defaults, or says none', levelOptions('flow', { handoff: 'off' }), async ($, on) => {
+    world(on)
+    await $.session.start(START)
+    expect(await run($, '')).toEndWith('options this session loaded, where not the default: handoff=off, level=flow')
+    expect(overviewText(CATALOG, {})).toEndWith('options this session loaded, where not the default: none')
+    // The engine hands over every option with its default filled in: those are not news.
+    expect(overviewText(CATALOG, { turfMinutes: 16, turfGit: 'note', level: 'core', checksEditTimeoutSeconds: 45 })).toEndWith(
+      'options this session loaded, where not the default: checksEditTimeoutSeconds=45, turfMinutes=16',
+    )
   })
 })
 
