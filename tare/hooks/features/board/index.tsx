@@ -219,6 +219,11 @@ const refusal = (file: unknown): string | undefined => {
   }
 }
 
+/** What `/board` answers, under whichever name got registered. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerBoard($: Engine, e: { args: string }) {
+  return { text: await run($, e.args) }
+}
+
 export const register: Feature = (on, options, ctx) => {
   who = ctx
   globs = splitGlobs(options.files)

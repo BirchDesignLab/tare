@@ -183,6 +183,16 @@ async function restamp($: EngineInterface): Promise<void> {
   if (r.exitCode !== 0) throw new Error(`install.mjs --user exited ${r.exitCode}: ${r.stderr.trim()}`)
 }
 
+/** What `/sdd` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerSdd($: EngineInterface, e: { args: string }) {
+  const args = e.args.trim()
+  const sub = args.split(/\s+/)[0] ?? ''
+  if (sub === 'install') return { text: await install($, args.slice(sub.length).trim()) }
+  if (sub === 'status') return { text: await status($) }
+  const help = helpText($.plugin.root)
+  return { text: sub === '' || sub === 'help' ? help : `sdd: no subcommand "${sub}".\n\n${help}` }
+}
+
 export const register: Feature = (on, _options, ctx) => {
   on('session.start', {}, async ($, e, next) => {
     const started = await next(e)
@@ -193,12 +203,5 @@ export const register: Feature = (on, _options, ctx) => {
     return started
   })
 
-  on('command.run', { command: 'sdd' }, async ($, e) => {
-    const args = e.args.trim()
-    const sub = args.split(/\s+/)[0] ?? ''
-    if (sub === 'install') return { text: await install($, args.slice(sub.length).trim()) }
-    if (sub === 'status') return { text: await status($) }
-    const help = helpText($.plugin.root)
-    return { text: sub === '' || sub === 'help' ? help : `sdd: no subcommand "${sub}".\n\n${help}` }
-  })
+  on('command.run', { command: 'sdd' }, async ($, e) => answerSdd($, e))
 }

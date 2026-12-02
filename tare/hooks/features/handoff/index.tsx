@@ -343,6 +343,21 @@ const viaLine = (d: Draft): string =>
     d.model,
   ].join(' · ')
 
+/** What `/handoff` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerHandoff($: Engine, e: { args: string }) {
+  const arg = e.args.trim().toLowerCase()
+  if (arg === 'demo' || arg.startsWith('demo ')) return { text: await demo($, arg.slice(4).trim()) }
+  if (arg === 'open') {
+    const d = await read($, draftAtom)
+    if (d === null) return { text: 'no handoff yet in this session: /handoff writes one.' }
+    await openPane($, d.text.split('\n').length + 5)
+
+    return { text: `${d.rel} opened.` }
+  }
+
+  return { text: await startHandoff($, arg === 'transcript' ? 'transcript' : 'auto') }
+}
+
 export const register: Feature = (on, options, ctx) => {
   who = ctx
   cfg = {
@@ -386,19 +401,7 @@ export const register: Feature = (on, options, ctx) => {
     return answered
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'handoff' }, async ($, e) => {
-    const arg = e.args.trim().toLowerCase()
-    if (arg === 'demo' || arg.startsWith('demo ')) return { text: await demo($, arg.slice(4).trim()) }
-    if (arg === 'open') {
-      const d = await read($, draftAtom)
-      if (d === null) return { text: 'no handoff yet in this session: /handoff writes one.' }
-      await openPane($, d.text.split('\n').length + 5)
-
-      return { text: `${d.rel} opened.` }
-    }
-
-    return { text: await startHandoff($, arg === 'transcript' ? 'transcript' : 'auto') }
-  })
+  on('command.run', { command: 'handoff' }, async ($, e) => answerHandoff($, e))
 
   // File-backed compaction: the summarizer writes a handoff-shaped summary, and the span it replaces is saved whole.
   on('session.compact', {}, async ($, e, next) => {

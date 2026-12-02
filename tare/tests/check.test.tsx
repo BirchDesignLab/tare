@@ -26,7 +26,10 @@ const world = (on: On): World => {
   mock.clock(on, { now: T0 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('command.run', () => ({ text: 'ok' }))
+  // What the engine answers when a pane button runs one of tare's own commands with $.command.run: none of tare's
+  // command.run hooks sees the call (terminal and desktop, CLI 2.1.334). Here every $.command.run made inside the
+  // plugin comes to this answer, so a Show that still used it would toast this line.
+  on('command.run', (_, e) => ({ text: `tare registered /${e.command} but no command.run hook answered it` }))
   on('ui.open', (_, e) => {
     w.opened.push(e.id)
     return { value: { isPlaced: true } }
@@ -93,8 +96,10 @@ test('/tare check opens the pane at any level; an off feature says so and has no
   expect((await ui.find({ type: 'Text', text: /^radar/ }))?.text).toBe('radar · off at this level: /tare level, or set it on in /config')
   expect(await ui.find({ type: 'Button', key: 'show:radar/notify' })).toBeUndefined()
   expect(await ui.find({ type: 'Button', key: 'show:sdd/help' })).toBeDefined()
+  // Show reaches the feature's own answer, not the engine beneath tare (where nothing answers tare's commands).
   await ui.press({ key: 'show:sdd/help' })
-  expect(w.toasts.filter(t => t.includes('did not run'))).toEqual([])
+  expect(w.toasts.filter(t => t.includes('did not run') || t.includes('no command.run hook'))).toEqual([])
+  expect(w.toasts.at(-1)).toStartWith('/sdd: sdd: subagent-driven development workflows')
 
   await ui.press({ key: 'ok:usage-meter/band-cache' })
   await ui.press({ key: 'wrong:usage-meter/receipt' })

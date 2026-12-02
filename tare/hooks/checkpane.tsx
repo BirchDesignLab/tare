@@ -8,6 +8,16 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 
 import { CHECK_FEATURES, CHECK_PANE, CHECKS, asResults, headingText, markOf, reportText } from './check'
 import type { Check, CheckResult } from './check'
+import { answerBoard } from './features/board/index'
+import { answerHandoff } from './features/handoff/index'
+import { answerInbox } from './features/inbox-batcher/index'
+import { answerLean } from './features/lean-gate/index'
+import { answerRadar } from './features/radar/index'
+import { answerSdd } from './features/sdd/index'
+import { answerSessions } from './features/sessions/index'
+import { answerSnapback } from './features/shadow-undo/index'
+import { answerTiering } from './features/tiering-guard/index'
+import { answerMeter } from './features/usage-meter/index'
 import { configDir } from './shared/paths'
 
 type Engine = EngineInterface
@@ -43,12 +53,41 @@ async function record($: Engine, id: string, verdict: CheckResult['verdict'], su
   await $.store.set(RESULTS_KEY, next)
 }
 
+/**
+ * What tare's own `/command args` answers, by the feature's own function; undefined for a command with no row.
+ * Not `$.command.run`: called from a pane button it skips every command.run hook of tare's, and the engine answers
+ * "tare registered /X but no command.run hook answered it" (terminal and desktop, CLI 2.1.334). A command with a
+ * Show row is added here.
+ */
+async function answerOwn($: Engine, command: string, args: string): Promise<{ text?: string } | undefined> {
+  const e = { args }
+  if (command === 'meter') return answerMeter($, e)
+  if (command === 'lean') return answerLean($, e)
+  if (command === 'tiering') return answerTiering($, e)
+  if (command === 'sessions') return answerSessions($, e)
+  if (command === 'radar') return answerRadar($, e)
+  if (command === 'snapback') return answerSnapback($, e)
+  if (command === 'handoff') return answerHandoff($, e)
+  if (command === 'inbox') return answerInbox($, e)
+  if (command === 'board') return answerBoard($, e)
+  if (command === 'sdd') return answerSdd($, e)
+  return undefined
+}
+
 async function show($: Engine, c: Check): Promise<void> {
   if (c.how.kind === 'look') return
+  const typed = `/${c.command} ${c.how.args}`.trimEnd()
   try {
-    await $.command.run({ command: c.command, args: c.how.args })
+    const answer = await answerOwn($, c.command, c.how.args)
+    if (answer === undefined) {
+      $.ui.toast(`${typed} did not run: the check pane has no way to run /${c.command}.`)
+      return
+    }
+    // A typed command prints its answer in the transcript; here its first line is the toast.
+    const line = (answer.text ?? '').split('\n')[0] ?? ''
+    if (line !== '') $.ui.toast(`/${c.command}: ${line}`)
   } catch (err) {
-    $.ui.toast(`/${c.command} ${c.how.args} did not run: ${String(err)}`)
+    $.ui.toast(`${typed} did not run: ${String(err)}`)
   }
 }
 

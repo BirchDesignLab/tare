@@ -187,21 +187,21 @@ let noteDue = false
 /** PRs this session merged or closed itself: their "was merged/closed" news is not news to it. */
 let selfEnded: number[] = []
 
-const showStatus = async ($: EngineInterface): Promise<void> => {
+async function showStatus($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   status($, me, demoStatusUntil > now ? demoStatusText(now) : statusText(git, remote, now))
   publishRemote(remote, now)
 }
 
 /** A native notification; where none is sent (the desktop has no surface for it), a toast with the same news. */
-const notifyNews = async ($: EngineInterface, text: string): Promise<UiNotifyResult | null> => {
+async function notifyNews($: EngineInterface, text: string): Promise<UiNotifyResult | null> {
   const sent = await $.ui.notify(text, { title: 'radar' }).catch(() => null)
   if (sent === null || !sent.isSent) $.ui.toast(text, { timeoutMs: 15_000 })
   return sent
 }
 
 /** A git read; one already running is waited for, not skipped, so a caller never goes on with the copy before it. */
-const pollGit = async ($: EngineInterface): Promise<void> => {
+async function pollGit($: EngineInterface): Promise<void> {
   if (gitRun !== null) return gitRun
   gitRun = readGit($)
   try {
@@ -211,7 +211,7 @@ const pollGit = async ($: EngineInterface): Promise<void> => {
   }
 }
 
-const readGit = async ($: EngineInterface): Promise<void> => {
+async function readGit($: EngineInterface): Promise<void> {
   // gitAt is when the read started: a write after that may be missing from it.
   const started = await $.clock.now()
   const ran = await $.process.run([...GIT_ARGV], { timeoutMs: 10_000 })
@@ -239,7 +239,7 @@ const hostReady = (): boolean =>
 /** Seconds between hosted reads while something runs: the option, at the provider's floor (az starts slowly). */
 const hostSeconds = (): number => hostedSeconds(prov, cfg.ghSeconds)
 
-const turnOffHost = ($: EngineInterface, why: string): void => {
+function turnOffHost($: EngineInterface, why: string): void {
   host = 'off'
   hostWhy = why
   remote = null
@@ -247,7 +247,7 @@ const turnOffHost = ($: EngineInterface, why: string): void => {
 }
 
 /** A first check that failed for a passing reason: the host stays unchecked and is tried again, 1 minute on, doubling to 30. */
-const retryHost = async ($: EngineInterface, why: string): Promise<void> => {
+async function retryHost($: EngineInterface, why: string): Promise<void> {
   hostFails++
   hostWhy = why
   hostRetryAt = (await $.clock.now()) + Math.min(60_000 * 2 ** (hostFails - 1), 30 * 60_000)
@@ -272,7 +272,7 @@ const stakeMs = (): number => cfg.stakeHours * 3_600_000
  * A hosted read's result: what finished since the last one goes in the queue. A PR merged or closed ends the stake for
  * it (and is dropped when this session did it). News on the stake raises a notification when the user is away.
  */
-const absorb = async ($: EngineInterface, next: Remote): Promise<void> => {
+async function absorb($: EngineInterface, next: Remote): Promise<void> {
   const found = eventsBetween(remote, next, self).filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
   const now = await $.clock.now()
   const first = remote === null
@@ -293,13 +293,13 @@ const absorb = async ($: EngineInterface, next: Remote): Promise<void> => {
 }
 
 /** The Azure DevOps coordinates of the remote the branch tracks, null when it is not there (or git cannot say). */
-const azureRemote = async ($: EngineInterface, g: Git): Promise<AzRepo | null> => {
+async function azureRemote($: EngineInterface, g: Git): Promise<AzRepo | null> {
   const ran = await $.process.run(remoteArgv(remoteNameOf(g.upstream)), { timeoutMs: 10_000 }).catch(() => null)
   return ran === null || ran.exitCode !== 0 ? null : detectAzure(ran.stdout)
 }
 
 /** auto, where gh cannot serve (missing, signed out, not a GitHub repo): is the remote on Azure DevOps? */
-const toAzure = async ($: EngineInterface, g: Git): Promise<boolean> => {
+async function toAzure($: EngineInterface, g: Git): Promise<boolean> {
   if (cfg.provider !== 'auto' || remoteLooked) return false
   remoteLooked = true
   const found = await azureRemote($, g)
@@ -314,7 +314,7 @@ const toAzure = async ($: EngineInterface, g: Git): Promise<boolean> => {
   return true
 }
 
-const pollGithub = async ($: EngineInterface, g: Git): Promise<void> => {
+async function pollGithub($: EngineInterface, g: Git): Promise<void> {
   const branch = g.branch ?? ''
   const oid = g.oid ?? ''
   if (host === 'unknown') {
@@ -359,7 +359,7 @@ const pollGithub = async ($: EngineInterface, g: Git): Promise<void> => {
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
 /** One az call; null when it could not start (or timed out). Without RADAR_AZ, a first failed start retries as az.cmd. */
-const runAz = async ($: EngineInterface, argv: readonly string[]): Promise<Ran | null> => {
+async function runAz($: EngineInterface, argv: readonly string[]): Promise<Ran | null> {
   const rest = argv.slice(1)
   try {
     return await $.process.run([...azCmd, ...rest], { timeoutMs: AZURE.timeoutMs })
@@ -377,7 +377,7 @@ const runAz = async ($: EngineInterface, argv: readonly string[]): Promise<Ran |
 }
 
 /** A failed az read after the checks: signed out or the extension gone turn az off; anything else waits for the next read. */
-const azFailed = ($: EngineInterface, what: string, stderr: string, r: AzRepo): void => {
+function azFailed($: EngineInterface, what: string, stderr: string, r: AzRepo): void {
   const why = azFailure(stderr)
   if (why === 'auth') return turnOffHost($, `az not signed in to ${r.org}`)
   if (why === 'extension') return turnOffHost($, 'azure-devops extension missing')
@@ -387,7 +387,7 @@ const azFailed = ($: EngineInterface, what: string, stderr: string, r: AzRepo): 
 /** The PR's notes as last read, kept when a threads read fails, so a failed read is not news. */
 const notesBefore = (id: number): Note[] => (remote?.pr?.number === id ? remote.pr.notes : [])
 
-const pollAzure = async ($: EngineInterface, g: Git): Promise<void> => {
+async function pollAzure($: EngineInterface, g: Git): Promise<void> {
   const r = azRepo
   if (r === null) return
   const branch = g.branch ?? ''
@@ -450,7 +450,7 @@ const pollAzure = async ($: EngineInterface, g: Git): Promise<void> => {
   await absorb($, { branch, oid, pr, runs })
 }
 
-const pollHosted = async ($: EngineInterface): Promise<void> => {
+async function pollHosted($: EngineInterface): Promise<void> {
   if (hostBusy || !hostReady() || git === null) return
   hostBusy = true
   try {
@@ -469,7 +469,7 @@ const pollHosted = async ($: EngineInterface): Promise<void> => {
 }
 
 /** True when the session's context is over the wake-up ceiling. Unknown (no figure, or the call fails): within it. */
-const overContext = async ($: EngineInterface): Promise<boolean> => {
+async function overContext($: EngineInterface): Promise<boolean> {
   try {
     const tokens = (await $.session.usage()).context.tokens
     return tokens !== undefined && tokens > cfg.wakeContextK * 1000
@@ -482,7 +482,7 @@ const overContext = async ($: EngineInterface): Promise<boolean> => {
  * A turn of its own, only for news on this session's stake, while it is idle, the user was here within
  * `wakeIdleMinutes` and the context is under `wakeContextK`. Anything else waits for the next prompt or tool result.
  */
-const wake = async ($: EngineInterface, now: number): Promise<void> => {
+async function wake($: EngineInterface, now: number): Promise<void> {
   if (queue.length === 0 || stakeQueuedAt === 0 || busy || !cfg.wake || ended) return
   if (now - stakeQueuedAt < GATHER_MS || now - lastWake < MIN_WAKE_GAP_MS) return
   if (userActivity > 0 && now - userActivity > cfg.wakeIdleMinutes * 60_000) return
@@ -500,7 +500,7 @@ const wake = async ($: EngineInterface, now: number): Promise<void> => {
   })
 }
 
-const tick = async ($: EngineInterface): Promise<void> => {
+async function tick($: EngineInterface): Promise<void> {
   if (ended) return
   const now = await $.clock.now()
   const sleepy = !busy && now - userActivity > SLEEPY_MS && !isPending(remote)
@@ -523,7 +523,7 @@ const tick = async ($: EngineInterface): Promise<void> => {
  * Everything due to the model: the one-time note (held until the session has a stake), then what finished. Taking
  * them marks them told.
  */
-const takeLines = async ($: EngineInterface): Promise<string[]> => {
+async function takeLines($: EngineInterface): Promise<string[]> {
   const lines: string[] = []
   if (noteDue && stakeLive(await read($, stakeAtom), await $.clock.now())) {
     noteDue = false
@@ -543,7 +543,7 @@ const takeLines = async ($: EngineInterface): Promise<string[]> => {
  * The lines beside a prompt: what finished, and the repo as it stands if it changed since the model last heard. When
  * an event line goes out it already says what changed remotely, so the repo line comes only for git moving.
  */
-const promptLines = async ($: EngineInterface): Promise<string[]> => {
+async function promptLines($: EngineInterface): Promise<string[]> {
   const now = await $.clock.now()
   if (now - gitAt > 10_000) await pollGit($)
   const told = await read($, toldAtom)
@@ -567,7 +567,7 @@ const promptLines = async ($: EngineInterface): Promise<string[]> => {
 const age = (fromMs: number, now: number): string => (now - fromMs < 1000 ? 'just now' : `${duration(fromMs, now)} ago`)
 
 /** The model's own `az ...` poll, answered from az's output as radar last read it (fresh within AZURE.freshMs). */
-const answerAz = async ($: EngineInterface, ask: AzAsk) => {
+async function answerAz($: EngineInterface, ask: AzAsk) {
   if (prov !== 'azure' || host !== 'on' || git === null || remote === null || azRepo === null) return null
   if (!flagsMatch(ask.flags, azRepo)) return null
   let now = await $.clock.now()
@@ -606,7 +606,7 @@ const answerAz = async ($: EngineInterface, ask: AzAsk) => {
   }
 }
 
-const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
+async function answerAsk($: EngineInterface, ask: Ask | AzAsk) {
   if (ask.kind === 'az') return answerAz($, ask)
   let now = await $.clock.now()
   if (ask.kind === 'git') {
@@ -638,7 +638,7 @@ const answerAsk = async ($: EngineInterface, ask: Ask | AzAsk) => {
   }
 }
 
-const start = async ($: EngineInterface): Promise<void> => {
+async function start($: EngineInterface): Promise<void> {
   ended = false
   userActivity = await $.clock.now()
   resetOverlap(userActivity + OVERLAP_FIRST_MS)
@@ -658,7 +658,7 @@ const start = async ($: EngineInterface): Promise<void> => {
 }
 
 // /radar demo <id>: the real notify path and the real status text with sample facts. Changes nothing radar watches.
-const runDemo = async ($: EngineInterface, ask: DemoAsk): Promise<string> => {
+async function runDemo($: EngineInterface, ask: DemoAsk): Promise<string> {
   const help = demoHelp(ask)
   if (help !== undefined) return help
   if (ask.kind === 'off') {
@@ -703,7 +703,7 @@ const stakeLine = (s: Stake, now: number): string => {
 }
 
 /** `/radar watch`: an explicit stake on the current branch. `/radar watch off`: none. */
-const runWatch = async ($: EngineInterface, off: boolean): Promise<string> => {
+async function runWatch($: EngineInterface, off: boolean): Promise<string> {
   const now = await $.clock.now()
   if (off) {
     await update($, stakeAtom, () => NO_STAKE)
@@ -721,7 +721,7 @@ const watchWords = (args: string): { off: boolean } | null => {
   return { off: words[1] === 'off' }
 }
 
-const report = async ($: EngineInterface): Promise<string> => {
+async function report($: EngineInterface): Promise<string> {
   const now = await $.clock.now()
   const ghLine = hostLine()
   const stake = await read($, stakeAtom)
@@ -753,7 +753,7 @@ const ENDING_PR = ['merged', 'closed']
  * `az repos pr create`) the PR and the current branch, a commit its sha. A PR this session merged or closed ends the
  * stake for it, and its "was merged/closed" news is dropped as this session's own.
  */
-const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: boolean, now: number, command: string): Promise<void> => {
+async function stakeFrom($: EngineInterface, op: GitOp | undefined, azCreate: boolean, now: number, command: string): Promise<void> {
   const until = now + stakeMs()
   const here = git?.branch ?? null
   if (op?.push !== undefined) {
@@ -784,7 +784,7 @@ const stakeFrom = async ($: EngineInterface, op: GitOp | undefined, azCreate: bo
  * to the old conversation goes with it: the stake (the new one pushed nothing), the news queued for it, and what it
  * was told, so the new one gets the repo line beside its first prompt (and the note once it gains a stake).
  */
-const cleared = async ($: EngineInterface): Promise<void> => {
+async function cleared($: EngineInterface): Promise<void> {
   await update($, stakeAtom, () => NO_STAKE)
   await update($, toldAtom, () => ({ noted: false, remoteKey: '' }))
   if (cfg.overlap) await forgetOverlapTold($)
@@ -837,6 +837,14 @@ const reset = (): void => {
   resetPub()
 }
 
+/** What `/radar` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerRadar($: EngineInterface, e: { args: string }) {
+  const watch = watchWords(e.args)
+  if (watch !== null) return { text: await runWatch($, watch.off) }
+  const demo = parseDemo(e.args)
+  return { text: demo === null ? await report($) : await runDemo($, demo) }
+}
+
 export const register: Feature = (on, options, ctx) => {
   me = ctx
   cfg = configOf(options)
@@ -854,12 +862,7 @@ export const register: Feature = (on, options, ctx) => {
     return next(e)
   })
 
-  on('command.run', { command: 'radar' }, async ($, e) => {
-    const watch = watchWords(e.args)
-    if (watch !== null) return { text: await runWatch($, watch.off) }
-    const demo = parseDemo(e.args)
-    return { text: demo === null ? await report($) : await runDemo($, demo) }
-  }).catch(() => ({ text: 'The report failed.' }))
+  on('command.run', { command: 'radar' }, async ($, e) => answerRadar($, e)).catch(() => ({ text: 'The report failed.' }))
 
   on('turn.start', {}, async ($, e, next) => {
     if (e.agentId === undefined) {

@@ -1,0 +1,1 @@
+{ "name": "own-command-probe", "version": "0.0.1", "description": "Check: can a mod run its own slash command from a hook, by $.command.run or by $.prompt.submit?" }

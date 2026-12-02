@@ -211,6 +211,32 @@ export async function band($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
   )
 }
 
+/** What `/inbox` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerInbox($: EngineInterface, e: { args: string }) {
+  const sub = e.args.trim().toLowerCase()
+  const words = demoWords(sub)
+  if (words !== null) return { text: await demo($, words) }
+  if (sub === 'on' || sub === 'manager') {
+    await setManager($, true)
+    await showStatus($)
+    return { text: `this session is a manager: peer messages wait while it is idle, one digest every ${cfg.holdMs / 60_000}m.` }
+  }
+  if (sub === 'off') {
+    // A command hook cannot submit (it would wait on its own turn): the digest goes just after.
+    await setManager($, false)
+    const n = (await read($, heldAtom)).length
+    if (n > 0) deliverLater($, 'turned off')
+    await showStatus($)
+    return { text: `off here: messages arrive as they come${n > 0 ? `; delivering the ${n} held` : ''}.` }
+  }
+  if (sub === 'now') {
+    const n = (await read($, heldAtom)).length
+    if (n > 0) deliverLater($, 'asked')
+    return { text: n > 0 ? `delivering ${n}.` : 'nothing held.' }
+  }
+  return { text: await report($) }
+}
+
 export const register: Feature = (on, options, ctx) => {
   cfg = configOf(options)
   me = ctx
@@ -237,30 +263,7 @@ export const register: Feature = (on, options, ctx) => {
     return started
   })
 
-  on('command.run', { command: 'inbox' }, async ($, e) => {
-    const sub = e.args.trim().toLowerCase()
-    const words = demoWords(sub)
-    if (words !== null) return { text: await demo($, words) }
-    if (sub === 'on' || sub === 'manager') {
-      await setManager($, true)
-      await showStatus($)
-      return { text: `this session is a manager: peer messages wait while it is idle, one digest every ${cfg.holdMs / 60_000}m.` }
-    }
-    if (sub === 'off') {
-      // A command hook cannot submit (it would wait on its own turn): the digest goes just after.
-      await setManager($, false)
-      const n = (await read($, heldAtom)).length
-      if (n > 0) deliverLater($, 'turned off')
-      await showStatus($)
-      return { text: `off here: messages arrive as they come${n > 0 ? `; delivering the ${n} held` : ''}.` }
-    }
-    if (sub === 'now') {
-      const n = (await read($, heldAtom)).length
-      if (n > 0) deliverLater($, 'asked')
-      return { text: n > 0 ? `delivering ${n}.` : 'nothing held.' }
-    }
-    return { text: await report($) }
-  }).catch(() => ({ text: 'the command failed; see the debug log.' }))
+  on('command.run', { command: 'inbox' }, async ($, e) => answerInbox($, e)).catch(() => ({ text: 'the command failed; see the debug log.' }))
 
   on('turn.start', {}, async ($, e, next) => {
     if (e.agentId === undefined) busy = true

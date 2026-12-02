@@ -198,12 +198,12 @@ const settle = (ask: string, fresh: Answer): Answer => {
 }
 
 /** An attachment's answer: `text` the first time this text is asked in the conversation, what was answered before after a reload. */
-const reply = async (
+async function reply(
   $: Engine,
   type: string,
   shown: { text: string | null },
   text: string | null,
-): Promise<{ text: string | null }> => {
+): Promise<{ text: string | null }> {
   if (shown.text === null) return shown
   const answer = settle(`${type}:${fingerprint(shown.text)}`, text === shown.text ? 'as-given' : { text })
   await persist($)
@@ -777,6 +777,37 @@ export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
 const TOOL_UNCHECKED = 'lean-gate could not check this tool, so it refused it.'
 const SKILL_UNCHECKED = 'lean-gate could not check this skill, so it refused it.'
 
+/** What `/lean` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerLean($: Engine, e: { args: string }) {
+  await ensureLoaded($)
+  const [typed = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
+  if (typed === 'demo') return { text: await demo($, raw) }
+  // The instruction-file audit: reads files, changes none, costs no tokens.
+  if (typed === 'audit') return { text: await runAudit($).catch((err: unknown) => `audit failed: ${String(err)}`) }
+  // `defer` and `front` read better for a built-in tool; they are `off` and `on`.
+  const sub = typed === 'defer' || typed === 'untrim' ? 'off' : typed === 'front' || typed === 'trim' ? 'on' : typed
+  if (typed === 'trim' || typed === 'untrim') {
+    // `/lean trim`, `/lean trim all`: every trim; `/lean trim PowerShell [all]`: one.
+    const tool = raw === '' || /^(all|everywhere|global|builtins)$/.test(raw) ? null : Object.keys(TRIMS).find(name => name.toLowerCase() === raw.toLowerCase())
+    if (tool === undefined) return { text: `No trim for "${raw}". Trims: ${Object.keys(TRIMS).join(', ')}.` }
+    const isEverywhere = /^(all|everywhere|global)$/.test(tool === null ? raw : scope) || repoRoot === null
+    const key = tool === null ? TRIM_GROUP : `trim:${tool}`
+
+    return { text: await setState($, key, sub === 'off' ? (isEverywhere ? 'off' : 'off-repo') : isEverywhere ? 'global' : 'repo') }
+  }
+  if (sub === 'on' || sub === 'off') {
+    const key = resolveKey(raw) ?? (typed === 'defer' || typed === 'front' ? resolveKey(`tool:${raw}`) : null)
+    if (key === null) return { text: `No group matches "${raw}". /lean list names them.` }
+    const isEverywhere = /^(all|everywhere|global)$/.test(scope) || repoRoot === null
+    const where: Where = sub === 'off' ? (isEverywhere ? 'off' : 'off-repo') : isEverywhere ? 'global' : 'repo'
+
+    return { text: await setState($, key, where) }
+  }
+  if (sub === 'list') return { text: listText() }
+
+  return { text: await openPane($) }
+}
+
 export const register: Feature = (on, _options, featureCtx) => {
   ctx = featureCtx
   on('session.start', {}, async ($, e, next) => {
@@ -1064,35 +1095,7 @@ export const register: Feature = (on, _options, featureCtx) => {
     return next({ ...e, context: [...(e.context ?? []), ...texts] })
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'lean' }, async ($, e) => {
-    await ensureLoaded($)
-    const [typed = '', raw = '', scope = ''] = e.args.trim().split(/\s+/)
-    if (typed === 'demo') return { text: await demo($, raw) }
-    // The instruction-file audit: reads files, changes none, costs no tokens.
-    if (typed === 'audit') return { text: await runAudit($).catch((err: unknown) => `audit failed: ${String(err)}`) }
-    // `defer` and `front` read better for a built-in tool; they are `off` and `on`.
-    const sub = typed === 'defer' || typed === 'untrim' ? 'off' : typed === 'front' || typed === 'trim' ? 'on' : typed
-    if (typed === 'trim' || typed === 'untrim') {
-      // `/lean trim`, `/lean trim all`: every trim; `/lean trim PowerShell [all]`: one.
-      const tool = raw === '' || /^(all|everywhere|global|builtins)$/.test(raw) ? null : Object.keys(TRIMS).find(name => name.toLowerCase() === raw.toLowerCase())
-      if (tool === undefined) return { text: `No trim for "${raw}". Trims: ${Object.keys(TRIMS).join(', ')}.` }
-      const isEverywhere = /^(all|everywhere|global)$/.test(tool === null ? raw : scope) || repoRoot === null
-      const key = tool === null ? TRIM_GROUP : `trim:${tool}`
-
-      return { text: await setState($, key, sub === 'off' ? (isEverywhere ? 'off' : 'off-repo') : isEverywhere ? 'global' : 'repo') }
-    }
-    if (sub === 'on' || sub === 'off') {
-      const key = resolveKey(raw) ?? (typed === 'defer' || typed === 'front' ? resolveKey(`tool:${raw}`) : null)
-      if (key === null) return { text: `No group matches "${raw}". /lean list names them.` }
-      const isEverywhere = /^(all|everywhere|global)$/.test(scope) || repoRoot === null
-      const where: Where = sub === 'off' ? (isEverywhere ? 'off' : 'off-repo') : isEverywhere ? 'global' : 'repo'
-
-      return { text: await setState($, key, where) }
-    }
-    if (sub === 'list') return { text: listText() }
-
-    return { text: await openPane($) }
-  })
+  on('command.run', { command: 'lean' }, async ($, e) => answerLean($, e))
 
 
   registerAuditPane(on)
