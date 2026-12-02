@@ -59,12 +59,25 @@ export const repoKey = (root: string): string => {
 // Module memory: what the features publish into this session's presence file. Only sessions listens; with it off a
 // publish is kept here and goes nowhere.
 const pubs: Record<string, unknown> = {}
-let listener: (() => void) | undefined
+let listener: ((isNow: boolean) => void | Promise<void>) | undefined
 
 export function publish(key: string, value: unknown): void {
   pubs[key] = value
   try {
-    listener?.()
+    void listener?.(false)
+  } catch {
+    // a listener's throw never reaches the publisher
+  }
+}
+
+/**
+ * A publish a peer must see soon (turf's touch): the listener writes the file now and this resolves once it has,
+ * where `publish` rides the next write, up to 15 s on.
+ */
+export async function publishNow(key: string, value: unknown): Promise<void> {
+  pubs[key] = value
+  try {
+    await listener?.(true)
   } catch {
     // a listener's throw never reaches the publisher
   }
@@ -74,8 +87,8 @@ export function published(): Readonly<Record<string, unknown>> {
   return pubs
 }
 
-/** The one listener (sessions marks its file dirty); a later call replaces it. */
-export function onPublish(fn: () => void): void {
+/** The one listener (sessions marks its file dirty, or writes it when `isNow`); a later call replaces it. */
+export function onPublish(fn: (isNow: boolean) => void | Promise<void>): void {
   listener = fn
 }
 
