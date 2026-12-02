@@ -2,7 +2,7 @@
 import type { CatalogEntry } from './levels'
 
 /** tare's version, from .claude-plugin/plugin.json (bump it there). */
-export const VERSION = '1.3.5'
+export const VERSION = '1.4.0'
 
 export const CATALOG: readonly CatalogEntry[] = [
   { name: 'usage-meter', id: 'usageMeter', title: 'Usage meter', level: 'core', blurb: 'cost in the status entry, /meter for the pane: a local ledger of every model call, cache keeper, receipts, budget stop.', options: ['monthlyBudgetUsd', 'handoverTokens', 'alertPercent', 'forecast', 'cacheAlertTokens', 'keeper', 'keeperGapPings', 'coldSendTokens', 'priceTags', 'receipts', 'stopTurnUsd', 'stopTurnCalls', 'priceOverrides', 'ledgerDir', 'reportDir'], shared: ['cacheTtl'], skills: [] },

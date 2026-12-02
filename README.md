@@ -7,9 +7,9 @@
 
 **See what every Claude Code call costs, then spend less of it.**
 
-[![Claude Code 2.1.308 or later](https://img.shields.io/badge/Claude%20Code-2.1.308%2B-d97757)](#requirements)
+[![Claude Code 2.1.332 or later](https://img.shields.io/badge/Claude%20Code-2.1.332%2B-d97757)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Version 1.3.5](https://img.shields.io/badge/version-1.3.5-555)](CHANGELOG.md)
+[![Version 1.4.0](https://img.shields.io/badge/version-1.4.0-555)](CHANGELOG.md)
 
 </div>
 
@@ -100,7 +100,7 @@ No overall saving is claimed: a before-and-after census of real sessions has not
 
 ## Requirements
 
-- **Claude Code 2.1.308 or later.** `/tare doctor` says if yours is older.
+- **Claude Code 2.1.332 or later.** `/tare doctor` says if yours is older.
 - **git** for radar, turf, shadow-undo and the commit counts in `/meter-report`. **gh**, signed in, is optional: radar uses it for the PR and CI, `/meter-report` for PR counts.
 - **Node** 24.22.1 or later (24.x) for `/meter backfill`, `/sdd install` and the repo scripts.
 - **Platform.** Built and checked on Windows 11. The terminal is checked; the desktop app in part ([what each check covers](docs/desktop-check-steps.md)). macOS and Linux are not checked yet. papercut's Windows rules (command length, Python encoding, PowerShell 5.1 syntax) fire only on Windows.

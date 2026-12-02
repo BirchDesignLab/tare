@@ -24,7 +24,7 @@ describe('findings', () => {
     expect(compareVersions('2.1.311', '2.1.308')).toBeGreaterThan(0)
     expect(compareVersions('2.1.308-dev.20260920', '2.1.308')).toBe(0)
     expect(compareVersions('2.1.99', '2.1.308')).toBeLessThan(0)
-    expect(engineFinding('2.1.330').level).toBe('ok')
+    expect(engineFinding('2.1.334').level).toBe('ok')
     expect(engineFinding('2.1.200')).toEqual({ level: 'fail', what: 'engine', text: `2.1.200 is older than ${MIN_ENGINE}, the oldest tare loads on: update Claude Code` })
     expect(engineFinding(undefined).level).toBe('warn')
   })
@@ -109,7 +109,7 @@ const machine = (on: On, m: Machine, store: Record<string, unknown> = {}): strin
   mock.store(on, { migrated: 1, ...store })
   mock.clock(on, { now: 1_792_700_000_000 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }))
+  on('session.version', () => ({ value: { version: '2.1.334', base: '2.1.334', builtAt: '2026-11-01T00:00:00Z' } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('env.get', (_, e) => ({ value: e.name === 'USERPROFILE' ? 'C:\\Users\\dev' : undefined }))
   on('settings.read', () => ({ value: { enabledPlugins: m.enabled } }))
@@ -151,7 +151,7 @@ test('/tare doctor on a sound machine: every line ok, the ledger probe written i
   const text = (await $.command.run(doctor)).text ?? ''
   expect(text.split('\n')).toEqual([
     `tare ${VERSION} doctor: all good.`,
-    `  ok   engine: 2.1.330 (tare needs ${MIN_ENGINE} or later)`,
+    `  ok   engine: 2.1.334 (tare needs ${MIN_ENGINE} or later)`,
     '  ok   features: level core; on: none',
     '  ok   gh: found and signed in (used by radar, off now)',
     '  ok   git: git version 2.47.0',

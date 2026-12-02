@@ -4,7 +4,11 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
-## [1.3.5] 2026-12-02: follow-ups from the desktop check
+## [1.4.0] 2026-12-02: follow-ups from the desktop check; needs Claude Code 2.1.332
+
+### Changed
+
+- **Needs Claude Code 2.1.332 or later** (was 2.1.308). fanout now hooks `agent.report`, and an older engine refuses to load a plugin that hooks an event it does not know: on 2.1.308 none of Tare loads. Update Claude Code before updating Tare. 2.1.332 is the oldest version the checks ran on with the hook; the version that added the event was not looked for. `/tare doctor`, the READMEs and CI's floor job say 2.1.332.
 
 ### Fixed
 

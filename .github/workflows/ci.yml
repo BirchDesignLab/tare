@@ -57,7 +57,7 @@ jobs:
         cli:
           - { label: pinned, version: 2.1.332 }
           - { label: latest, version: latest }
-          - { label: floor, version: 2.1.308 }
+          - { label: floor, version: 2.1.332 }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
