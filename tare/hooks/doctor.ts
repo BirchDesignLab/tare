@@ -11,10 +11,11 @@ import { PRICES_AS_OF } from './shared/prices'
 import { slash } from './shared/slash'
 
 /**
- * The oldest engine tare is known to load on: the features were written and tested against 2.1.308 (the type
- * declarations say so), and tare uses nothing newer.
+ * The oldest engine tare is known to load on. 2.1.332 since tare 1.4.0: fanout hooks `agent.report`, an event 2.1.308
+ * does not have, and an engine refuses a whole module that hooks an event it does not know. 2.1.332 is the oldest
+ * version the checks have run on with that hook; the version that added the event was not looked for.
  */
-export const MIN_ENGINE = '2.1.308'
+export const MIN_ENGINE = '2.1.332'
 
 /**
  * The marketplace the plugins tare replaced came from. Users may still have them installed, so the doctor looks for

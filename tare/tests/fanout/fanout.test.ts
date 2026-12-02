@@ -57,12 +57,15 @@ type W = {
   setTokens: (n: number) => void
   reply: (text: string) => void
   hold: () => { reached: Promise<void>; release: () => void }
+  /** The next Agent call goes to the background: its result is the launch notice, carrying this id. */
+  background: (agentId: string) => void
 }
 
 const world = (on: On, usageThrows = false): W => {
   let tokens = 10_000
   let replyText = 'done'
   let held: { reached: () => void; gate: Promise<void> } | undefined
+  let launch: string | undefined
   const w: W = {
     toasts: [],
     files: new Map(),
@@ -72,6 +75,9 @@ const world = (on: On, usageThrows = false): W => {
     },
     reply: t => {
       replyText = t
+    },
+    background: id => {
+      launch = id
     },
     hold: () => {
       let reached = (): void => {}
@@ -118,9 +124,16 @@ const world = (on: On, usageThrows = false): W => {
       h.reached()
       await h.gate
     }
+    if (launch !== undefined) {
+      const agentId = launch
+      launch = undefined
+      // What the engine hands back for a background agent (CLI 2.1.334): a notice, not the report.
+      return { result: { isAsync: true, status: 'async_launched', agentId, description: 'look' }, text: 'Async agent launched successfully.' } as never
+    }
     const text = replyText
     return { result: { status: 'completed', agentId: 'a1', content: [{ type: 'text', text }] }, text } as never
   })
+  on('agent.report', (_, e) => ({ text: e.text }))
   return w
 }
 
@@ -154,6 +167,41 @@ test('a return over the line gets one context line asking for a summary and a pa
   expect(r.context?.join('\n')).toContain('file path')
   w.reply('short')
   expect((await spawnText($)).context ?? []).toEqual([])
+})
+
+// The desktop app runs every agent in the background: the Agent call returns a launch notice at once and the report
+// comes later through agent.report. fanout sizes it there, by the id the notice carried.
+const REPORT = { subagentType: 'Explore', provider: { plugin: 'core', tier: 'core' }, status: 'completed' } as const
+const report = async ($: Engine, agentId: string, text: string, extra: object = {}): Promise<string | undefined> =>
+  ((await $.agent.report({ ...REPORT, agentId, text, ...extra } as never)) as { text?: string }).text
+
+test('a background agent: its report is sized when it arrives, with the row and the line; other reports pass untouched', solo('fanout'), async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  w.background('bg-1')
+  expect((await spawnText($)).context ?? []).toEqual([])
+  await settle()
+  expect(ledgerOf(w)?.returns ?? []).toEqual([])
+
+  const big = 'y'.repeat(30_000)
+  const told = await report($, 'bg-1', big)
+  expect(told).toStartWith(big)
+  expect(told).toContain('file path')
+  await settle()
+  expect(ledgerOf(w)?.returns).toEqual([expect.objectContaining({ type: 'Explore', tokens: 7500 })])
+
+  // Once: the same id again, an agent the Agent call already sized, and a subagent's report to its parent.
+  expect(await report($, 'bg-1', big)).toBe(big)
+  expect(await report($, 'a1', big)).toBe(big)
+  w.background('bg-2')
+  await spawnText($)
+  expect(await report($, 'bg-2', big, { parentAgentId: 'bg-1' })).toBe(big)
+  // A run that failed or was stopped is not a report to size.
+  w.background('bg-3')
+  await spawnText($)
+  expect(await report($, 'bg-3', big, { status: 'failed' })).toBe(big)
+  await settle()
+  expect(ledgerOf(w)?.returns).toHaveLength(1)
 })
 
 test('return warning 0: no line', solo('fanout', { returnWarnTokens: 0 }), async ($, on) => {

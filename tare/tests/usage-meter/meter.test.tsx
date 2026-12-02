@@ -275,14 +275,18 @@ describe('format and report', () => {
   })
 })
 
-const world = (on: On, files: Map<string, string>, statuses: string[], toasts: string[] = []) => {
+/** Where the session is: a test moves it by changing the fields. */
+type Where = { cwd: string; repo: { root: string; remote: null; internal: false; name: null } | null }
+const DEMO: Where = { cwd: 'C:\\git\\demo', repo: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }
+
+const world = (on: On, files: Map<string, string>, statuses: string[], toasts: string[] = [], where: Where = DEMO) => {
   mock.store(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.id', () => ({ value: 'sess-1' }))
-  on('session.cwd', () => ({ value: 'C:\\git\\demo' }))
-  on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
+  on('session.cwd', () => ({ value: where.cwd }))
+  on('session.repo', () => ({ value: where.repo }))
   on('session.version', () => ({ value: { version: '2.1.308' } }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: 'main\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
@@ -345,6 +349,34 @@ test('a model call is priced, shown and written to the ledger', solo('usage-mete
   expect(ledger.totals.calls).toBe(1)
   expect(ledger.byKind.main?.calls).toBe(1)
   expect(ledger.repo?.branch).toBe('main')
+})
+
+// The desktop app starts a session ahead of time in a spare folder (~/.claude/spares/spare-XXXX), not a repository,
+// and moves it to the project when the person picks one. The ledger was described once, at the start, so /meter named
+// the session after the spare folder and booked its spend to no repository.
+test('a session that started in a spare folder is described again once it has moved to the project', solo('usage-meter'), async ($, on) => {
+  const files = new Map<string, string>()
+  const clock = mock.clock(on, { now: OCT_22 })
+  const where: Where = { cwd: 'C:\\Users\\dev\\.claude\\spares\\spare-0lGnTX', repo: null }
+  world(on, files, [], [], where)
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn' as const, usage: { ...USAGE, model: 'claude-opus-5-5' } }
+  })
+
+  await $.session.start({ cwd: where.cwd, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  where.cwd = 'C:\\git\\demo'
+  where.repo = { root: 'C:\\git\\demo', remote: null, internal: false, name: null }
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 })
+  let read = await stream.next()
+  while (read.done !== true) read = await stream.next()
+  await clock.settle()
+  await clock.advance(15_000)
+
+  const ledger = JSON.parse(files.get('C:\\Users\\dev\\.claude\\usage-meter\\2026-10\\sess-1.json') ?? '{}') as Ledger
+  expect(ledger.cwd).toBe('C:/git/demo')
+  expect(ledger.repo).toEqual({ root: 'C:/git/demo', name: null, branch: 'main' })
 })
 
 test('a session with no model calls writes no ledger', solo('usage-meter'), async ($, on) => {

@@ -22,7 +22,7 @@ node scripts/pricing/sync.mjs --check
 .\scripts\typecheck-mod.ps1 tare
 ```
 
-CI runs the plugin's checks three times: on a pinned Claude Code version (`plugin (pinned)`, the gate), on the latest (`plugin (latest)`, advisory), and on 2.1.308, the oldest version Tare says it loads on (`plugin (floor)`). A red floor means the change uses an API that version lacks: keep to the older API, or raise the stated minimum in doctor and the READMEs. If only the latest one is red, the engine changed, not your pull request; say so in the description and carry on.
+CI runs the plugin's checks three times: on a pinned Claude Code version (`plugin (pinned)`, the gate), on the latest (`plugin (latest)`, advisory), and on 2.1.332, the oldest version Tare says it loads on (`plugin (floor)`). A red floor means the change uses an API that version lacks: keep to the older API, or raise the stated minimum in doctor and the READMEs. If only the latest one is red, the engine changed, not your pull request; say so in the description and carry on.
 
 - A feature lives in `tare/hooks/features/<name>/` and its tests in `tare/tests/<name>/`. How one is built, and the rules the engine enforces, are in [tare/hooks/features/README.md](tare/hooks/features/README.md).
 - Files marked as generated (`tare/hooks/catalog.ts`, `tare/types/index.d.ts`, the generated blocks of `tare/hooks/register.tsx` and `tare/.claude-plugin/plugin.json`, `tare/hooks/shared/prices.ts`) come from `node scripts/build/manifest.mjs`; never edit them by hand.

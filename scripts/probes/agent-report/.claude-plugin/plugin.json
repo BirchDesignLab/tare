@@ -1,0 +1,1 @@
+{ "name": "agent-report-probe", "version": "0.0.1", "description": "Check: when does agent.report fire, for a foreground and a background agent, and what does the Agent tool call return for each?" }

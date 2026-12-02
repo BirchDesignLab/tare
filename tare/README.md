@@ -1,6 +1,6 @@
 # tare
 
-One plugin for Claude Code, three levels: a usage meter, guards against waste, and tools for running a fleet of sessions. No server, no telemetry. Version 1.3.4; needs Claude Code 2.1.308 or later.
+One plugin for Claude Code, three levels: a usage meter, guards against waste, and tools for running a fleet of sessions. No server, no telemetry. Version 1.4.0; needs Claude Code 2.1.332 or later.
 
 The project's front page, with the measurements and the platform notes, is the [root README](../README.md).
 

@@ -248,6 +248,11 @@ export const composeCatalog = (features, shared = [], version = '0.0.0') =>
     'export const SHARED_OPTIONS: readonly { readonly name: string; readonly usedBy: readonly string[] }[] = [',
     ...shared.map(s => `  { name: ${q(s.field)}, usedBy: ${list(s.usedBy)} },`),
     ']',
+    '',
+    '/** Every option by the name the plugin gets it under, with its default: /tare lists the ones that differ. */',
+    'export const OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {',
+    ...Object.entries(composeOptions(features, [], shared)).map(([name, spec]) => `  ${name}: ${JSON.stringify(spec.default)},`),
+    '}',
     '// </generated>',
     '',
   ].join('\n')

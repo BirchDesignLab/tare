@@ -1,6 +1,7 @@
 // fanout: watches the main thread's subagent spawns. It counts agents out at once and per turn, keeps a ledger of how
 // many tokens each report brought back, warns once before a fan-out's reports would pass the context line, and notes
-// an oversized report. It never cuts or rewrites a report. Only a cap the user set refuses a spawn.
+// an oversized report. It never cuts a report; a background agent's oversized report gets the note added after its
+// own text, since nothing else carries a line to the main conversation there. Only a cap the user set refuses a spawn.
 import type { EngineInterface, ToolCallResult } from 'claude-code'
 
 import type { Ctx, Feature } from '../../shared/feature'
@@ -25,6 +26,9 @@ let rows: Row[] = []
 let started = 0
 let pathP: Promise<string | undefined> | undefined
 let saving: Promise<void> = Promise.resolve()
+/** Background agents launched from the main thread and not yet reported: id to subagent type. */
+const launched = new Map<string, string>()
+const MAX_LAUNCHED = 200
 
 /** This session's ledger file, worked out once per session; undefined when the session id cannot be read. */
 const ledgerPath = ($: Engine): Promise<string | undefined> =>
@@ -95,6 +99,16 @@ const measure = (r: ToolCallResult): number | undefined => {
   return tokensOf(text)
 }
 
+/**
+ * The id of an agent the call sent to the background: its result is the launch notice (`status: 'async_launched'`,
+ * the agent's id, no report); the report comes later through `agent.report` (seen on CLI 2.1.334). The desktop app
+ * runs every agent this way.
+ */
+const launchedId = (r: ToolCallResult): string | undefined => {
+  const res = r.result as { status?: unknown; agentId?: unknown } | undefined
+  return res?.status === 'async_launched' && typeof res.agentId === 'string' ? res.agentId : undefined
+}
+
 /** After a main-thread Agent call: the ledger row and the notes. Never throws; on any failure the result stands. */
 const afterReturn = async ($: Engine, type: string, r: ToolCallResult): Promise<ToolCallResult> => {
   try {
@@ -103,6 +117,12 @@ const afterReturn = async ($: Engine, type: string, r: ToolCallResult): Promise<
     if (pendingLine !== undefined) {
       lines.push(pendingLine)
       pendingLine = undefined
+    }
+    const id = launchedId(r)
+    if (id !== undefined) {
+      launched.set(id, type)
+      // An agent that never reports (the session ends first) must not be kept for ever.
+      if (launched.size > MAX_LAUNCHED) launched.delete(launched.keys().next().value as string)
     }
     const tokens = measure(r)
     if (tokens !== undefined) {
@@ -128,6 +148,7 @@ export const register: Feature = (on, options, ctx) => {
   started = 0
   pathP = undefined
   saving = Promise.resolve()
+  launched.clear()
 
   on('session.start', {}, async ($, e, next) => {
     const r = await next(e)
@@ -171,4 +192,19 @@ export const register: Feature = (on, options, ctx) => {
     log($, ctx, 'agent hook failed; spawn passed uncounted')
     return next(e)
   })
+
+  // A background agent's report, on its way to the main conversation: the ledger row, and the size note after the
+  // report's own text. Only an agent whose launch the Agent hook above saw, once; any other report passes as it is.
+  on('agent.report', {}, async ($, e, next) => {
+    const answered = await next(e)
+    const type = e.parentAgentId === undefined ? launched.get(e.agentId) : undefined
+    if (type === undefined) return answered
+    launched.delete(e.agentId)
+    if (e.status !== 'completed' || answered.consumed !== undefined) return answered
+    const tokens = tokensOf(answered.text)
+    rows = [...rows, { at: await nowOf($), type, tokens }].slice(-MAX_ROWS)
+    void save($)
+    if (cfg.returnWarnTokens <= 0 || tokens <= cfg.returnWarnTokens) return answered
+    return { ...answered, text: `${answered.text}\n\n${returnText(tokens, cfg.returnWarnTokens)}` }
+  }).catch(($, e, next) => next(e))
 }

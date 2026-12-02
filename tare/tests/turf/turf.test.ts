@@ -191,6 +191,16 @@ test('publish reaches the presence file: an Edit puts the path and its time unde
   expect(own(w).pub.turf).toEqual({ touched: { 'src/a.ts': NOW, 'README.md': NOW }, hits: 0 })
 })
 
+// A peer reads presence files at most 20 s stale. With the write also put off 15 s, an edit within about 35 s of a
+// peer's went unseen; a touch is what turf is for, so it goes to the file at once.
+test('a touch reaches the presence file at once, not with the next 15 s write', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on)
+  await $.session.start(START)
+  await edit($)
+  expect(own(w).pub.turf).toEqual({ touched: { 'src/a.ts': NOW }, hits: 0 })
+})
+
 test('a failed or refused write is not recorded; shell writes are checked, not recorded', turf(), async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)

@@ -109,9 +109,11 @@ async function start($: Engine, cwd: string): Promise<void> {
   path = `${await peersDir($)}/${startMonth}/${id}.json`
   isDirty = false
   await write($)
-  onPublish(() => {
+  onPublish(isNow => {
     change(p => ({ ...p, pub: { ...published() } }))
-    markDirty($)
+    if (!isNow) return markDirty($)
+    // The queued write, if any, finds nothing dirty and does nothing.
+    return guard($, who, 'write', () => write($))
   })
   if (!isBeating) {
     isBeating = true

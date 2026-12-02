@@ -8,7 +8,7 @@ import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code
 
 import type { Ctx, Feature } from '../../shared/feature'
 import { guard, log } from '../../shared/guard'
-import { publish, readPeers } from '../../shared/peers'
+import { publish, publishNow, readPeers } from '../../shared/peers'
 import { slash } from '../../shared/slash'
 import { status } from '../../shared/status'
 import { isReadOnlyCommand } from '../shadow-undo/classify'
@@ -153,7 +153,8 @@ async function record($: Engine, e: ToolCallInput): Promise<void> {
   const rel = t === null || file === undefined ? undefined : P.relPath(t, file)
   if (rel === undefined) return
   touched = P.touch(touched, rel, await $.clock.now())
-  share()
+  // At once: readers cache 20 s, and with the 15 s write delay on top a peer's edit went unseen for about 35 s.
+  await publishNow('turf', { touched: { ...touched }, hits })
 }
 
 export const register: Feature = (on, options, ctx) => {

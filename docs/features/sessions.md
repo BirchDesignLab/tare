@@ -43,7 +43,7 @@ Under tare in `/config`; the rows show while sessions is on.
 
 - One file per session: `<config>/tare/sessions/<YYYY-MM>/<session id>.json`, the month (UTC) the process started. A session writes only its own file; readers merge everyone's, this month and last, the newest per session id.
 - The file holds the session id, start and last-seen times, the folder, the work tree (`git rev-parse --show-toplevel`, one per worktree), the repo's main root, the branch, the turn state (running or idle, since when), context tokens from the engine's measure, and fields other Tare features publish (radar's PR and CI, a saved handoff's path). Prompt text only with `sessionsPrompts` on.
-- Written at once at session start and at its end; changes in between (a prompt you type, a turn starting or ending, a new context size, a published field) go in one write 15 seconds after the first. The branch and tree are read again at each turn's start.
+- Written at once at session start and at its end; changes in between (a prompt you type, a turn starting or ending, a new context size, a published field) go in one write 15 seconds after the first; turf's touch alone is written at once. The branch and tree are read again at each turn's start.
 - Other features read the files through `shared/peers.ts` (`readPeers`, kept 20 seconds); a feature puts its own fields in this session's file with `publish`.
 
 </details>

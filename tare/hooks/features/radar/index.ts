@@ -56,6 +56,9 @@ import {
   movesCwd,
   noteText1,
   parseGit,
+  botsArgv,
+  markBots,
+  parseBots,
   parsePr,
   parseRuns,
   prHeadBranch,
@@ -140,6 +143,8 @@ let notGithub = false
 let self = ''
 /** How gh is started: `gh`, or what RADAR_GH says (a gh outside PATH, or a stand-in for a live test). */
 let ghCmd: string[] = ['gh']
+/** Whether a login is a bot account, by GitHub's own word (see `botsArgv`); asked once per login. */
+const botByLogin = new Map<string, boolean>()
 
 /** Which provider the hosted side reads. `auto` starts on GitHub and moves to Azure DevOps when the remote is there. */
 let prov: ProviderId = 'github'
@@ -314,6 +319,22 @@ async function toAzure($: EngineInterface, g: Git): Promise<boolean> {
   return true
 }
 
+/**
+ * The PR with its bots' notes marked. An author not asked about yet costs one GraphQL call for the PR; the answer is
+ * kept by login for the life of the module. A call that fails leaves the authors unasked (a person, until it works).
+ */
+async function withBots($: EngineInterface, pr: Pr): Promise<Pr> {
+  const unasked = [...new Set(pr.notes.map(n => n.author))].filter(a => a !== '' && !botByLogin.has(a))
+  if (unasked.length > 0) {
+    const ran = await $.process.run(viaGh(botsArgv(pr.number)), { timeoutMs: 30_000 }).catch(() => null)
+    if (ran !== null && ran.exitCode === 0) {
+      const bots = new Set(parseBots(ran.stdout))
+      for (const a of unasked) botByLogin.set(a, bots.has(a))
+    } else log($, me, `gh api graphql (bots): ${ran === null ? 'did not run' : ran.stderr.trim().slice(0, 200)}`)
+  }
+  return markBots(pr, new Set([...botByLogin].filter(([, isOne]) => isOne).map(([login]) => login)))
+}
+
 async function pollGithub($: EngineInterface, g: Git): Promise<void> {
   const branch = g.branch ?? ''
   const oid = g.oid ?? ''
@@ -330,7 +351,7 @@ async function pollGithub($: EngineInterface, g: Git): Promise<void> {
     hostChecked()
   }
   const ran = await $.process.run(viaGh(GITHUB.prArgv(null, branch)), { timeoutMs: 30_000 })
-  let pr = null
+  let pr: Pr | null = null
   if (ran.exitCode === 0) pr = parsePr(ran.stdout)
   else {
     const why = ghFailure(ran.stderr)
@@ -347,6 +368,7 @@ async function pollGithub($: EngineInterface, g: Git): Promise<void> {
       return
     }
   }
+  if (pr !== null) pr = await withBots($, pr)
   let runs: Remote['runs'] = []
   if (pr === null) {
     const r = await $.process.run(viaGh(GITHUB.runsArgv(null, branch, oid)), { timeoutMs: 30_000 })
@@ -846,6 +868,7 @@ export async function answerRadar($: EngineInterface, e: { args: string }) {
 }
 
 export const register: Feature = (on, options, ctx) => {
+  botByLogin.clear()
   me = ctx
   cfg = configOf(options)
   reset()

@@ -337,6 +337,45 @@ const noteKey = (n: Note): string => `${n.author} ${n.at} ${n.kind}`
 /** A bot account's login (github-actions[bot], a coverage bot): its comments never start a turn on their own. */
 export const isBot = (author: string): boolean => author.toLowerCase().endsWith('[bot]')
 
+const BOTS_QUERY =
+  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){' +
+  'comments(last:100){nodes{author{__typename login}}} reviews(last:100){nodes{author{__typename login}}}}}}'
+
+/**
+ * Which authors of a PR's comments and reviews are bots, as a JSON list of logins. `gh pr view --json comments,reviews`
+ * names a bot by its bare login (`github-actions`) with nothing to tell it from a person (gh 2.96.0); the author's
+ * GraphQL type does. gh fills `{owner}` and `{repo}` from the folder's repository.
+ */
+export const botsArgv = (number: number): string[] => [
+  'gh',
+  'api',
+  'graphql',
+  '-F',
+  'owner={owner}',
+  '-F',
+  'name={repo}',
+  '-F',
+  `number=${number}`,
+  '-f',
+  `query=${BOTS_QUERY}`,
+  '--jq',
+  '[.data.repository.pullRequest|(.comments.nodes+.reviews.nodes)[]|select(.author.__typename=="Bot")|.author.login]|unique',
+]
+
+/** The logins `botsArgv` printed; anything else is none. */
+export const parseBots = (out: string): string[] => {
+  try {
+    const j = JSON.parse(out) as unknown
+    return Array.isArray(j) ? j.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** The PR with each bot's notes under its login as GitHub's REST API spells it (`github-actions[bot]`), which `isBot` reads. */
+export const markBots = (pr: Pr, bots: ReadonlySet<string>): Pr =>
+  bots.size === 0 ? pr : { ...pr, notes: pr.notes.map(n => (bots.has(n.author) ? { ...n, author: `${n.author}[bot]` } : n)) }
+
 const noteText = (n: Note): string =>
   n.kind === 'comment'
     ? `${n.author} commented`
