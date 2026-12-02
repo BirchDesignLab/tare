@@ -3,5 +3,5 @@
   "title": "SDD kit",
   "level": "fleet",
   "order": 100,
-  "blurb": "subagent-driven development workflows: sdd-task, sdd-wave, branch-review."
+  "blurb": "spec-driven development workflows: sdd-task, sdd-wave, branch-review."
 }

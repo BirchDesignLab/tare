@@ -19,6 +19,8 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ### Changed
 
+- CI moves to Node 24 actions: `actions/checkout@v7` and `actions/setup-node@v7` (both run on node24; v4 targeted the deprecated Node 20).
+- "sdd" is spelled out as spec-driven development (it was misnamed), in the docs, the feature blurb, the workflow text and the banner. The id, commands and workflow names are unchanged. Version 1.6.1.
 - The cache cools for the last 10 minutes of a 1h cache and the last 2 minutes of a 5m cache (it was 10 for both in the look, and 90 seconds for a 5m cache in the band), so a 5m cache can be warm. One helper (`shared/scale.ts`) serves the band, the clock and the look.
 - Button words are the same everywhere: **Hand off · $**, **Keep warm · $**, **Let it cool**, **Compact**, **Meter**. "Let it go" and "Let go" are gone, and the switchboard says `cache 38m`, not `warm 38m`.
 - The turn receipt is a terminal line only; the desktop has the spinner's suffix and the right-click price.

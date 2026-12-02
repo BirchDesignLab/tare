@@ -2,7 +2,7 @@
 import type { CatalogEntry } from './levels'
 
 /** tare's version, from .claude-plugin/plugin.json (bump it there). */
-export const VERSION = '1.6.0'
+export const VERSION = '1.6.1'
 
 export const CATALOG: readonly CatalogEntry[] = [
   { name: 'look', id: 'look', title: 'Look', level: 'core', blurb: 'optional looks for the desktop and mobile apps: Balance, Meniscus, Thermal; /tare theme. The default is the app\'s own look.', options: ['theme'], shared: [], skills: [] },
@@ -21,7 +21,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   { name: 'inbox-batcher', id: 'inboxBatcher', title: 'Inbox batcher', level: 'fleet', blurb: 'for a manager session with lanes: holds peer messages and delivers one digest; /inbox.', options: ['holdMinutes', 'maxHeld', 'checkSends'], shared: [], skills: [] },
   { name: 'board', id: 'board', title: 'Board', level: 'fleet', blurb: 'an append-only board per repository: each session posts status, asks and rulings to its own file; /board and two deferred tools read them merged.', options: ['files'], shared: [], skills: [] },
   { name: 'fleet-skills', id: 'fleetSkills', title: 'Fleet skills', level: 'fleet', blurb: 'the lean-sessions skills: manager, lane and planner briefs, lane messages, handoff templates.', options: [], shared: [], skills: ['lean-manager', 'lean-handoff', 'lean-lane-brief', 'lean-lane-message', 'lean-planner-brief'] },
-  { name: 'sdd', id: 'sdd', title: 'SDD kit', level: 'fleet', blurb: 'subagent-driven development workflows: sdd-task, sdd-wave, branch-review.', options: [], shared: [], skills: [] },
+  { name: 'sdd', id: 'sdd', title: 'SDD kit', level: 'fleet', blurb: 'spec-driven development workflows: sdd-task, sdd-wave, branch-review.', options: [], shared: [], skills: [] },
   { name: '_probe', id: 'probe', title: 'Probe', level: 'manual', blurb: 'a placeholder feature the tests turn on to prove conditional registration.', options: ['label'], shared: [], skills: [] },
 ]
 

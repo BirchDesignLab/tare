@@ -1,7 +1,7 @@
 export const meta = {
   name: 'sdd-task',
   description: 'Implement one plan task with TDD, review it (one reviewer: spec, quality and critic lenses), rule, fix and gate it to a clean head',
-  whenToUse: 'Running one task of an implementation plan on a branch in place of hand-dispatched subagent-driven development',
+  whenToUse: 'Running one task of an implementation plan on a branch in place of hand-dispatched spec-driven development',
   phases: [
     { title: 'Implement', detail: 'implementer builds the task from its brief with TDD and commits' },
     { title: 'Rule', detail: 'ruler decides implementer concerns, plan-mandated or contested findings and items the checker could not settle' },
