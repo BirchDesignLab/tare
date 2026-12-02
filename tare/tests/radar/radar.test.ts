@@ -196,6 +196,8 @@ describe('watch', () => {
 
 type World = {
   argvs: string[][]
+  /** The accounts GitHub says are bots (GraphQL `__typename: Bot`); `gh pr view` gives their logins bare. */
+  bots: string[]
   statuses: (string | undefined)[]
   submits: string[]
   notifies: string[]
@@ -243,6 +245,7 @@ const world = (
 ): World => {
   const w: World = {
     argvs: [],
+    bots: [],
     statuses: [],
     submits: [],
     notifies: [],
@@ -339,6 +342,7 @@ const world = (
         w.killGh = () => reject(new Error('process timed out after 20000 ms'))
       })
     if (gh === 'offline') return fail('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
+    if (argv[1] === 'api' && argv[2] === 'graphql') return ok(JSON.stringify(w.bots))
     if (argv[1] === 'api') return gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
     if (argv[1] === 'run') return ok(JSON.stringify(runs.map(r => ({ databaseId: r.id, name: r.name, status: r.status, conclusion: r.conclusion, headSha: r.headSha, url: r.url, createdAt: r.createdAt }))))
@@ -542,11 +546,14 @@ test('no wake-up while the context is over wakeContextK; under it, the waiting n
 test("a bot's comment on the staked PR starts no turn; it rides beside the next prompt", solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = world(on)
+  // As gh gives them: `gh pr view --json comments,reviews` names a bot by its bare login, with no [bot] and no flag
+  // (seen on a live PR, gh 2.96.0); only the GraphQL author type says it is one.
+  w.bots = ['github-actions', 'codecov']
   w.setPr(pr({ checks: [check('test', 'pass')] }))
   await $.session.start(START)
   await clock.advance(5_000)
   await userTurn($, w, 't1', PUSH)
-  w.setPr(pr({ checks: [check('test', 'pass')], notes: [{ author: 'github-actions[bot]', at: iso(T0 + 60_000), kind: 'comment' }] }))
+  w.setPr(pr({ checks: [check('test', 'pass')], notes: [{ author: 'github-actions', at: iso(T0 + 60_000), kind: 'comment' }] }))
   await clock.advance(10 * 60_000)
   expect(w.submits).toEqual([])
   expect(w.notifies).toEqual([])
@@ -557,8 +564,8 @@ test("a bot's comment on the staked PR starts no turn; it rides beside the next 
     pr({
       checks: [check('test', 'pass')],
       notes: [
-        { author: 'github-actions[bot]', at: iso(T0 + 60_000), kind: 'comment' },
-        { author: 'codecov[bot]', at: iso(T0 + 11 * 60_000), kind: 'comment' },
+        { author: 'github-actions', at: iso(T0 + 60_000), kind: 'comment' },
+        { author: 'codecov', at: iso(T0 + 11 * 60_000), kind: 'comment' },
         { author: 'bob', at: iso(T0 + 11 * 60_000), kind: 'comment' },
       ],
     }),
