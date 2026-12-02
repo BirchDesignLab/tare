@@ -1,90 +1,55 @@
-// Balance: a watchmaker's balance. STUB: a neutral palette, a still color ground, no sound, no style, and a quiet plain scene.
-// Fill in this folder only. The contract is ../README.md; tests/look/themes.test.ts runs it against this theme.
+// Balance: a watchmaker's balance. Brass on black lacquer by night, blued steel on white enamel by day, one red for the
+// line. The backdrop is a great dial (context against the 300k line), a balance wheel and a power reserve (the cache),
+// and a lamp. Its words, sound and message style are in this folder; the contract is ../README.md.
 
 import type { ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from '../../make-colors.js'
 import { altText } from '../../text'
-import type { BackdropSurface, LookState, LookTheme, Mode, Palette } from '../../types'
-
-const LIGHT: Palette = {
-  ground: '#f2f2f0',
-  card: '#fafaf8',
-  ink: '#1c1c1a',
-  inkSoft: '#3d3d3a',
-  inkMuted: '#5c5c58',
-  hair: '#cfcfca',
-  accent: '#2f5d8c',
-  warm: '#a86f14',
-  cooling: '#6a7f8f',
-  cold: '#4f6f8c',
-  danger: '#b3392f',
-  good: '#4e7d3a',
-}
-
-const DARK: Palette = {
-  ground: '#161614',
-  card: '#1f1f1d',
-  ink: '#ecece8',
-  inkSoft: '#c9c9c3',
-  inkMuted: '#a3a39c',
-  hair: '#3a3a36',
-  accent: '#7fa6d1',
-  warm: '#d9a441',
-  cooling: '#9fb3c2',
-  cold: '#8fb4d9',
-  danger: '#e0574a',
-  good: '#8fbf7a',
-}
-
-const palette = (mode: Mode): Palette => (mode === 'light' ? LIGHT : DARK)
+import type { BackdropSurface, LookState, LookTheme } from '../../types'
+import { DEFINITION, palette } from './palette'
+import { buildScene } from './scene'
+import { STYLE, soundFor } from './sound'
 
 let colors: ThemeSetArgs['colors']
 
-/** The same two palettes through `makeColors`, once. */
+/** Both modes through `makeColors`, once. */
 const colorsOf = (): ThemeSetArgs['colors'] => {
-  colors ??= makeColors({
-    label: 'Balance',
-    roles: { accent: LIGHT.accent, danger: LIGHT.danger, success: LIGHT.good, warning: LIGHT.warm, pro: '#6d4f94' },
-    light: {
-      gray: {
-        anchors: {
-          'surface-0': LIGHT.ground,
-          'surface-1': LIGHT.card,
-          'surface-2': LIGHT.card,
-          'text-primary': LIGHT.ink,
-          'text-secondary': LIGHT.inkSoft,
-          'text-muted': LIGHT.inkMuted,
-        },
-      },
-    },
-    dark: {
-      roles: { accent: DARK.accent, danger: DARK.danger, success: DARK.good, warning: DARK.warm },
-      gray: {
-        anchors: {
-          'surface-0': DARK.ground,
-          'surface-1': DARK.card,
-          'surface-2': DARK.card,
-          'surface-3': DARK.card,
-          'text-primary': DARK.ink,
-          'text-secondary': DARK.inkSoft,
-          'text-muted': DARK.inkMuted,
-        },
-      },
-    },
-  }).theme
+  colors ??= makeColors(DEFINITION).theme
 
   return colors
 }
 
-// A still ground, no scene: nothing moves, nothing is drawn by `backdrop` below until a scene is named here.
-const themeArgs = (_state: LookState): ThemeSetArgs => ({ colors: colorsOf(), backdrop: { color: 'surface-0' } })
+const themeArgs = (state: LookState): ThemeSetArgs => ({
+  colors: colorsOf(),
+  backdrop: { scene: 'balance', glass: false },
+  sound: soundFor(state.warmth === 'cold'),
+  style: STYLE,
+})
 
-// Percent geometry, no `slice`: a finished still frame. The words are the Svg's `alt`.
+/**
+ * The context after each of the last calls, in thousands, when the state carries them (an optional `calls` list of
+ * tokens, newest last). The contract's `LookState` has no such list yet, so until it does the scene shows the one pip
+ * it has: the current call.
+ */
+const callsOf = (state: LookState): readonly number[] => {
+  const calls = (state as LookState & { calls?: readonly number[] }).calls
+
+  if (!Array.isArray(calls) || calls.length === 0) return [state.ctx / 1000]
+
+  return calls.slice(-9).map(v => v / 1000)
+}
+
 const backdrop = (state: LookState, _surface: BackdropSurface) => ({
   type: 'Svg' as const,
   props: {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><rect width="100" height="100" fill="${palette(state.mode).ground}"/></svg>`,
+    source: buildScene({
+      ctxK: state.ctx / 1000,
+      over: state.over,
+      warmth: state.warmth,
+      minutes: state.warmth === 'cold' ? 0 : state.minutesToCold,
+      calls: callsOf(state),
+    }),
     alt: altText(state),
   },
 })
