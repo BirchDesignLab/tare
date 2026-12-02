@@ -65,7 +65,7 @@ async function peersHere($: Engine, t: string): Promise<ReturnType<typeof P.tree
   return here
 }
 
-/** The person's pick; undefined when dismissed or nobody can be asked (-p, a background run). */
+/** The person's pick; options go safe choice first (the desktop app answers an ask unseen with the first one). Undefined when dismissed or nobody can be asked (-p, a background run). */
 async function askPerson($: Engine, question: string, options: string[]): Promise<string | undefined> {
   try {
     return await $.ui.ask(question, { header: 'Turf', options })
@@ -85,7 +85,7 @@ function once(key: string, line: string): Decision {
 async function decidePath($: Engine, h: Hit, now: number, isShell: boolean): Promise<Decision> {
   const key = `path:${h.rel.toLowerCase()}`
   if (cfg.edits === 'note' || passed.has(key)) return once(key, P.pathNote(h, now))
-  const pick = await askPerson($, P.pathQuestion(h, now), [ANYWAY, SKIP])
+  const pick = await askPerson($, P.pathQuestion(h, now), [SKIP, ANYWAY])
   if (pick === ANYWAY) {
     passed.add(key)
     return once(key, P.pathNote(h, now))
@@ -102,7 +102,7 @@ async function decideGit($: Engine, g: GitRisk, here: ReturnType<typeof P.treePe
   if (peer === undefined) return NONE
   const more = here.length - 1
   if (cfg.git === 'note' || passed.has(key)) return once(key, P.gitNote(g, peer, more))
-  const pick = await askPerson($, P.gitQuestion(g, peer, more), [RUN, DONT])
+  const pick = await askPerson($, P.gitQuestion(g, peer, more), [DONT, RUN])
   if (pick === RUN) {
     passed.add(key)
     return once(key, P.gitNote(g, peer, more))
