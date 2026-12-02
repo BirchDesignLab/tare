@@ -66,7 +66,7 @@ Results are kept in Tare's store by check and by surface (terminal or desktop, f
 
 | Finding | What it checks |
 |---|---|
-| engine | Claude Code's version against 2.1.332, the oldest Tare loads on |
+| engine | Claude Code's version against 2.1.331, the oldest Tare loads on |
 | features | The level, the features on, and any that failed to register |
 | gh | Found and signed in; a warning only while radar is on |
 | git | Found; radar, shadow-undo and the usage report need it |

@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.4.1] 2026-12-02: the minimum Claude Code is 2.1.331, the stable release
+
+### Fixed
+
+- `/tare doctor` failed every install on the stable Claude Code: 1.4.0 stated a minimum of 2.1.332, the version CI is pinned to, which is ahead of the stable release (2.1.331). Tare 1.4.0 loads and runs on 2.1.331; only doctor's engine line was wrong. The stated minimum (doctor, the READMEs, CI's floor job) is now 2.1.331.
+
 ## [1.4.0] 2026-12-02: follow-ups from the desktop check; needs Claude Code 2.1.332
 
 ### Changed
