@@ -4,6 +4,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.3.3] 2026-12-02: turf asks the safe question first
+
+### Fixed
+
+- turf: its asks listed the risky choice first (Run, Change it anyway). The Claude desktop app answers a plugin's ask without showing it, with the first option, so `git stash` ran and took a live peer's uncommitted work. The safe choice is now first (Don't run, Skip), so an unseen answer refuses. What each pick does is unchanged.
+- turf: a `cd` partway through a chain (`cp a b && cd /c/git/other && git fetch`) was missed, so git in another repository was checked against this tree's peers. The last `cd`, `pushd` or `Set-Location` before the first git word now names the folder; `git -C` still wins for its own command, and a `cd` after the git command changes nothing.
+
+### Changed
+
+- Docs: turf's page says ask mode can only be set in user settings and that the desktop app does not show the ask, so it is not a guard there yet. The turf-ask probe no longer writes project settings (they are ignored for plugin options) and says to set the options in user settings. Desktop check steps: the condense recipe is a passing `node --test` run of 80 empty tests (`claude plugin test tare` is too big for condense), and the fanout row notes that background agents are skipped in the desktop app.
+
 ## [1.3.2] 2026-12-01: turf leaves other repositories alone
 
 ### Fixed

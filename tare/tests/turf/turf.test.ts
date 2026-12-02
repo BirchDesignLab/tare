@@ -45,6 +45,8 @@ type World = {
   files: Map<string, string>
   ran: string[]
   asked: string[]
+  /** The option labels of each ask, in the order shown. */
+  options: string[][]
   toasts: string[]
   status: (string | undefined)[]
   /** Tools the engine refuses. */
@@ -56,7 +58,7 @@ type World = {
 /** `answer`: the person's pick, or null for nobody to ask. */
 const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => null): World => {
   forgetPeers()
-  const w: World = { files: new Map(), ran: [], asked: [], toasts: [], status: [], refuse: new Set(), boom: false }
+  const w: World = { files: new Map(), ran: [], asked: [], options: [], toasts: [], status: [], refuse: new Set(), boom: false }
   for (const p of peers) w.files.set(`${ROOT}/2026-12/${p.sessionId}.json`, JSON.stringify(p))
   mock.store(on, { welcomed: ['sessions', 'turf'] })
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
@@ -98,6 +100,7 @@ const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => n
     if (e.tool === 'AskUserQuestion') {
       const question = e.questions[0]?.question ?? ''
       w.asked.push(question)
+      w.options.push((e.questions[0]?.options ?? []).map(o => (typeof o === 'string' ? o : o.label)))
       const pick = answer()
       return pick === null ? { deny: 'nobody to ask' } : { result: { questions: e.questions, answers: { [question]: pick } } }
     }
@@ -302,6 +305,15 @@ test('edits ask: Skip refuses; nobody to ask refuses once, the retry on that pat
   expect(w.ran.filter(t => t === 'Edit')).toHaveLength(1)
 })
 
+test('ask lists the safe choice first: an answer given unseen picks the first option, and that refuses', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(3 * MINUTE)], () => 'x')
+  await $.session.start(START)
+  await edit($)
+  await bash($, 'git stash')
+  expect(w.options).toEqual([['Skip', 'Change it anyway'], ["Don't run", 'Run']])
+})
+
 test('a throw inside turf fails open: the call runs', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {
   mock.clock(on, { now: NOW })
   const w = world(on, [toucher(3 * MINUTE)])
@@ -323,6 +335,18 @@ describe('the folder a shell command works in', () => {
     expect(shellDir('pushd ../other && git stash', TREE)).toBe('C:/git/other')
     expect(shellDir('cd src && git stash', TREE)).toBe(`${TREE}/src`)
     expect(shellDir('git -C C:/git/other stash', TREE)).toBe('C:/git/other')
+  })
+
+  test('a cd partway through a chain, before the first git word, names the folder; one after it does not', solo('turf'), () => {
+    expect(shellDir('cp a b && node -e "x" && cd /c/git/other && git fetch && git switch -c x', TREE)).toBe('C:/git/other')
+    expect(shellDir('cd /c/git/one; echo hi || cd /c/git/two && git stash', TREE)).toBe('C:/git/two')
+    expect(shellDir('echo "a && b" && cd /c/git/other && git stash', TREE)).toBe('C:/git/other')
+    expect(shellDir('git stash && cd /c/git/other && git status', TREE)).toBeNull()
+    expect(shellDir('cp a b && git fetch && cd /c/git/other', TREE)).toBeNull()
+    expect(shellDir('cp a b && cd src && git stash', TREE)).toBe(`${TREE}/src`)
+    expect(inTree(TREE, shellDir('make && cd src/lib && git stash', TREE) ?? '')).toBe(true)
+    expect(shellDir('cd /c/git/other && git -C ../third stash', TREE)).toBe('C:/git/third')
+    expect(shellDir('cd /c/git/other && git -C C:/git/third stash', TREE)).toBe('C:/git/third')
   })
 
   test('inTree: the tree itself or below it, any case', solo('turf'), () => {

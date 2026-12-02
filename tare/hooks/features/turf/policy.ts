@@ -46,18 +46,59 @@ const normalize = (p: string): string => {
 
 const isAbsolute = (p: string): boolean => /^(?:[A-Za-z]:\/|\/)/.test(p)
 
+/** The links of a command line, split at `&&`, `;` and `||` outside quotes. */
+const links = (command: string): string[] => {
+  const out: string[] = []
+  let cur = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] ?? ''
+    if (quote !== '') {
+      if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") {
+      quote = c
+    } else if (c === ';' || ((c === '&' || c === '|') && command[i + 1] === c)) {
+      out.push(cur)
+      cur = ''
+      if (c !== ';') i++
+      continue
+    }
+    cur += c
+  }
+  out.push(cur)
+  return out
+}
+
+const CD = /^\s*(?:cd(?:\s+\/d)?|pushd|Set-Location(?:\s+-(?:Literal)?Path)?|sl)\s+(["']?)([^"';&|]+?)\1\s*$/i
+const GIT = /(?:^|[\s(])git(?:\.exe)?(?:\s|$)/i
+const GIT_C = /(?:^|[\s(])git\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/
+
 /**
- * The folder a shell command's git runs in, when it is not the session's: a leading `cd`, `pushd` or `Set-Location`
- * chained with `&&`, `;` or `||`, or `git -C <dir>`; resolved against `cwd`. Null: none named, the session's folder.
+ * The folder a shell command's git runs in, when it is not the session's: the last `cd`, `pushd` or `Set-Location`
+ * before the first git word (links split at `&&`, `;` or `||`), or that git command's own `-C <dir>`; resolved against
+ * `cwd`. With no git word, only a leading run of directory changes counts. Null: none named, the session's folder.
  * A command that works in another repository says nothing about this tree's peers.
  */
 export const shellDir = (command: string, cwd: string): string | null => {
-  const lead = /^\s*(?:cd(?:\s+\/d)?|pushd|Set-Location(?:\s+-(?:Literal)?Path)?|sl)\s+(["']?)([^"';&|]+?)\1\s*(?:&&|;|\|\|)/i.exec(command)
-  const gitC = /(?:^|[\s;&|(])git\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command)
-  const raw = lead?.[2] ?? gitC?.[1] ?? gitC?.[2] ?? gitC?.[3]
-  if (raw === undefined || raw.trim() === '') return null
-  const dir = slash(raw.trim())
-  return normalize(isAbsolute(dir) ? dir : `${slash(cwd).replace(/\/+$/, '')}/${dir}`)
+  const chain = links(command)
+  const hasGit = chain.some(l => GIT.test(l))
+  const into = (from: string, raw: string): string => {
+    const dir = slash(raw.trim())
+    return normalize(isAbsolute(dir) ? dir : `${from.replace(/\/+$/, '')}/${dir}`)
+  }
+  let dir: string | null = null
+  for (const link of chain) {
+    const from = dir ?? slash(cwd)
+    const cd = CD.exec(link)?.[2]
+    if (cd !== undefined && cd.trim() !== '') {
+      dir = into(from, cd)
+    } else if (GIT.test(link)) {
+      const c = GIT_C.exec(link)
+      const raw = c?.[1] ?? c?.[2] ?? c?.[3]
+      return raw === undefined || raw.trim() === '' ? dir : into(from, raw)
+    } else if (!hasGit) break
+  }
+  return dir
 }
 
 /** The map with `rel` touched at `at` and moved last; past `max` paths the oldest go. */
