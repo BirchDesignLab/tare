@@ -15,7 +15,7 @@ const lines: string[] = []
 let tried = false
 
 export const register: Register = on => {
-  on('command.run', { command: 'kickearly' }, async ($, e) => $.command.run({ command: 'ownprobe', args: 'from-early-hook' })).catch(($, e, next, err) => ({ text: `early hook failed: ${String(err)}` }))
+  on('command.run', { command: 'kickearly' }, async ($, e) => $.command.run({ command: 'ownprobe', args: 'from-early-hook' })).catch(() => ({ text: 'early hook failed' }))
 
   on('ui.render', { component: 'Pane', requestId: 'own-early' }, async ($, e) => {
     const { Box, Button } = $.ui.resolve(e)
