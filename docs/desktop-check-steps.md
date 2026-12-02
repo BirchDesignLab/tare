@@ -25,7 +25,7 @@ A look is judged in four states, which `/tare theme demo` forces so no real 300k
 8. **Band at rest: the context gauge** (no Show): after a turn, the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red and a pip for each recent call, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`. **Meter** opens the pane. In a terminal the gauge is text.
 9. **Cache clock beside the prompt** (no Show): after a turn on a context over 20k, `cache 52m` over `next $0.11` beside the prompt box. The clock counts down by itself; within the last 10 minutes of a 1h cache (the last 2 of a 5m one) it reads `cache 3:39` over `cold $2.10`. Nothing shows while a turn runs.
 10. **Tool-row weight chip** (no Show): ask Claude to read a big file. Its row carries a weight such as `7.8k` from 5k tokens up, and no price. An agent's row says `report 2.4k`.
-11. **Right-click, What did this cost?** (no Show, desktop app): right-click a reply: a row `What did this cost?` with `≈ $0.31 · 9 calls · 205k read from cache` under it. Pressing it opens the Meter.
+11. **Right-click, What did this cost?** (no Show, desktop app): right-click a reply: a row `What did this cost?` with `Last turn: ≈ $0.31 · 9 calls · 205k read from cache` under it (main-thread calls only). Pressing it opens the Meter.
 12. **Spinner suffix** (no Show): while a turn runs, the spinner keeps Claude Code's own word and ends `· 9 calls · $0.31 this turn`.
 13. **Over-the-line row, Hand off · $ and Compact**: `332k · 32k past the line`, `(demo)`, **Hand off · $…** (when handoff is on), **Compact**, **Hide**. Hand off: toast `demo: would …`, row gone, the gauge back.
 14. **Cooling row, Keep warm · $ and Let it cool**: `Cache cools in …`, `(cold $…)`, **Keep warm · $…**, **Hand off · $…** (when handoff is on), **Let it cool**. The countdown ticks. Each: toast, row gone (Show again for the other).
@@ -54,7 +54,7 @@ A look is judged in four states, which `/tare theme demo` forces so no real 300k
 
 ## sessions
 
-31. **Sessions pane, Live and Recent with resume lines** (`/sessions demo pane`): sample sessions under Live (this one first), and under Recent a line like `cd C:/git/demo; claude --resume <id>`, `(demo)`. Refresh is safe. Under Live the most urgent comes first (past the line, then a cooling cache, then the rest); the sample's lane-b has **Open**, lane-a **Keep warm · $** and **Let it cool**, and a gauge shows on each row in the desktop app. A press toasts `demo: …`.
+31. **Sessions pane, Live and Recent with resume lines** (`/sessions demo pane`): sample sessions under Live (this one first), and under Recent a line like `cd C:/git/demo; claude --resume <id>`, `(demo)`. Refresh is safe. Under Live the most urgent comes first (past the line, then a cooling cache, then the rest); the sample's lane-b has **Open** (copies the resume line; a live session opens in its own window, and Open never types into the prompt), lane-a **Keep warm · $** and **Let it cool**, and a gauge shows on each row in the desktop app. A press toasts `demo: …`.
 32. **`/sessions` pane with this session and its peers**: this session under Live, with its folder, branch and context; any other live session on the machine. Recent lists up to 12.
 
 ## radar

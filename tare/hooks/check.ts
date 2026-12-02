@@ -90,7 +90,7 @@ export const CHECKS: readonly Check[] = [
   look('usage-meter', 'meter', 'gauge', 'Band at rest: the context gauge', 'send a prompt: the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`; an alarm row (the demo rows below) takes its place'),
   look('usage-meter', 'meter', 'beside', 'Cache clock beside the prompt', 'after a turn on a context over 20k: `cache 52m` over `next $0.11` beside the prompt box; the clock counts down by itself, and within the last 10 minutes of the cache (2 on a 5m cache) it reads `cache 3:39` over `cold $2.10`'),
   look('usage-meter', 'meter', 'chip', 'Tool-row weight chip', 'ask Claude to read a big file: its row carries a weight such as `7.8k` from 5k tokens up, and never a price'),
-  look('usage-meter', 'meter', 'menu', 'Right-click: What did this cost?', 'right-click a reply (desktop app): a row `What did this cost?` with `≈ $0.31 · 9 calls · 205k read from cache` under it'),
+  look('usage-meter', 'meter', 'menu', 'Right-click: What did this cost?', 'right-click a reply (desktop app): a row `What did this cost?` with `Last turn: ≈ $0.31 · 9 calls · 205k read from cache` under it (main-thread calls only)'),
   look('usage-meter', 'meter', 'spinner', 'Spinner suffix', "while a turn runs the spinner keeps the engine's own word and ends `· 9 calls · $0.31 this turn`"),
   ...demos('usage-meter', 'meter', meterDemos),
   open('usage-meter', 'meter', 'pane', '/meter pane and switchboard buttons'),
@@ -105,7 +105,7 @@ export const CHECKS: readonly Check[] = [
   ...demos('tiering-guard', 'tiering', tieringDemos),
 
   ...demos('sessions', 'sessions', sessionsDemos),
-  open('sessions', 'sessions', 'open', '/sessions pane with this session and its peers'),
+  open('sessions', 'sessions', 'open', '/sessions pane with this session and its peers; Open copies the resume line, and a live session opens in its own window'),
 
   ...demos('radar', 'radar', radarDemos),
   open('radar', 'radar', 'answer', '/radar answer'),
