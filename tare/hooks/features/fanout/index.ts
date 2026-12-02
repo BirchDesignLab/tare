@@ -2,16 +2,27 @@
 // many tokens each report brought back, warns once before a fan-out's reports would pass the context line, and notes
 // an oversized report. It never cuts a report; a background agent's oversized report gets the note added after its
 // own text, since nothing else carries a line to the main conversation there. Only a cap the user set refuses a spawn.
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolCallResult } from 'claude-code'
 
 import type { Ctx, Feature } from '../../shared/feature'
 import { guard, log } from '../../shared/guard'
 import { dataDir } from '../../shared/paths'
 import { readTzOffset } from '../../shared/tz'
+import { weightText } from '../../shared/weight'
 import { capRefusal, configOf, lineText, MAX_ROWS, median, monthOf, parseLedger, projected, returnText, toastText, tokensOf } from './policy'
 import type { Config, Row } from './policy'
+import type { State } from './state'
 
 type Engine = EngineInterface
+
+const reportsAtom = atom({ plugin: 'tare', key: 'fanoutReports' } as const, {} as State['fanoutReports'])
+
+/** Notes an agent's report weight for its row; the row redraws when the state changes. */
+async function noteWeight($: Engine, agentId: string | undefined, tokens: number): Promise<void> {
+  if (agentId === undefined || tokens <= 0) return
+  await update($, reportsAtom, held => ({ ...held, [agentId]: tokens }))
+}
 
 let cfg: Config
 let who: Ctx
@@ -126,6 +137,7 @@ const afterReturn = async ($: Engine, type: string, r: ToolCallResult): Promise<
     }
     const tokens = measure(r)
     if (tokens !== undefined) {
+      await noteWeight($, (r.result as { agentId?: unknown } | undefined)?.agentId as string | undefined, tokens)
       rows = [...rows, { at: await nowOf($), type, tokens }].slice(-MAX_ROWS)
       void save($)
       if (cfg.returnWarnTokens > 0 && tokens > cfg.returnWarnTokens) lines.push(returnText(tokens, cfg.returnWarnTokens))
@@ -202,9 +214,18 @@ export const register: Feature = (on, options, ctx) => {
     launched.delete(e.agentId)
     if (e.status !== 'completed' || answered.consumed !== undefined) return answered
     const tokens = tokensOf(answered.text)
+    await noteWeight($, e.agentId, tokens)
     rows = [...rows, { at: await nowOf($), type, tokens }].slice(-MAX_ROWS)
     void save($)
     if (cfg.returnWarnTokens <= 0 || tokens <= cfg.returnWarnTokens) return answered
     return { ...answered, text: `${answered.text}\n\n${returnText(tokens, cfg.returnWarnTokens)}` }
+  }).catch(($, e, next) => next(e))
+
+  // The agent row shows what its report weighs (`report 2.4k`): the size the main thread took in, once it has.
+  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
+    const tokens = (await read($, reportsAtom))[e.props.id]
+    if (tokens === undefined) return next(e)
+
+    return next({ ...e, props: { ...e.props, label: `${e.props.label} · report ${weightText(tokens)}` } })
   }).catch(($, e, next) => next(e))
 }

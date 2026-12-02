@@ -1,6 +1,6 @@
 // Which look a session keeps, and how a pick in one live session reaches the others. Pure: tested without the engine.
 //
-// Two places hold the choice. The plugin option (`tare.lookLook`, settings) is what a new session loads. `$.store` is
+// Two places hold the choice. The plugin option (`tare.lookTheme`, settings) is what a new session loads. `$.store` is
 // one file for the plugin, shared by every live session: a Keep mirrors the value there, with a time, so another live
 // session (whose option was loaded before the Keep) follows it on its next tick or state change. When the engine
 // refuses the option (managed settings), the store record says so (`via: 'store'`) and is the only home of the choice.

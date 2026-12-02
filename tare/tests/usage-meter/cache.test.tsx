@@ -190,7 +190,7 @@ describe('switchboard', () => {
     })
     const row = sections.find(section => section.heading === 'Live sessions')?.rows[0]
     expect(row === undefined ? '' : rowText(row)).toBe(
-      'lane · 300k ctx · warm 42m · next call $0.06 now, $2.40 cold · idle 18m · ping in 37m (work running) · waits on 2 agents · spent $12.5',
+      'lane · 300k ctx · cache 42m · next call $0.06 now, $2.40 cold · idle 18m · ping in 37m (work running) · waits on 2 agents · spent $12.5',
     )
     expect(typeof row === 'object' && row.canPing).toBe(true)
   })

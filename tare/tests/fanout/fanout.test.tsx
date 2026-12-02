@@ -271,3 +271,33 @@ test('a throw inside fanout lets the spawn through', solo('fanout'), async ($, o
   expect((await spawnText($)).deny).toBeUndefined()
   expect(w.calls).toEqual(['Agent'])
 })
+
+// The agent row says what its report weighs. A sync Agent result names its agent; a background one reports later.
+const ROW = { id: 'a1', description: 'look', type: 'Explore', status: 'idle', label: 'Looking around', rowIds: ['a1'], isHidden: false } as const
+
+test('the agent row shows the report weight once the report is in: sync and background', solo('fanout'), async ($, on) => {
+  const w = world(on)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{String((e.props as { label?: string }).label)}</Text>
+  })
+  await $.session.start(START)
+  const row = (id: string, surface: 'terminal' | 'desktop') => $.ui.mount({ plugin: 'tare', component: 'AgentRow', requestId: id, surface, props: { ...ROW, id } as never })
+  const before = await row('a1', 'desktop')
+  expect((await before.find({ type: 'Text', text: /Looking/ }))?.text).toBe('Looking around')
+  await before.unmount()
+  w.reply('x'.repeat(9600))
+  await spawnText($)
+  await settle()
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await row('a1', surface)
+    expect((await ui.find({ type: 'Text', text: /Looking/ }))?.text).toBe('Looking around · report 2.4k')
+    await ui.unmount()
+  }
+  w.background('bg-1')
+  await spawnText($)
+  await report($, 'bg-1', 'y'.repeat(24_000))
+  const bg = await row('bg-1', 'desktop')
+  expect((await bg.find({ type: 'Text', text: /Looking/ }))?.text).toBe('Looking around · report 6.0k')
+  await bg.unmount()
+})

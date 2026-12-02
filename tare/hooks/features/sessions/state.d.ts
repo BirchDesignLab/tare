@@ -12,6 +12,18 @@ export type SessionsRow = {
   resume?: string
   /** The handoff it published, if any. */
   handoff?: string
+  /** Live rows: the session's context in tokens, and where it stands (the order of the pane: past the line, cooling, the rest). */
+  ctx?: number
+  urgency?: 'line' | 'cooling' | 'warm' | 'cold'
+  /** When its cache goes cold (ms), while the meter knows its TTL. */
+  coldAt?: number
+  /** About what a handoff from its warm cache costs, and a ping that keeps the cache warm (the meter's prices); known with a model and a context. */
+  handoffUsd?: number
+  pingUsd?: number
+  /** This session's own row: Hand off runs here; the others are only Opened or kept warm. */
+  isSelf?: boolean
+  /** The line that resumes it, for Open (live rows too). */
+  resumeLine?: string
 }
 
 /** The pane's two sections. */

@@ -20,7 +20,7 @@ type Engine = EngineInterface
 
 const askedAtom = atom({ plugin: 'tare', key: 'lookAsked' } as const, null as State['lookAsked'])
 
-/** The options of this load: `look` is the choice (the plugin's `lookLook`). Anything else is none. */
+/** The options of this load: `theme` is the choice (the plugin's `lookTheme`). Anything else is none. */
 const lookOf = (value: unknown): LookId => (isLookId(value) ? value : 'none')
 
 const THEMES_IN_ORDER = LOOK_IDS.filter(isThemeId)
@@ -77,7 +77,7 @@ export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
 
 export const register: Feature = (on, options, ctx) => {
   S.ctx = ctx
-  S.option = lookOf(options.look)
+  S.option = lookOf(options.theme)
   S.chosen = S.option
   S.applied = 'none'
   S.isDrawn = true

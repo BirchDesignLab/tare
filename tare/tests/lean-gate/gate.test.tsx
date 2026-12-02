@@ -270,93 +270,31 @@ test('a reload keeps the way the session began: one that trimmed from the start 
   expect(sent.context).toBeUndefined()
 })
 
-test("the band shows when the session opens, as the plugin's one row, and goes at the second prompt", solo('lean-gate'), async ($, on) => {
+test("lean-gate draws no band row: the session open shows nothing of it; what it keeps out is in the status segment and the Meter's list", solo('lean-gate'), async ($, on) => {
   world(on)
-  // This hook stands for the engine and any mod beneath, such as usage-meter's alerts.
+  // This hook stands for the engine and any mod beneath.
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
 
     return <Text>beneath</Text>
   })
   await $.session.start(START)
-
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    expect((await ui.find({ type: 'Text', text: /lean-gate:/ }))?.text).toContain('extensions off')
-    // Whether the engine also draws what lies beneath a plugin's row differs by engine version (2.1.311 hides it,
-    // 2.1.332 shows it), so that is not asserted here.
-    expect(await ui.find({ type: 'Button', key: 'lean-manage' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Button', key: 'lean-manage' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /beneath/ })).toBeDefined()
     await ui.unmount()
   }
-
-  // The desktop app starts the engine with the first prompt: the band is still up through that turn.
-  await $.turn.start({ text: 'hi', turnId: 't1' })
-  const first = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await first.find({ type: 'Text', text: /lean-gate:/ })).toBeDefined()
-  await first.unmount()
-
-  await $.turn.start({ text: 'next', turnId: 't2' })
-  const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await after.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
-  // With no offer the band passes on to what lies beneath.
-  expect(await after.find({ type: 'Text', text: /beneath/ })).toBeDefined()
-  await after.unmount()
 })
 
-test('/lean demo band: the band shows past the second prompt with sample figures; Hide clears it and changes nothing real', solo('lean-gate'), async ($, on) => {
+test('/lean demo lists audit alone; off says cleared', solo('lean-gate'), async ($, on) => {
   world(on)
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-
-    return <Text>beneath</Text>
-  })
   await $.session.start(START)
-  await $.turn.start({ text: 'one', turnId: 't1' })
-  await $.turn.start({ text: 'two', turnId: 't2' })
-  const quiet = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await quiet.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
-  await quiet.unmount()
-
-  const before = (await $.command.run(lean('list'))).text
-  const ran = await $.command.run(lean('demo band'))
-  expect(ran.text).toMatch(/^demo: /)
-  expect(ran.text).not.toContain('\n')
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, hasSurvey: true } })
-    const text = (await ui.find({ type: 'Text', text: /lean-gate:/ }))?.text ?? ''
-    expect(text).toBe('lean-gate: 5 extensions off, about 8.2k tokens a call kept out. (demo)')
-    expect(await ui.find({ type: 'Button', key: 'lean-manage' })).toBeDefined()
-    await ui.unmount()
-  }
-
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'lean-hide' })
-  expect(toasts.filter(t => t.startsWith('demo:'))).toEqual(['demo: Hide would hide the band for this session'])
-  await ui.unmount()
-  const gone = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await gone.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
-  await gone.unmount()
-  // Nothing real moved.
-  expect((await $.command.run(lean('list'))).text).toBe(before)
-})
-
-test('/lean demo off clears the demo band; demo alone or an unknown id lists the ids', solo('lean-gate'), async ($, on) => {
-  world(on)
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-
-    return <Text>beneath</Text>
-  })
-  await $.session.start(START)
-  await $.turn.start({ text: 'one', turnId: 't1' })
-  await $.turn.start({ text: 'two', turnId: 't2' })
-  await $.command.run(lean('demo band'))
   expect((await $.command.run(lean('demo off'))).text).toBe('demo cleared.')
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /lean-gate:/ })).toBeUndefined()
-  await ui.unmount()
-  expect((await $.command.run(lean('demo'))).text).toBe('demo ids: band, audit. /lean demo off clears.')
-  expect((await $.command.run(lean('demo nope'))).text).toBe('demo ids: band, audit. /lean demo off clears.')
+  expect((await $.command.run(lean('demo'))).text).toBe('demo ids: audit. /lean demo off clears.')
+  expect((await $.command.run(lean('demo nope'))).text).toBe('demo ids: audit. /lean demo off clears.')
+  expect((await $.command.run(lean('demo band'))).text).toBe('demo ids: audit. /lean demo off clears.')
 })
 
 test('off here though on everywhere: refused and left out in this repo alone', solo('lean-gate'), async ($, on) => {
@@ -653,11 +591,9 @@ test('a late ToolSearch load at a big context is told once, and the next session
 
   session = 'sess-2'
   await $.session.start(START)
-  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await band.find({ type: 'Text', text: /late through ToolSearch/ }))?.text).toContain(
-    'sessions here loaded Artifact late through ToolSearch',
-  )
-  await band.unmount()
+  expect(toasts.filter(t => t.includes('late through ToolSearch'))).toEqual([
+    'lean-gate: sessions here loaded Artifact late through ToolSearch, which rewrites the cache from the tool list on. /lean front Artifact here puts it in front from the start.',
+  ])
 })
 
 // The guards' `.catch`: refuse where the check failed before `next`; where `next` had run, replay its settle.

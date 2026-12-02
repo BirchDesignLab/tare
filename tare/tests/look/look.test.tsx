@@ -5,9 +5,10 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { MINUTE, NOW, PANE, BAND, START, TERMINAL, backdrop, ledger, tare, world } from './world'
+import { paletteOf } from '../../hooks/features/look/active'
 import { solo } from '../solo'
 
-const LOOK = (look: string) => solo('look', { look })
+const LOOK = (look: string) => solo('look', { theme: look })
 const text = async (ui: { find: (q: { type?: string; key?: string; text?: string | RegExp }) => Promise<{ text?: string } | undefined> }, q: RegExp) =>
   (await ui.find({ type: 'Text', text: q }))?.text
 
@@ -62,44 +63,47 @@ describe('at session start', () => {
 })
 
 describe('setting it again', () => {
-  test('only when sound or colors must change: cold, then the line, never for the level or the cooling', LOOK('balance'), async ($, on) => {
+  test('only when sound or colors must change: the cache steps (cooling, cold), then the line, never for the level', LOOK('balance'), async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     const w = world(on)
     w.ledger = ledger({ ctx: 100_000, cacheAt: NOW, ttl: '1h' })
     await $.session.start(START)
     expect(w.sets).toHaveLength(1)
-    // 55 minutes on: cooling, and the context stepped. Level and warmth go through state, not a new theme.
+    // The context steps with no theme set: level goes through state.
     w.ledger = ledger({ ctx: 180_000, cacheAt: NOW, ttl: '1h' })
-    await clock.advance(55 * MINUTE)
+    await clock.advance(30 * MINUTE)
     expect(w.sets).toHaveLength(1)
+    // 55 minutes on: cooling, a step a theme's cooling sound follows.
+    await clock.advance(25 * MINUTE)
+    expect(w.sets).toHaveLength(2)
     // 61 minutes: cold.
     await clock.advance(6 * MINUTE)
-    expect(w.sets).toHaveLength(2)
+    expect(w.sets).toHaveLength(3)
     // Quiet again for an hour.
     await clock.advance(60 * MINUTE)
-    expect(w.sets).toHaveLength(2)
-    // A new call warms it (a set for the change back), then the line is crossed.
+    expect(w.sets).toHaveLength(3)
+    // A new call warms it and the line is crossed: one set for the change.
     const later = NOW + 130 * MINUTE
     w.ledger = ledger({ ctx: 320_000, cacheAt: later, ttl: '1h' })
     await clock.advance(MINUTE)
-    expect(w.sets).toHaveLength(3)
+    expect(w.sets).toHaveLength(4)
   })
 
   test('throttled: a second change inside a minute waits for the next tick after the minute', LOOK('balance'), async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     const w = world(on)
-    // A 5m cache, called at the start: cold at +5 min.
+    // A 5m cache, called at the start: warm for 3 minutes, cooling for 2, cold at +5 min.
     w.ledger = ledger({ ctx: 100_000, cacheAt: NOW, ttl: '5m' })
     await $.session.start(START)
     await clock.advance(5 * MINUTE)
-    expect(w.sets).toHaveLength(2)
+    expect(w.sets).toHaveLength(3)
     // The line is crossed before the next tick, 30 s after that set: inside the minute, so it waits.
     w.ledger = ledger({ ctx: 310_000, cacheAt: NOW, ttl: '5m' })
     await clock.advance(30_000)
-    expect(w.sets).toHaveLength(2)
+    expect(w.sets).toHaveLength(3)
     // The tick a minute after the set sets it.
     await clock.advance(30_000)
-    expect(w.sets).toHaveLength(3)
+    expect(w.sets).toHaveLength(4)
   })
 
   test("not while another plugin's look is the one showing, and not for a look not chosen", LOOK('balance'), async ($, on) => {
@@ -149,7 +153,7 @@ describe('/tare theme', () => {
     expect((await $.command.run(tare('theme Thermal'))).text).toBe('look kept: Thermal.')
     expect(w.sets).toHaveLength(1)
     expect(w.store.get('look')).toEqual({ look: 'thermal', at: NOW, via: 'config' })
-    expect(w.configs).toEqual([{ key: 'tare.lookLook', value: 'thermal' }])
+    expect(w.configs).toEqual([{ key: 'tare.lookTheme', value: 'thermal' }])
   })
 
   test('a pick is the person asking: it goes over another plugin\'s look', LOOK('none'), async ($, on) => {
@@ -168,7 +172,7 @@ describe('/tare theme', () => {
     await $.session.start(START)
     expect((await $.command.run(tare('theme none'))).text).toBe("look kept: the app's look.")
     expect(w.clears).toBe(1)
-    expect(w.configs).toEqual([{ key: 'tare.lookLook', value: 'none' }])
+    expect(w.configs).toEqual([{ key: 'tare.lookTheme', value: 'none' }])
     // Another plugin's look is not Tare's to clear.
     w.owner = 'neon'
     await $.command.run(tare('theme app'))
@@ -234,7 +238,7 @@ describe('the Look pane', () => {
     await ui.unmount()
     const trying = await $.ui.mount({ ...PANE, surface: 'desktop' })
     await trying.press({ key: 'keep-meniscus' })
-    expect(w.configs).toEqual([{ key: 'tare.lookLook', value: 'meniscus' }])
+    expect(w.configs).toEqual([{ key: 'tare.lookTheme', value: 'meniscus' }])
     expect(w.store.get('look')).toMatchObject({ look: 'meniscus', via: 'config' })
     await trying.unmount()
     const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -261,7 +265,7 @@ describe('the Look pane', () => {
     world(on)
     await $.session.start(START)
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect((await ui.find({ type: 'Text', text: /^Look$/ }))?.props?.color).toBe('#ecece8')
+    expect((await ui.find({ type: 'Text', text: /^Look$/ }))?.props?.color).toBe(paletteOf('balance', 'dark')?.ink)
     await ui.unmount()
   })
 
@@ -379,7 +383,7 @@ describe('the one-time ask', () => {
     await ui.unmount()
     expect(w.store.get('lookAsked')).toEqual({ answer: 'thermal', at: NOW })
     expect(w.sets).toHaveLength(1)
-    expect(w.configs).toEqual([{ key: 'tare.lookLook', value: 'thermal' }])
+    expect(w.configs).toEqual([{ key: 'tare.lookTheme', value: 'thermal' }])
   })
 
   test('already answered in another session: not shown; a tick learns an answer given elsewhere', LOOK('none'), async ($, on) => {

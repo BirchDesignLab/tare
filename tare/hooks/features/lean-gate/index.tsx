@@ -4,7 +4,6 @@
 // itself has no group (policy.ts). Its fleet skills are hidden by fleet.ts, which the entry module wires.
 
 import { atom, read, update } from 'claude-code'
-import type { RenderInput } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Ctx, Feature } from '../../shared/feature'
@@ -61,9 +60,7 @@ const SNAPSHOT = 'snapshot'
 const ITEM_KEY = /^(plugin|mcp|skills|agents|mod|skill|agent|tool|trim):\S+$/
 
 const viewAtom = atom({ plugin: 'tare', key: 'view' } as const, null)
-const bandHiddenAtom = atom({ plugin: 'tare', key: 'isBandHidden' } as const, false)
-const turnsAtom = atom({ plugin: 'tare', key: 'turnsSeen' } as const, 0)
-const demoBandAtom = atom({ plugin: 'tare', key: 'isDemoBand' } as const, false)
+const keptAtom = atom({ plugin: 'tare', key: 'leanGateKept' } as const, null)
 const heldAtom = atom({ plugin: 'tare', key: 'leanGateHeld' } as const, {})
 const pendingAtom = atom({ plugin: 'tare', key: 'pending' } as const, [])
 const answersAtom = atom({ plugin: 'tare', key: 'answers' } as const, null)
@@ -426,6 +423,17 @@ const hiddenTip = (rows: readonly GroupRow[]): string => {
   return `lean-gate hid ${names}${more}: off until you turn it on. /lean on ${rows[0]?.key ?? '<group>'} all turns one on everywhere; /lean shows them all.`
 }
 
+/** Said once, at a session's start: what an earlier session here loaded late through ToolSearch (the band row that said it is gone). */
+function tellLate($: Engine, view: GateView): void {
+  if (view.lateLoads.length === 0) return
+  const names = view.lateLoads.slice(0, 3).map(load => load.tool).join(', ')
+  const more = view.lateLoads.length > 3 ? ` and ${view.lateLoads.length - 3} more` : ''
+  $.ui.toast(
+    `lean-gate: sessions here loaded ${names}${more} late through ToolSearch, which rewrites the cache from the tool list on. ${frontCommand(view.lateLoads[0]?.tool ?? '')} here puts it in front from the start.`,
+    { timeoutMs: 12_000 },
+  )
+}
+
 /** Says once what lean-gate hid that it never named before: a group off by default, or off everywhere. */
 async function tellHidden($: Engine, view: GateView): Promise<void> {
   if (isHiddenTold) return
@@ -442,6 +450,9 @@ async function refreshView($: Engine): Promise<void> {
   isViewQueued = false
   const view = buildView()
   await update($, viewAtom, () => view)
+  // What is kept out of every call, in tokens, for the Meter's kept-cold list; null while nothing is.
+  const kept = Math.round((view.offChars + view.trimmedChars) / 4)
+  await update($, keptAtom, () => (kept > 0 ? { tokens: kept } : null))
   status($, ctx, statusOf(view))
   if (hasListed && view.groups.some(row => row.chars > 0)) {
     await $.store.set(snapshotKey(), view.groups.map(row => ({ key: row.key, label: row.label, chars: row.chars })))
@@ -541,34 +552,14 @@ async function start($: Engine): Promise<void> {
   })
   await survey($)
   await refreshView($)
+  tellLate($, buildView())
 }
 
-export const DEMO_IDS = ['band', 'audit'] as const
-// Sample figures for the demo band: drawn by the real band code through the real summary().
-const DEMO_VIEW: GateView = {
-  repoRoot: null,
-  groups: [{ key: 'demo', label: 'demo', kind: 'mcp', skills: 0, tools: 0, agents: 0, mods: 0, hooks: 0, chars: 32_800, state: 'off' }],
-  offCount: 5,
-  offChars: 32_800,
-  isEstimate: false,
-  isLate: false,
-  trimmed: 0,
-  trimmedChars: 0,
-  lateLoads: [],
-}
+export const DEMO_IDS = ['audit'] as const
 
 /** `/lean demo <id>`: fires a surface through its real drawing code with sample figures; changes no real state. */
 async function demo($: Engine, id: string): Promise<string> {
-  if (id === 'off') {
-    await update($, demoBandAtom, () => false)
-
-    return 'demo cleared.'
-  }
-  if (id === 'band') {
-    await update($, demoBandAtom, () => true)
-
-    return 'demo: the session-open band is up (Hide or /lean demo off clears it).'
-  }
+  if (id === 'off') return 'demo cleared.'
   if (id === 'audit') return demoAudit($)
 
   return `demo ids: ${DEMO_IDS.join(', ')}. /lean demo off clears.`
@@ -726,54 +717,6 @@ function pressSet($: Engine, key: string, where: Where): void {
   )
 }
 
-/**
- * lean-gate's offer to tare's ranked band (shared/band.ts): shown from when the session's engine starts until the
- * second prompt (in a terminal that is before the first prompt, but the desktop app starts the engine only with the
- * first); the status entry stays after. Undefined when there is nothing to show, so a lower offer draws.
- */
-export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
-  const isDemo = await read($, demoBandAtom)
-  const view = isDemo ? DEMO_VIEW : await read($, viewAtom)
-  const isQuiet = !isDemo && (e.props.hasSurvey || (await read($, bandHiddenAtom)) || (await read($, turnsAtom)) >= 2)
-  if (view === null || isQuiet) return undefined
-  const { Box, Button, Text } = $.ui.resolve(e)
-
-  return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" gap={1}>
-        <Text color="suggestion" wrap="wrap">
-          lean-gate: {summary(view)}.{isDemo ? ' (demo)' : ''}
-        </Text>
-        <Button
-          key="lean-manage"
-          label="Manage"
-          plain
-          onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))}
-        />
-        <Button
-          key="lean-hide"
-          label="Hide"
-          plain
-          dimColor
-          onPress={() =>
-            isDemo
-              ? update($, demoBandAtom, () => false).then(() => $.ui.toast('demo: Hide would hide the band for this session'))
-              : update($, bandHiddenAtom, () => true)
-          }
-        />
-      </Box>
-      {view.lateLoads.length > 0 && (
-        <Text dimColor wrap="wrap">
-          lean-gate: sessions here loaded {view.lateLoads.slice(0, 3).map(load => load.tool).join(', ')}
-          {view.lateLoads.length > 3 ? ` and ${view.lateLoads.length - 3} more` : ''} late through ToolSearch, which
-          rewrites the cache from the tool list on. Turn on early what a session will load:{' '}
-          {frontCommand(view.lateLoads[0]?.tool ?? '')} here puts it in front from the start.
-        </Text>
-      )}
-    </Box>
-  )
-}
-
 const TOOL_UNCHECKED = 'lean-gate could not check this tool, so it refused it.'
 const SKILL_UNCHECKED = 'lean-gate could not check this skill, so it refused it.'
 
@@ -828,7 +771,6 @@ export const register: Feature = (on, _options, featureCtx) => {
 
   on('turn.start', {}, async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
-    if ((await read($, turnsAtom)) < 2) await update($, turnsAtom, n => n + 1)
     try {
       // A /clear starts a new conversation: none of its listings has been sent yet, so they are trimmed.
       const id = await $.session.id()

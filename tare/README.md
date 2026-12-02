@@ -46,7 +46,7 @@ Under tare in `/config`, or `claude plugin configure tare`:
 
 - **Level** (`level`): core, flow or fleet.
 - **Per-feature override**, one per feature, named by its id: `usageMeter`, `leanGate`, `tieringGuard`, `sessions`, `radar`, `turf`, `fanout`, `papercut`, `checks`, `shadowUndo`, `condense`, `handoff`, `inboxBatcher`, `board`, `fleetSkills`, `sdd`. `auto` follows the level; `on` and `off` win over it.
-- **Look** (`look`): `none` (the default: the app's own look), `balance`, `meniscus` or `thermal`. Tare asks once after install whether to switch, and never sets a look by itself. A look changes how Tare draws, never a number or an action.
+- **Look** (`lookTheme`, shown as Look: Theme): `none` (the default: the app's own look), `balance`, `meniscus` or `thermal`. Tare asks once after install whether to switch, and never sets a look by itself. A look changes how Tare draws, never a number or an action.
 - **Main-thread cache TTL** (`cacheTtl`): one setting for usage-meter and handoff. `auto` reads `CLAUDE_CODE_PROMPT_CACHE_TTL` or the `promptCacheTtl` setting, else what usage-meter learned.
 - **Each feature's own options**, prefixed with its id (`radarGitSeconds`, `papercutHints`, `usageMeterMonthlyBudgetUsd`, ...). The rows of a feature that is off are hidden. Each feature's page lists its options and defaults.
 

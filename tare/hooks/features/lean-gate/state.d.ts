@@ -80,11 +80,8 @@ export type AuditView = { files: AuditFile[]; chars: number; notes: string[]; is
 /** The keys this feature adds to tare's $.state, inlined into PluginState['tare'] by scripts/build/manifest.mjs. */
 export interface State {
   view: GateView | null
-  isBandHidden: boolean
-  /** `/lean demo band`: the session-open band is up with sample figures, whatever the real one's state. Never persisted as a setting. */
-  isDemoBand: boolean
-  /** Main-thread prompts since lean-gate loaded: the band shows until the second, since the desktop starts a session's engine only at the first. */
-  turnsSeen: number
+  /** What is kept out of every call, in tokens (the status segment's figure): the Meter's kept-cold list prices it. Null while nothing is off. */
+  leanGateKept: { tokens: number } | null
   /** What the model was not shown, by group and item, so turning a group on mid-session can tell it (lean-gate's `held`). */
   leanGateHeld: Record<string, Record<string, string>>
   /** Groups turned on or off since the last prompt, to be told beside the next. */

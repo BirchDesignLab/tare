@@ -8,6 +8,8 @@ export type LookSnapshot = {
   warmth: 'warm' | 'cooling' | 'cold'
   minutesToCold: number | null
   coldAt: number | null
+  coolingMs?: number
+  calls?: number[]
   mode: 'light' | 'dark'
 }
 

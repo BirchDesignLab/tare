@@ -6,93 +6,97 @@ The pane groups its rows by feature. A feature that is off at your level shows `
 
 Mark **Wrong** when it does not show, is cut off or unreadable, a button is missing or does nothing, or the text looks off; say what you saw in chat. A stuck demo: `/<command> demo off` (`/meter demo off`, `/radar demo off`, ...). Results are kept across sessions. **Write results** (or `/tare check results`), then any prompt, hands them to Claude; **Clear** (or `/tare check clear`) starts over.
 
-"Band" is the strip above the prompt box; tare draws one row there, the most urgent first. "Footer" is the status line under the composer; tare has one entry there, its segments joined with ` | `.
+"Band" is the strip above the prompt box; tare draws one row there: an alarm row, the most urgent first, in place of the gauge that rests there otherwise. "Footer" is the status line under the composer; tare has one entry there, its segments joined with ` · `. "Beside the prompt" is the small cell to the right of the prompt box.
 
 ## usage-meter
 
-1. **Status segment** (no Show): first in tare's footer entry, `…k ctx · $…/call · session $… · <month> $… · 5h …% · 7d …% · cache …`, whole, with your own figures (for example `44k ctx · $0.02/call · session $0.05 · Nov $4.10 · 5h 22% · 7d 13% · cache 1h`).
-2. **Handover band, Hand off**: context 332k past the 300k line, `(demo)`, **Hand off** and **Hide**. Hand off: toast `demo: would …`, band gone.
-3. **Cache band, Keep warm and Let it go**: cache about to expire, rebuild cost, both buttons. Each: toast, band gone (Show again for the other).
-4. **Rate-limit band**: a limit at 80% or more. Hide clears it.
-5. **Rate-limit band from the forecast**: a limit that fills within 30 minutes at this pace, with the fill time and the reset, `(demo)`. Hide clears it.
-6. **Over-budget band**: month on pace over budget (your budget if set, else a sample). Hide clears it.
-7. **Price tag before a rebuild**: a question starting `(demo)`: run now / after the next /clear / not now. A pick toasts `demo: would …`.
-8. **Cold-send ask, Hand off instead**: send / compact first / hand off instead / cancel. A pick toasts; nothing is sent.
-9. **Rebuild toast**: a toast with a rebuild cause and price, `(demo)`.
-10. **Turn receipt line**: a dim transcript line like `usage-meter: 7 calls · $0.84 · 2 polls · 1 error (demo)`.
-11. **Budget-stop notice**: a transcript line, then a native notification or a toast; the answer says `notify: sent via …` or `not sent (…), toast shown instead`. Note which.
-12. **`/meter` pane and switchboard buttons**: this session, the switchboard (live sessions), the month. Refresh is safe; Keep warm and Let go on a session row are real (Keep warm spends a small cache refresh).
-13. **`/meter waste` pane**: priced waste rows (rebuilds, polls, errors) for the session and the month.
+1. **Status segment** (no Show): first in tare's footer entry, `…k ctx · $…/call · session $… · <month> $… · 5h …% · 7d …% · cache …`, whole, with your own figures (for example `44k ctx · $0.02/call · session $0.05 · Nov $4.10 · 5h 22% · 7d 13% · cache 1h`). Past 300k the context reads `332k ctx ▲ line`.
+2. **Band at rest: the context gauge** (no Show): after a turn, the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red and a pip for each recent call, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`. **Meter** opens the pane. In a terminal the gauge is text.
+3. **Cache clock beside the prompt** (no Show): after a turn on a context over 20k, `cache 52m` over `next $0.11` beside the prompt box. The clock counts down by itself; within the last 10 minutes of a 1h cache (the last 2 of a 5m one) it reads `cache 3:39` over `cold $2.10`. Nothing shows while a turn runs.
+4. **Tool-row weight chip** (no Show): ask Claude to read a big file. Its row carries a weight such as `7.8k` from 5k tokens up, and no price. An agent's row says `report 2.4k`.
+5. **Right-click, What did this cost?** (no Show, desktop app): right-click a reply: a row `What did this cost?` with `≈ $0.31 · 9 calls · 205k read from cache` under it. Pressing it opens the Meter.
+6. **Spinner suffix** (no Show): while a turn runs, the spinner keeps Claude Code's own word and ends `· 9 calls · $0.31 this turn`.
+7. **Over-the-line row, Hand off · $ and Compact**: `332k · 32k past the line`, `(demo)`, **Hand off · $…** (when handoff is on), **Compact**, **Hide**. Hand off: toast `demo: would …`, row gone, the gauge back.
+8. **Cooling row, Keep warm · $ and Let it cool**: `Cache cools in …`, `(cold $…)`, **Keep warm · $…**, **Hand off · $…** (when handoff is on), **Let it cool**. The countdown ticks. Each: toast, row gone (Show again for the other).
+9. **Rate-limit band**: a limit at 80% or more. Hide clears it.
+10. **Rate-limit band from the forecast**: a limit that fills within 30 minutes at this pace, with the fill time and the reset, `(demo)`. Hide clears it.
+11. **Over-budget band**: month on pace over budget (your budget if set, else a sample). Hide clears it.
+12. **Price tag before a rebuild**: a question starting `(demo)`: run now / after the next /clear / not now. A pick toasts `demo: would …`.
+13. **Cold-send ask, Hand off instead**: send / compact first / hand off instead / cancel. A pick toasts; nothing is sent.
+14. **Rebuild toast**: a toast with a rebuild cause and price, `(demo)`.
+15. **Turn receipt line** (terminal only): a dim transcript line like `usage-meter: 7 calls · $0.84 · 2 polls · 1 error (demo)`. The desktop app draws none after a real turn; the demo writes it anyway.
+16. **Budget-stop notice**: a transcript line, then a native notification or a toast; the answer says `notify: sent via …` or `not sent (…), toast shown instead`. Note which.
+17. **`/meter` pane and switchboard buttons**: this session, the switchboard (live sessions: `cache 38m`, not `warm`), the month, what was kept cold this month (lean-gate's tokens a call, priced), and the hour-of-week map with its busiest hour in text. Refresh is safe; Keep warm · $ and Let it cool on a session row are real (Keep warm spends a small cache refresh).
+18. **`/meter waste` pane**: priced waste rows (rebuilds, polls, errors) for the session and the month.
 
 ## lean-gate
 
-14. **Status segment** (no Show): last in tare's footer entry, `N off · ~Xk tok kept out`.
-15. **Session-open band, Manage and Hide**: `lean-gate: 5 extensions off, about 8.2k tokens a call kept out. (demo)`. **Manage** opens `/lean` for real; **Hide** toasts and the band goes.
-16. **`/lean` pane and its buttons**: groups, biggest first, with their buttons. The buttons are real: flip something harmless and back.
-17. **Instruction audit pane, sample files** (`/lean demo audit`): files biggest first, with findings beneath each and a total, `(demo)`.
-18. **`/lean audit` pane, your files**: your own instruction files, biggest first, with findings and a total. It reads and changes nothing.
+19. **Status segment** (no Show): last in tare's footer entry, `N off · ~Xk tok kept out`. lean-gate draws no band row at a session's open; the same figure is priced in the `/meter` pane's kept-cold list.
+20. **`/lean` pane and its buttons**: groups, biggest first, with their buttons. The buttons are real: flip something harmless and back.
+21. **Instruction audit pane, sample files** (`/lean demo audit`): files biggest first, with findings beneath each and a total, `(demo)`.
+22. **`/lean audit` pane, your files**: your own instruction files, biggest first, with findings and a total. It reads and changes nothing.
 
 ## tiering-guard
 
-19. **Status segment and routed tag** (no Show): ask Claude to dispatch an Explore agent with no model (to find any file). The footer entry gains `agents haiku 1`, the agent row a tag like `[lookup: haiku]`. A real, cheap Haiku run.
-20. **Effort dialog with the price line**: **Use high** first, Run at xhigh, Refuse, and a price line ending `(demo)`. A pick toasts `demo: would …`.
+23. **Status segment and routed tag** (no Show): ask Claude to dispatch an Explore agent with no model (to find any file). The footer entry gains `agents haiku 1`, the agent row a tag like `[lookup: haiku]`. A real, cheap Haiku run.
+24. **Effort dialog with the price line**: **Use high** first, Run at xhigh, Refuse, and a price line ending `(demo)`. A pick toasts `demo: would …`.
 
 ## sessions
 
-21. **Sessions pane, Live and Recent with resume lines** (`/sessions demo pane`): sample sessions under Live (this one first), and under Recent a line like `cd C:/git/demo; claude --resume <id>`, `(demo)`. Refresh is safe.
-22. **`/sessions` pane with this session and its peers**: this session under Live, with its folder, branch and context; any other live session on the machine. Recent lists up to 12.
+25. **Sessions pane, Live and Recent with resume lines** (`/sessions demo pane`): sample sessions under Live (this one first), and under Recent a line like `cd C:/git/demo; claude --resume <id>`, `(demo)`. Refresh is safe. Under Live the most urgent comes first (past the line, then a cooling cache, then the rest); the sample's lane-b has **Open**, lane-a **Keep warm · $** and **Let it cool**, and a gauge shows on each row in the desktop app. A press toasts `demo: …`.
+26. **`/sessions` pane with this session and its peers**: this session under Live, with its folder, branch and context; any other live session on the machine. Recent lists up to 12.
 
 ## radar
 
-23. **Native notification**: the answer says whether it showed (`notify: sent via …` or `not sent (…)`); if not sent, a toast with the same news. Note which.
-24. **Status entry with a PR and CI**: radar's segment becomes `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed (demo)`, back to the real one after 2 minutes.
-25. **`/radar`**: a few lines: the repo, when git and the PR were last read, whether gh is on.
+27. **Native notification**: the answer says whether it showed (`notify: sent via …` or `not sent (…)`); if not sent, a toast with the same news. Note which.
+28. **Status entry with a PR and CI**: radar's segment becomes `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed (demo)`, back to the real one after 2 minutes.
+29. **`/radar`**: a few lines: the repo, when git and the PR were last read, whether gh is on.
 
 ## turf
 
-26. **Path note** (no Show): start a second session in the same work tree and edit a file there; then ask Claude here to edit that file. The result carries one `turf:` line naming the session and how long ago, and the footer entry gains `1 peer here`. Not seen on a lone session.
+30. **Path note** (no Show): start a second session in the same work tree and edit a file there; then ask Claude here to edit that file. The result carries one `turf:` line naming the session and how long ago, and the footer entry gains `1 peer here`. Not seen on a lone session.
 
 ## fanout
 
-27. **Report-size note** (no Show): ask Claude to dispatch an agent that returns a report over 6,000 tokens. The Agent result carries one `fanout:` line asking for a summary plus a file path. In the desktop app agents run in the background: the line comes at the end of the agent's report when it arrives, not on the Agent call's result.
+31. **Report-size note** (no Show): ask Claude to dispatch an agent that returns a report over 6,000 tokens. The Agent result carries one `fanout:` line asking for a summary plus a file path. In the desktop app agents run in the background: the line comes at the end of the agent's report when it arrives, not on the Agent call's result.
 
 ## papercut
 
-28. **Waste hint line** (no Show): ask Claude to run `sleep 1` three times in a row. The third result carries one hint line.
+32. **Waste hint line** (no Show): ask Claude to run `sleep 1` three times in a row. The third result carries one hint line.
 
 ## checks
 
-29. **Failure note on an edit** (no Show): set `checksEdit` to `{"*.txt": ["node", "-e", "process.exit(1)"]}` and ask Claude to edit a `.txt` file. The result carries a `checks:` note with exit 1. Clear the setting after.
+33. **Failure note on an edit** (no Show): set `checksEdit` to `{"*.txt": ["node", "-e", "process.exit(1)"]}` and ask Claude to edit a `.txt` file. The result carries a `checks:` note with exit 1. Clear the setting after.
 
 ## shadow-undo
 
-30. **Snapshot list pane**: `(demo)` in the heading, sample rows with Snap back. A press toasts `demo: would snap back to #n`; no files change.
-31. **Snap back question**: Snap back / Cancel with a sample diff stat. A pick toasts only.
+34. **Snapshot list pane**: `(demo)` in the heading, sample rows with Snap back. A press toasts `demo: would snap back to #n`; no files change.
+35. **Snap back question**: Snap back / Cancel with a sample diff stat. A pick toasts only.
 
 ## condense
 
-32. **Condensed passing run** (no Show): set `condenseMode` to `on`, then ask Claude to run `node --test many.test.js` in a folder holding that file of 80 empty tests (make it with `node -e "let q=String.fromCharCode(39),s='const t=require('+q+'node:test'+q+')\n';for(let i=0;i<80;i++)s+='t('+q+'t'+i+q+',()=>{})\n';require('fs').writeFileSync('many.test.js',s)"`). `claude plugin test tare` prints about 63 KB, which core saves to its own file first, so condense leaves it alone; this run is over 60 lines and under core's size cap. The result keeps the first 5 and last 20 lines with a "lines left out" line between, and names the file under `tare/condense/` that holds the whole output. Set `condenseMode` back to `off` after.
+36. **Condensed passing run** (no Show): set `condenseMode` to `on`, then ask Claude to run `node --test many.test.js` in a folder holding that file of 80 empty tests (make it with `node -e "let q=String.fromCharCode(39),s='const t=require('+q+'node:test'+q+')\n';for(let i=0;i<80;i++)s+='t('+q+'t'+i+q+',()=>{})\n';require('fs').writeFileSync('many.test.js',s)"`). `claude plugin test tare` prints about 63 KB, which core saves to its own file first, so condense leaves it alone; this run is over 60 lines and under core's size cap. The result keeps the first 5 and last 20 lines with a "lines left out" line between, and names the file under `tare/condense/` that holds the whole output. Set `condenseMode` back to `off` after.
 
 ## handoff
 
-33. **Handoff pane, Start fresh fills the box**: `docs/handoffs/10-23-26-demo.md (demo)`, a "written from the cache (read …)" line, a sample body, Start fresh / Write again / Close. Write again: toast, pane stays. Start fresh: the box fills with a resume prompt, a toast says `/clear` was skipped, the pane closes; empty the box, do not send it.
-34. **Saved toast**: `saved docs/handoffs/… review it in the pane. (demo)`.
-35. **Cold-resume toast**: `resumed cold at 300k: … (demo)`, with the rebuild's price.
+37. **Handoff pane, Start fresh fills the box**: `docs/handoffs/10-23-26-demo.md (demo)`, a "written from the cache (read …)" line, a sample body, Start fresh / Write again / Close. Write again: toast, pane stays. Start fresh: the box fills with a resume prompt, a toast says `/clear` was skipped, the pane closes; empty the box, do not send it.
+38. **Saved toast**: `saved docs/handoffs/… review it in the pane. (demo)`.
+39. **Cold-resume toast**: `resumed cold at 300k: … (demo)`, with the rebuild's price.
 
 ## inbox-batcher
 
-36. **Held-messages band, Deliver now**: `inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m. (demo)`. **Deliver now** toasts and the band goes.
-37. **Manager status entry**: inbox-batcher's segment reads `inbox 2 held · digest 7m`; `/inbox demo off` restores it.
+40. **Held-messages band, Deliver now**: `2 messages held (lane-a, lane-b), digest in 7m. (demo)`, the last of the alarm rows: it takes the gauge's place, and any usage-meter alarm shows instead of it. **Deliver now** toasts and the band goes (the gauge is back).
+41. **Manager status entry**: inbox-batcher's segment reads `inbox 2 held · digest 7m`; `/inbox demo off` restores it.
 
 ## board
 
-38. **Board pane, newest first, a button per kind** (`/board demo pane`): sample posts with a button each for status, ask, ruling, done and note; a button shows only that kind, `(demo)`.
-39. **`/board` pane with this repository's posts**: the real posts from every session on this repository, newest first. With none yet, `/board post note hello` adds one.
+42. **Board pane, newest first, a button per kind** (`/board demo pane`): sample posts with a button each for status, ask, ruling, done and note; a button shows only that kind, `(demo)`.
+43. **`/board` pane with this repository's posts**: the real posts from every session on this repository, newest first. With none yet, `/board post note hello` adds one.
 
 ## fleet-skills
 
-40. **Skills listed** (no Show): type `/tare:lean-`. While fleet-skills is on, the typeahead lists five skills: lean-manager, lean-lane-brief, lean-lane-message, lean-planner-brief, lean-handoff. While it is off, none.
+44. **Skills listed** (no Show): type `/tare:lean-`. While fleet-skills is on, the typeahead lists five skills: lean-manager, lean-lane-brief, lean-lane-message, lean-planner-brief, lean-handoff. While it is off, none.
 
 ## sdd
 
-41. **`/sdd help`**: Show runs `/sdd`: the three workflows (sdd-task, sdd-wave, branch-review), `/sdd install [profile]` and `/sdd status`, and how to launch them after an install.
+45. **`/sdd help`**: Show runs `/sdd`: the three workflows (sdd-task, sdd-wave, branch-review), `/sdd install [profile]` and `/sdd status`, and how to launch them after an install.

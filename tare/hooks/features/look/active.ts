@@ -28,8 +28,14 @@ export type ActiveLook = {
   /** The look Tare is showing now: `balance`, `meniscus`, `thermal`, or `none`. */
   id: LookId
   mode: Mode
-  /** Hex colors for Tare's own trees; null while `id` is `none`. */
+  /** Hex colors for Tare's own trees in `mode` (a guess: a hook cannot read the app's mode); null while `id` is `none`. */
   palette: Palette | null
+  /**
+   * The palette of both modes, null while `id` is `none`. A drawn tree that must be right in either mode (an Svg)
+   * carries both: `paletteCss(look.modes ?? NEUTRAL)` (shared/modecss.ts) puts the dark one under
+   * `@media (prefers-color-scheme: dark)`. See README.md, "Mode-correct colors".
+   */
+  modes: { light: Palette; dark: Palette } | null
 }
 
 /** The palette of a look in a mode; null for `none`. Pure. */
@@ -37,8 +43,10 @@ export const paletteOf = (id: LookId, mode: Mode): Palette | null => themeOf(id)
 
 export async function activeLook($: EngineInterface): Promise<ActiveLook> {
   const { id, mode } = await read($, showingAtom)
+  const light = paletteOf(id, 'light')
+  const dark = paletteOf(id, 'dark')
 
-  return { id, mode, palette: paletteOf(id, mode) }
+  return { id, mode, palette: mode === 'light' ? light : dark, modes: light === null || dark === null ? null : { light, dark } }
 }
 
 /** The state every theme draws from: context, the 300k line, cache warmth. Published on steps; calm before the first. */

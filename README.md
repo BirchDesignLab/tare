@@ -9,7 +9,7 @@
 
 [![Claude Code 2.1.331 or later](https://img.shields.io/badge/Claude%20Code-2.1.331%2B-2b4f8e?labelColor=1d1b17)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-2b4f8e?labelColor=1d1b17)](LICENSE)
-[![Version 1.5.0](https://img.shields.io/badge/version-1.5.0-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
+[![Version 1.6.0](https://img.shields.io/badge/version-1.6.0-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
 
 </div>
 
@@ -93,7 +93,7 @@ The default is **the app's own look**: Tare's numbers and buttons are drawn plai
 
 - `/tare theme` opens the Look pane: a card per look, with **Try**, then **Keep** or **Back**. `/tare theme balance` (or `meniscus`, `thermal`, `none`) sets one directly. It works in a terminal too.
 - After you install, Tare asks once, in a single row of the band: "Tare has looks: Balance · Meniscus · Thermal · Keep the app's look". It never sets a look by itself, and it does not ask again once you answer or dismiss it.
-- It is the plugin option `look` (`none`, `balance`, `meniscus`, `thermal`), set under tare in `/config`.
+- It is the plugin option `lookTheme` (`none`, `balance`, `meniscus`, `thermal`), shown as **Look: Theme** under tare in `/config`. `look` itself (`auto`, `on`, `off`) only switches the feature.
 - Swapping moves no number and no button: the status line, the gauge, the prices and the actions are the same in every look.
 
 ## A first session

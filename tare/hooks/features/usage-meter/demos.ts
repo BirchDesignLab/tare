@@ -8,7 +8,7 @@ import { guard } from '../../shared/guard'
 import { cacheExpiringAlert, handoverAlert, paceAlert, rateAlert } from './band'
 import { missCost } from './cache'
 import { overBudget } from './extras'
-import { nextCallCost } from './format'
+import { handoffCost, nextCallCost } from './format'
 import { monthKey } from './ledger'
 import { MINUTE, S, canHandOff } from './live'
 import type { Engine } from './live'
@@ -31,6 +31,7 @@ const DEMO_WOULD: Record<NonNullable<Alert['actions']>[number], string> = {
   'let-go': 'would let the cache lapse, no pings this gap',
   release: 'would stop keeping the cache warm',
   'hand-off': 'would run /handoff',
+  compact: 'would run /compact',
   hide: 'would hide the row until it crosses again',
 }
 
@@ -52,9 +53,15 @@ const demoAlert = (id: string, now: number): Alert | undefined => {
   const budget = S.cfg.budget > 0 ? S.cfg.budget : 2500
   const base =
     id === 'band-handover'
-      ? handoverAlert(Math.max(182_000, S.cfg.handoverTokens + 32_000), canHandOff())
+      ? handoverAlert(Math.max(182_000, S.cfg.handoverTokens + 32_000), canHandOff(), { handoff: handoffCost(S.prices, DEMO_MODEL, DEMO_CTX) })
       : id === 'band-cache'
-        ? cacheExpiringAlert(7 * MINUTE, DEMO_CTX, rebuildCost(S.prices, DEMO_MODEL, DEMO_CTX, t))
+        ? cacheExpiringAlert(
+            7 * MINUTE,
+            DEMO_CTX,
+            rebuildCost(S.prices, DEMO_MODEL, DEMO_CTX, t),
+            { coldAt: now + 7 * MINUTE, cold: nextCallCost(S.prices, DEMO_MODEL, DEMO_CTX, t).cold, ping: nextCallCost(S.prices, DEMO_MODEL, DEMO_CTX, t).warm, handoff: handoffCost(S.prices, DEMO_MODEL, DEMO_CTX) },
+            canHandOff(),
+          )
         : id === 'band-limit'
           ? rateAlert({ kind: 'five_hour', percentUsed: Math.max(86, S.cfg.alertPercent), resetsAt: new Date(now + 2 * 60 * MINUTE).toISOString() }, now)
           : id === 'band-forecast'

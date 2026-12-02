@@ -1,6 +1,8 @@
 import type { Acc, AgentKind, Hold, Keeper, Ledger, LiveRow, MissCause, MonthView, Tally, Waste, WasteView } from './state'
 import { keeperOf, sumKeepers, sumWaste, wasteOf } from './cache'
 import { BUCKETS, buildMonthView, dayKey, monthCost, pace, sessionLabel } from './ledger'
+import { LINE } from '../../shared/scale'
+import { busiestText, hourRows, weekGrid } from './hours'
 import { priceOf, writeMultiplier } from './pricing'
 import type { CacheTtl, PriceRow } from './pricing'
 
@@ -17,6 +19,9 @@ const thousands = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d
 
 export const tok = (n: number): string =>
   n >= 999_500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n))
+
+/** `6.1k` under 10k, `12k` above: a figure that is read to a tenth. */
+export const tokOne = (n: number): string => (n < 10_000 && n >= 1000 ? `${(Math.round(n / 100) / 10).toFixed(1)}k` : tok(n))
 
 export const usd = (n: number): string =>
   n >= 100 ? `$${thousands(n)}` : n >= 10 ? `$${n.toFixed(1)}` : n >= 0.01 || n === 0 ? `$${n.toFixed(2)}` : `$${n.toFixed(3)}`
@@ -91,12 +96,12 @@ export type Glance = {
   etas?: Readonly<Record<string, string>>
 }
 
-/** The status entry: `182k ctx · $0.07/call · session $4.10 · Oct $312 of $500 · 5h 41% · cache 3m`. */
+/** The status entry: `182k ctx · $0.07/call · session $4.10 · Oct $312 of $500 · 5h 41% · cache 3m`; past 300k `332k ctx ▲ line · ...`. */
 export const statusText = (g: Glance): string => {
   const l = g.ledger
   const parts: string[] = []
   const ctx = mainContext(l)
-  if (ctx !== undefined) parts.push(`${tok(ctx)} ctx`)
+  if (ctx !== undefined) parts.push(`${tok(ctx)} ctx${ctx > LINE ? ' ▲ line' : ''}`)
   const recent = l.last.mainCosts.slice(-5)
   if (recent.length > 0) parts.push(`${usd(average(recent))}/call`)
   parts.push(`session ${usd(l.engine.costUsd ?? l.totals.cost)}`)
@@ -133,6 +138,7 @@ export const mergeViews = (a: MonthView, b: MonthView): MonthView => {
     byDay: sum(a.byDay, b.byDay),
     byModel: sum(a.byModel, b.byModel),
     byRepo: sum(a.byRepo, b.byRepo),
+    byHour: sum(a.byHour ?? {}, b.byHour ?? {}),
   }
 }
 
@@ -161,14 +167,19 @@ export type PaneInput = {
   holds?: Record<string, Hold>
   /** The limit forecast's section (forecast.ts), drawn before the live sessions. */
   forecast?: Section
+  /** What other features keep out of every call, in tokens a call: priced in the Meter's kept-cold list. */
+  kept?: readonly KeptInput[]
 }
 
-/** A switchboard row: one session, with Keep warm and Let go when its keeper can ping. */
-export type SwitchRow = { text: string; sessionId: string; hold: Hold['hold']; canPing: boolean }
+/** One feature's standing saving: `tokens` it keeps out of each call. */
+export type KeptInput = { who: string; tokens: number }
+
+/** A switchboard row: one session, with Keep warm and Let it cool when its keeper can ping. */
+export type SwitchRow = { text: string; sessionId: string; hold: Hold['hold']; canPing: boolean; /** What a ping that keeps this session's cache warm costs. */ ping?: number }
 
 export type Row = string | SwitchRow
 
-export type Section = { heading: string; rows: Row[] }
+export type Section = { heading: string; rows: Row[]; /** `hours` marks the hour-of-week map: the desktop draws it as an Svg in place of the text rows. */ id?: 'hours'; /** The hour-of-week grid behind the `hours` rows (Mon first, 24 hours). */ grid?: number[][] }
 
 export const rowText = (row: Row): string => (typeof row === 'string' ? row : row.text)
 
@@ -182,6 +193,13 @@ export const nextCallCost = (
   const p = priceOf(prices, model, ctx)
 
   return { warm: (ctx * p.read) / 1e6, cold: (ctx * p.in * writeMultiplier(ttl)) / 1e6 }
+}
+
+/** What a handoff from a warm cache costs, about: one call reading `ctx` and writing a few thousand tokens of handoff. */
+export const handoffCost = (prices: readonly PriceRow[], model: string, ctx: number): number => {
+  const p = priceOf(prices, model, ctx)
+
+  return (ctx * p.read + 3000 * p.out) / 1e6
 }
 
 const BUCKET_LABELS = BUCKETS.map((topTokens, i) =>
@@ -375,14 +393,14 @@ const switchRow = (s: SwitchInput, p: PaneInput): SwitchRow => {
       : !isAlive
         ? 'keeper off (no process)'
         : s.hold === 'let-go'
-          ? 'let go'
+          ? 'let cool'
           : isWarm && s.keeper !== undefined
             ? keeperPlan(s.hold === 'warm' ? { reason: 'kept warm' } : s.keeper, p.now)
             : ''
   const parts = [
     s.label,
     `${tok(s.ctx)} ctx`,
-    left === undefined ? 'cache TTL unknown' : isWarm ? `warm ${dur(left)}` : 'cold',
+    left === undefined ? 'cache TTL unknown' : isWarm ? `cache ${dur(left)}` : 'cache cold',
     isWarm ? `next call ${usd(price.warm)} now, ${usd(price.cold)} cold` : `next call ${usd(price.cold)}`,
     `idle ${dur(p.now - s.lastMainAt)}`,
     keeper,
@@ -390,7 +408,7 @@ const switchRow = (s: SwitchInput, p: PaneInput): SwitchRow => {
     `spent ${usd(s.spent)}`,
   ].filter(Boolean)
 
-  return { text: parts.join(' · '), sessionId: s.sessionId, hold: s.hold, canPing: isAlive && isWarm }
+  return { text: parts.join(' · '), sessionId: s.sessionId, hold: s.hold, canPing: isAlive && isWarm, ping: price.warm }
 }
 
 const liveInput = (row: LiveRow, hold: Hold['hold']): SwitchInput => ({
@@ -462,11 +480,45 @@ const monthSection = (l: Ledger | null, m: MonthView | null, p: PaneInput): Sect
   return { heading: `Month ${monthName(p.monthKey)} ${p.monthKey.slice(0, 4)}`, rows }
 }
 
+/** What a feature keeps out of each call is read from the cache on every later call: tokens x calls x the read price. */
+export const keptCold = (kept: readonly KeptInput[], calls: number, readPerMillion: number): { who: string; tokens: number; usd: number }[] =>
+  kept.filter(k => k.tokens > 0).map(k => ({ ...k, usd: (k.tokens * calls * readPerMillion) / 1e6 }))
+
+/** The month as far as it is known: other sessions' ledgers once read, this session's own live (alone before they are). */
+const monthOf = (p: PaneInput): MonthView | null => {
+  const own = p.ledger === null ? null : buildMonthView(p.monthKey, [p.ledger], p.now)
+  if (p.month === null || p.month.month !== p.monthKey) return own
+
+  return own === null ? p.month : mergeViews(p.month, own)
+}
+
+const keptSection = (p: PaneInput): Section => {
+  const view = monthOf(p)
+  const model = p.ledger?.last.mainModel ?? ''
+  const read = priceOf(p.prices, model, 100_000).read
+  const rows = keptCold(p.kept ?? [], view?.calls ?? 0, read)
+  const total = rows.reduce((sum, r) => sum + r.usd, 0)
+
+  return {
+    heading: `Kept cold, ${monthName(p.monthKey)}${rows.length === 0 ? '' : ` · ≈ ${usd(total)}`}`,
+    rows: rows.length === 0 ? ['nothing kept out of the calls yet (lean-gate off, or nothing turned off)'] : rows.map(r => `${r.who} · ${tokOne(r.tokens)} tok a call · ≈ ${usd(r.usd)}`),
+  }
+}
+
+const hoursSection = (p: PaneInput): Section => {
+  const view = monthOf(p)
+  const grid = weekGrid(view?.byHour)
+
+  return { id: 'hours', grid, heading: `When you spend, ${monthName(p.monthKey)} (Mon-Sun, 0-23h)`, rows: [...hourRows(grid), busiestText(grid)] }
+}
+
 export const paneSections = (p: PaneInput): Section[] => [
   ...(p.ledger === null ? [] : [sessionSection(p.ledger, p)]),
   ...(p.forecast === undefined ? [] : [p.forecast]),
   liveSection(p.ledger, p.month, p),
   monthSection(p.ledger, p.month, p),
+  keptSection(p),
+  hoursSection(p),
 ]
 
 /** The rows the pane's tree takes: headings, rows (a long one wraps), the gaps between and the buttons. */

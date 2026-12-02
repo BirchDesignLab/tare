@@ -27,8 +27,8 @@ import { answerTheme } from './features/look/index'
 
 // <generated imports: scripts/build/manifest.mjs>
 import { band as lookBand, register as lookFeature } from './features/look/index'
-import { band as usageMeterBand, register as usageMeterFeature } from './features/usage-meter/index'
-import { band as leanGateBand, register as leanGateFeature } from './features/lean-gate/index'
+import { band as usageMeterBand, bandRest as usageMeterBandRest, register as usageMeterFeature } from './features/usage-meter/index'
+import { register as leanGateFeature } from './features/lean-gate/index'
 import { register as tieringGuardFeature } from './features/tiering-guard/index'
 import { register as sessionsFeature } from './features/sessions/index'
 import { register as radarFeature } from './features/radar/index'
@@ -187,20 +187,20 @@ export const register: Register = (on, options) => {
         log($, 'inbox-batcher', `band: ${String(err)}`)
       }
     }
-    if (isOn('lean-gate')) {
-      try {
-        const row = await leanGateBand($, e)
-        if (row !== undefined) return row
-      } catch (err) {
-        log($, 'lean-gate', `band: ${String(err)}`)
-      }
-    }
     if (isOn('look')) {
       try {
         const row = await lookBand($, e)
         if (row !== undefined) return row
       } catch (err) {
         log($, 'look', `band: ${String(err)}`)
+      }
+    }
+    if (isOn('usage-meter')) {
+      try {
+        const row = await usageMeterBandRest($, e)
+        if (row !== undefined) return row
+      } catch (err) {
+        log($, 'usage-meter', `band: ${String(err)}`)
       }
     }
     // </generated bands>

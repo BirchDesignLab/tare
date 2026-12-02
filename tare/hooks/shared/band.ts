@@ -1,5 +1,5 @@
 // One band row for the plugin, ranked. The engine gives the band above the prompt one row per plugin, and three
-// features drew one (usage-meter's alerts, lean-gate's session-open summary, inbox-batcher's held messages). Stacking
+// features drew one (usage-meter's alerts and gauge, inbox-batcher's held messages). Stacking
 // them in one row is not verified on every surface, so tare shows one offer at a time:
 //
 //   - a feature offers its band by `"band": <priority>` in its feature.json and an export from its index:
@@ -12,8 +12,10 @@
 // `band` must be a function declaration (`export async function`): the engine follows `$` across files only into
 // one. Its content and buttons are the feature's own.
 //
-// Priorities: usage-meter 30 (money and the cache's minutes), inbox-batcher 20 (a manager's lanes wait), lean-gate
-// 10 (an overview at the session's open).
+// Priorities: usage-meter 30 (the alarm rows: over the line, cooling, limits), inbox-batcher 20 (a manager's lanes wait:
+// the last alarm), look 1 (the one-time ask), usage-meter's resting gauge 0 (`bandRest` in its feature.json). An alarm
+// row takes the gauge's place, so the number never shows twice. lean-gate draws no band row: what it keeps out is in
+// the status segment and the Meter's kept-cold list.
 
 import type { RenderInput } from 'claude-code'
 

@@ -34,9 +34,11 @@ describe('deriveState', () => {
     expect(COOLING_MS).toBe(10 * MINUTE)
   })
 
-  test('a 5m cache is cooling from its first call (its whole life is the last 10 minutes), cold after 5', () => {
+  test('a 5m cache can be warm: it cools for its last 2 minutes only, then is cold', () => {
     const o = { ctx: 100_000, cacheAt: NOW, ttl: '5m' } as const
-    expect(at(o, NOW)).toMatchObject({ warmth: 'cooling', minutesToCold: 5 })
+    expect(at(o, NOW)).toMatchObject({ warmth: 'warm', minutesToCold: 5 })
+    expect(at(o, NOW + 2 * MINUTE + 59_000).warmth).toBe('warm')
+    expect(at(o, NOW + 3 * MINUTE)).toMatchObject({ warmth: 'cooling', minutesToCold: 2, coldAt: NOW + 5 * MINUTE })
     expect(at(o, NOW + 5 * MINUTE).warmth).toBe('cold')
   })
 
@@ -49,6 +51,16 @@ describe('deriveState', () => {
     expect(fractionOf(LINE)).toBe(0.75)
     expect(fractionOf(SCALE * 2)).toBe(1)
     expect(fractionOf(-5)).toBe(0)
+  })
+})
+
+describe('calls', () => {
+  test('the last nine main-thread contexts ride in the state, newest last; none, none', () => {
+    const ctxs = Array.from({ length: 12 }, (_, i) => 100_000 + i * 10_000)
+    const withCalls = { engine: { rateLimits: [], rateLimitKinds: [] }, last: { mainCtx: 210_000, mainCtxs: ctxs, mainCosts: [] } } as unknown as Parameters<typeof deriveState>[0]
+    expect(deriveState(withCalls, NOW).calls).toEqual(ctxs.slice(-9))
+    expect(deriveState(ledger({ ctx: 100_000 }), NOW).calls).toBeUndefined()
+    expect(stepKey(deriveState(withCalls, NOW))).not.toBe(stepKey({ ...deriveState(withCalls, NOW), calls: [1] }))
   })
 })
 
@@ -67,13 +79,22 @@ describe('steps', () => {
     expect(stepKey(at(o, NOW + 51 * MINUTE))).not.toBe(stepKey(at({ ...o, cacheAt: NOW + 2 * MINUTE }, NOW + 53 * MINUTE)))
   })
 
-  test('setKey, what a theme set depends on: cold, the line, the mode; cooling and level do not', () => {
+  test('setKey, what a theme set depends on: the cache stage (warm, cooling, cold), the line, the mode; level does not', () => {
     const o = { ctx: 100_000, cacheAt: NOW, ttl: '1h' } as const
-    expect(setKey(at(o, NOW + 55 * MINUTE))).toBe(setKey(at(o)))
+    expect(setKey(at(o, NOW + 20 * MINUTE))).toBe(setKey(at(o)))
     expect(setKey(at({ ...o, ctx: 280_000 }))).toBe(setKey(at(o)))
-    expect(setKey(at(o, NOW + 61 * MINUTE))).not.toBe(setKey(at(o)))
+    // warm to cooling is a step a theme's cooling sound follows; cooling to cold another
+    expect(setKey(at(o, NOW + 55 * MINUTE))).not.toBe(setKey(at(o)))
+    expect(setKey(at(o, NOW + 55 * MINUTE))).toBe(setKey(at(o, NOW + 58 * MINUTE)))
+    expect(setKey(at(o, NOW + 61 * MINUTE))).not.toBe(setKey(at(o, NOW + 55 * MINUTE)))
     expect(setKey(at({ ...o, ctx: 310_000 }))).not.toBe(setKey(at(o)))
     expect(setKey({ ...at(o), mode: 'light' })).not.toBe(setKey(at(o)))
+  })
+
+  test('the state carries the cooling window of its TTL, none while the TTL is unknown', () => {
+    expect(at({ ctx: 1, cacheAt: NOW, ttl: '1h' }).coolingMs).toBe(10 * MINUTE)
+    expect(at({ ctx: 1, cacheAt: NOW, ttl: '5m' }).coolingMs).toBe(2 * MINUTE)
+    expect(at({ ctx: 1, cacheAt: NOW }).coolingMs).toBeUndefined()
   })
 })
 

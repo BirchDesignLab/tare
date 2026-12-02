@@ -35,7 +35,7 @@ const fake = () => {
 const hooks = () => {
   const found = new Map<string, Hook>()
   const on = ((name: string, ...rest: unknown[]) => void found.set(name, rest[rest.length - 1] as Hook)) as unknown as On
-  register(on, { look: 'balance' }, { plugin: 'tare', feature: 'look', level: 'core', isOn: () => false })
+  register(on, { theme: 'balance' }, { plugin: 'tare', feature: 'look', level: 'core', isOn: () => false })
 
   return found
 }

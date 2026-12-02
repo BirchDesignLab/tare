@@ -46,7 +46,7 @@ for (const id of THEME_IDS) {
       for (const mode of ['light', 'dark'] as const) {
         const p = theme.palette(mode)
         for (const [name, value] of Object.entries(p)) expect(`${name} ${HEX.test(value)}`).toBe(`${name} true`)
-        const at = (k: keyof Palette) => p[k]
+        const at = (k: keyof Palette) => p[k] ?? ''
         expect(contrast(at('ink'), at('ground'))).toBeGreaterThanOrEqual(7)
         expect(contrast(at('ink'), at('card'))).toBeGreaterThanOrEqual(7)
         expect(contrast(at('inkMuted'), at('ground'))).toBeGreaterThanOrEqual(4.5)

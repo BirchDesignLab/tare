@@ -19,7 +19,7 @@ import type { Alert, Hold } from './state'
 
 export type Engine = EngineInterface
 
-export const VERSION = '1.5.0'
+export const VERSION = '1.6.0'
 export const PANE = 'usage-meter'
 export const WASTE_PANE = 'usage-meter-waste'
 // The keeper's one question over the session's own transcript: four output tokens in the fork-refresh check.
@@ -99,6 +99,8 @@ export const S = {
   settingsAgentTtl: undefined as CacheTtl | undefined,
   isBackfilling: false,
   isWorking: false,
+  /** The surface this session started on: the turn receipt is a terminal line only. */
+  surface: undefined as string | undefined,
   isDirty: false,
   /** A flush is due (markDirty armed it): no timer wakes while the ledger is unchanged. */
   isFlushArmed: false,
@@ -123,6 +125,8 @@ export const S = {
   // The extras: the running main turn and what it spent, and what every call spent since the person's last prompt.
   mainTurnId: undefined as string | undefined,
   turnTally: emptyTally() as TurnTally,
+  /** Cache-read tokens the running turn's calls read, for the cost note. */
+  turnRead: 0,
   sinceInput: { calls: 0, cost: 0 },
   stoppedFor: undefined as string | undefined,
   // Models priced as the fallback that this process has already said so for.
@@ -166,9 +170,10 @@ export const indexIn = (list: string[], value: string): number => {
 
 export const ACTION_LABELS: Record<NonNullable<Alert['actions']>[number], string> = {
   'keep-warm': 'Keep warm',
-  'let-go': 'Let it go',
-  release: 'Stop keeping',
+  'let-go': 'Let it cool',
+  release: 'Let it cool',
   'hand-off': 'Hand off',
+  compact: 'Compact',
   hide: 'Hide',
 }
 

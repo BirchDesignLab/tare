@@ -141,6 +141,7 @@ export const readFeatures = (featuresDir, errors) => {
     f.entry = ['index.tsx', 'index.ts'].find(file => existsSync(join(dir, file)))
     f.options = existsSync(join(dir, 'options.json')) ? (readJson(join(dir, 'options.json'), errors) ?? {}) : {}
     if (f.band !== undefined && typeof f.band !== 'number') errors.push(`${where}/feature.json: band must be a number (its priority)`)
+    if (f.bandRest !== undefined && typeof f.bandRest !== 'number') errors.push(`${where}/feature.json: bandRest must be a number (its priority)`)
     for (const [field, spec] of Object.entries(f.options)) {
       checkSpec(`${where}/options.json`, field, spec, errors)
       // One naming rule: options.json fields are bare and the generator prefixes them. A field that already starts
@@ -261,11 +262,18 @@ const importName = f => `${f.id}Feature`
 
 const bandName = f => `${f.id}Band`
 const hasBand = f => f.entry !== undefined && typeof f.band === 'number'
+// A second offer from one feature, at its own priority: usage-meter's alarm rows rank above inbox-batcher's row and
+// its resting gauge below it (`bandRest` in feature.json, `export async function bandRest` in its index).
+const restName = f => `${f.id}BandRest`
+const hasRest = f => f.entry !== undefined && typeof f.bandRest === 'number'
 
 export const composeImports = features =>
   features
     .filter(f => f.entry !== undefined)
-    .map(f => `import { ${hasBand(f) ? `band as ${bandName(f)}, ` : ''}register as ${importName(f)} } from './features/${f.name}/index'`)
+    .map(
+      f =>
+        `import { ${hasBand(f) ? `band as ${bandName(f)}, ` : ''}${hasRest(f) ? `bandRest as ${restName(f)}, ` : ''}register as ${importName(f)} } from './features/${f.name}/index'`,
+    )
 
 /**
  * The ranked band: one row for the plugin; the highest-priority feature that has something to show draws it, one
@@ -274,12 +282,15 @@ export const composeImports = features =>
  */
 export const composeBands = features =>
   features
-    .filter(hasBand)
-    .sort((a, b) => b.band - a.band || a.name.localeCompare(b.name))
     .flatMap(f => [
+      ...(hasBand(f) ? [{ f, priority: f.band, call: bandName(f) }] : []),
+      ...(hasRest(f) ? [{ f, priority: f.bandRest, call: restName(f) }] : []),
+    ])
+    .sort((a, b) => b.priority - a.priority || a.f.name.localeCompare(b.f.name) || a.call.localeCompare(b.call))
+    .flatMap(({ f, call }) => [
       `if (isOn(${q(f.name)})) {`,
       '  try {',
-      `    const row = await ${bandName(f)}($, e)`,
+      `    const row = await ${call}($, e)`,
       '    if (row !== undefined) return row',
       '  } catch (err) {',
       `    log($, ${q(f.name)}, \`band: \${String(err)}\`)`,

@@ -115,10 +115,10 @@ const steps = async ($: Engine, turnId: string, n: number) => {
 
 const START = { cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true } as const
 
-test('a receipt after each main turn: its calls, cost, polls and errors', solo('usage-meter'), async ($, on) => {
+test('a receipt after each main turn in a terminal: its calls, cost, polls and errors', solo('usage-meter'), async ($, on) => {
   const w = world(on)
   mock.clock(on, { now: OCT_22 })
-  await $.session.start(START)
+  await $.session.start({ ...START, surface: 'terminal' })
   await $.turn.start({ text: 'go', turnId: 't1' })
   await steps($, 't1', 2)
   await $.tool.call({ tool: 'Bash', command: 'git status' })
@@ -140,7 +140,7 @@ test('receipts off: no line', solo('usage-meter', { receipts: false }), async ($
 test('the budget stop ends the turn past N calls, once, and the next unprompted turn too; a prompt resets it', solo('usage-meter', { stopTurnCalls: 3 }), async ($, on) => {
   const w = world(on)
   const clock = mock.clock(on, { now: OCT_22 })
-  await $.session.start(START)
+  await $.session.start({ ...START, surface: 'terminal' })
   await $.prompt.submit({ text: 'run the suite', origin: { kind: 'composer' }, wait: false })
   await $.turn.start({ text: 'run the suite', turnId: 't1' })
   await steps($, 't1', 2)

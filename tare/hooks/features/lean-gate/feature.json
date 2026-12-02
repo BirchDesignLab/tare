@@ -3,6 +3,5 @@
   "title": "Lean gate",
   "level": "core",
   "order": 20,
-  "blurb": "hard off switch for MCP servers, plugin skills, agents and other mods; /lean to manage.",
-  "band": 10
+  "blurb": "hard off switch for MCP servers, plugin skills, agents and other mods; /lean to manage."
 }

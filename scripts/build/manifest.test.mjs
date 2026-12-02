@@ -151,6 +151,13 @@ test('a feature with a band is imported with it; the bands go highest priority f
   assert.equal(lines.length, 16)
 })
 
+test('a feature may offer a second, resting band at its own priority: below inbox-batcher, above nothing', () => {
+  const fs = [feature({ name: 'usage-meter', id: 'usageMeter', band: 30, bandRest: 0 }), feature({ name: 'inbox-batcher', id: 'inboxBatcher', band: 20 }), feature({ name: 'look', id: 'look', band: 1 })]
+  assert.equal(composeImports(fs)[0], "import { band as usageMeterBand, bandRest as usageMeterBandRest, register as usageMeterFeature } from './features/usage-meter/index'")
+  const calls = composeBands(fs).filter(line => line.includes('await'))
+  assert.deepEqual(calls, ['    const row = await usageMeterBand($, e)', '    const row = await inboxBatcherBand($, e)', '    const row = await lookBand($, e)', '    const row = await usageMeterBandRest($, e)'])
+})
+
 test('one naming rule: a field that already starts with the feature id is refused (it would double)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tare-prefix-'))
   mkdirSync(join(dir, 'handoff'))

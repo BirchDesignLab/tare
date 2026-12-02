@@ -4,7 +4,26 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+### Added
+
+- **Looks** (core, `look`): three optional looks for the desktop and mobile apps, Balance, Meniscus and Thermal, and the app's own look as the default. `/tare theme` opens the Look pane (a card per look: Try, then Keep or Back); `/tare theme <name>` sets one, in a terminal too. The choice is the plugin option `lookTheme` (`/config` row "Look: Theme"). Tare asks once after install, in one band row, and never sets a look by itself or over another plugin's. A look changes how Tare draws, never a number or an action. Light and dark: a drawn tree carries both palettes in its own style (`activeLook().modes`, `shared/modecss.ts`).
+- **The shared skeleton**, drawn the same in every look and with none:
+  - the status entry ends a context past 300k with `▲ line` and joins Tare's segments with ` · `;
+  - the band at rest is a gauge on one 0-400k scale with the 300k line at 75% (an Svg on the desktop, text in a terminal) and `214k of 300k · 86k to the line · ≈ 9 calls to the line`;
+  - one alarm row takes the gauge's place, the most urgent first: over the line with the cache cooling (one combined row with the handoff price and the cold price), cooling with five minutes left, over the line, cooling, a limit forecast, then inbox-batcher's; the cooling countdown ticks by itself;
+  - beside the prompt, a cache clock (a client, so it ticks without redraws) and the next call's price, which turns to the cold price within the cooling window and when cold;
+  - a weight chip on tool rows from 5k tokens (and `report 2.4k` on an agent's row), never a price; right-click on a reply, **What did this cost?**; the spinner keeps Claude Code's word and ends `· 9 calls · $0.31 this turn`;
+  - `/meter` adds a kept-cold list (what lean-gate keeps out of every call, priced) and an hour-of-week map of when you spend, with its busiest hour in text; the ledger keeps spend by hour from this version;
+  - `/sessions` lists live sessions most urgent first (past the line, then a cache about to go cold, then the rest), each with its actions: **Hand off · $** on this session's row, **Keep warm · $** and **Let it cool** on a cooling one, **Open** on the others.
+- The generator takes `bandRest` in a `feature.json`: a second band offer at its own priority (usage-meter's gauge ranks below every alarm).
+
 ### Changed
+
+- The cache cools for the last 10 minutes of a 1h cache and the last 2 minutes of a 5m cache (it was 10 for both in the look, and 90 seconds for a 5m cache in the band), so a 5m cache can be warm. One helper (`shared/scale.ts`) serves the band, the clock and the look.
+- Button words are the same everywhere: **Hand off · $**, **Keep warm · $**, **Let it cool**, **Compact**, **Meter**. "Let it go" and "Let go" are gone, and the switchboard says `cache 38m`, not `warm 38m`.
+- The turn receipt is a terminal line only; the desktop has the spinner's suffix and the right-click price.
+- lean-gate draws no band row at a session's open: what it keeps out is in the status segment and the Meter's kept-cold list. What an earlier session loaded late through ToolSearch is told in a toast at the next session's start instead.
+- The look option is `lookTheme` (the generator's name for the feature `look` and field `theme`); it was `lookLook` while unreleased.
 
 - Defaults raised to 300k tokens: usage-meter `usageMeterHandoverTokens` (was 150k) and `usageMeterColdSendTokens` (was 200k), handoff `handoffColdOfferTokens` (was 150k) and fanout `fanoutLineK` (was 150). The handover alert, the cold-send ask, the cold-resume offer and the fan-out line now wait for 300k of context; set a lower figure in `/config` to keep the old behaviour.
 

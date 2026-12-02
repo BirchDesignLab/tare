@@ -305,7 +305,7 @@ describe('demo', () => {
 
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ ...BAND, surface })
-      expect((await ui.find({ type: 'Text', text: /held/ }))?.text).toBe('inbox-batcher: 2 messages held (lane-a, lane-b), digest in 7m. (demo)')
+      expect((await ui.find({ type: 'Text', text: /held/ }))?.text).toBe('2 messages held (lane-a, lane-b), digest in 7m. (demo)')
       expect(await ui.find({ key: 'inbox-now' })).toBeDefined()
       if (surface === 'desktop') await ui.press({ key: 'inbox-now' })
       await ui.unmount()

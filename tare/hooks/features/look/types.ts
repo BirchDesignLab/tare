@@ -3,6 +3,8 @@
 
 import type { RenderElement, ThemeSetArgs } from 'claude-code'
 
+import { LINE } from '../../shared/scale'
+
 /** The looks a person can choose: `none` is the app's own. */
 export type LookId = 'none' | 'balance' | 'meniscus' | 'thermal'
 /** The looks Tare ships. */
@@ -15,17 +17,20 @@ export const isLookId = (value: unknown): value is LookId => typeof value === 's
 export const isThemeId = (value: unknown): value is ThemeId => typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value)
 
 /** The one config row, as `/config` and `$.config.set` name it: `<plugin>.<field>`, the field is prefixed by the generator. */
-export const LOOK_KEY = 'tare.lookLook'
+export const LOOK_KEY = 'tare.lookTheme'
 
 /** The mode a palette is asked for. A hook cannot read the app's own mode; see `LookState.mode`. */
 export type Mode = 'light' | 'dark'
 
-/** The shared scale: 0 to 400k tokens, the 300k line at 75%, an overflow mark beyond it. */
-export const SCALE = 400_000
-export const LINE = 300_000
+/** The shared scale: 0 to 400k tokens, the 300k line at 75%, an overflow mark beyond it (`shared/scale.ts` holds it). */
+export { LINE, SCALE, coolingMs, fractionOf } from '../../shared/scale'
 /** Context is published in steps of this many tokens: a backdrop redraws on a step, never on a timer. */
 export const STEP = 5_000
-/** The cache is `cooling` for its last 10 minutes (Thermal's stage, and where the next-call price turns cold). */
+/**
+ * The cooling window of a 1h cache: its last 10 minutes. A 5m cache cools for its last 2 only: ask `coolingMs(ttl)`
+ * (shared/scale.ts), which the band, BesidePrompt and `deriveState` all use. Thermal's cooling stage and the cold
+ * price turn on there too.
+ */
 export const COOLING_MS = 10 * 60_000
 
 export type Warmth = 'warm' | 'cooling' | 'cold'
@@ -48,15 +53,19 @@ export type LookState = {
   minutesToCold: number | null
   /** When the cache goes cold (ms since the epoch); null as above. Exact while `cooling`; while `warm` it can lag a call. */
   coldAt: number | null
+  /**
+   * The cooling window of this cache's TTL in ms (`coolingMs(ttl)`: 10 minutes of a 1h cache, 2 of a 5m one); absent while
+   * the TTL is unknown. A scene animates its cooling stage from it, falling back to 10 minutes.
+   */
+  coolingMs?: number
+  /** The last main-thread calls' contexts in tokens, newest last, up to 9: a backdrop's pips (their spacing is the pace). Absent before the meter has them. */
+  calls?: number[]
   /** The mode to draw trees in. Hooks cannot read the app's mode, so this is `dark` unless the look's own `overrideColorScheme` says otherwise. */
   mode: Mode
 }
 
 /** A calm state: nothing used yet. */
 export const EMPTY_STATE: LookState = { ctx: 0, line: LINE, over: false, warmth: 'warm', minutesToCold: null, coldAt: null, mode: 'dark' }
-
-/** Where a context figure sits on the shared scale, 0 to 1 and then clamped: the line is 0.75. */
-export const fractionOf = (ctx: number): number => Math.min(Math.max(ctx / SCALE, 0), 1)
 
 /**
  * The colors Tare's own drawn trees take from a look (hex, six digits): the same palette the theme gave `makeColors`,
@@ -80,6 +89,8 @@ export type Palette = {
   warm: string
   cooling: string
   cold: string
+  /** Optional: the mark of a call the cache served for free (a read), where a surface shows per-call heat. Absent, use `good`. Thermal: cyan by night, hollow by day. */
+  free?: string
   /** The 300k line and an alarm: red stays red. */
   danger: string
   /** An action that is done or safe. */

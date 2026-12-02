@@ -11,7 +11,10 @@ import type { Who } from '../../shared/guard'
 import { forgetPeers, onPublish, peersDir, published, readPeers } from '../../shared/peers'
 import type { Peer } from '../../shared/peers'
 import { slash } from '../../shared/slash'
+import type { State as MeterState } from '../usage-meter/state'
 import { LABEL_CHARS, cut, freshPeer, monthOf, paneRows, parseRev, sampleView, viewOf, viewText } from './presence'
+import type { CacheInfo } from './presence'
+import { liveRows } from './rows'
 import type { SessionsView } from './state'
 
 type Engine = EngineInterface
@@ -23,6 +26,9 @@ const WRITE_MS = 15_000
 const PEOPLE = new Set(['composer', 'bridge', 'sdk'])
 const FALLBACK = 'lanes'
 
+// What the meter publishes of this session and the others: their caches, for the pane's order of urgency (empty with the meter off).
+const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as MeterState['ledger'])
+const monthAtom = atom({ plugin: 'tare', key: 'month' } as const, null as MeterState['month'])
 const viewAtom = atom({ plugin: 'tare', key: 'sessionsView' } as const, null as SessionsView | null)
 // Sample rows for /sessions demo pane: the pane shows them in place of the real ones until Close or demo off.
 const demoAtom = atom({ plugin: 'tare', key: 'sessionsDemo' } as const, null as SessionsView | null)
@@ -125,9 +131,26 @@ async function openPane($: Engine, rows: number): Promise<boolean> {
   return (await $.ui.open({ id: PANE, title: 'Sessions', rows }).catch(() => ({ isPlaced: false }))).isPlaced
 }
 
+/** The caches of every session the meter knows: its own ledger, and the other live ledgers of the month view. */
+async function cachesOf($: Engine): Promise<(id: string) => CacheInfo | undefined> {
+  const l = await read($, ledgerAtom)
+  const month = await read($, monthAtom)
+  const known = new Map<string, CacheInfo>()
+  for (const row of month?.live ?? []) {
+    known.set(row.sessionId, { ctx: row.ctx, cacheAt: row.cacheAt ?? row.lastMainAt, ...(row.ttl === undefined ? {} : { ttl: row.ttl }), ...(row.model === undefined ? {} : { model: row.model }) })
+  }
+  if (l !== null) {
+    const ctx = l.engine.ctxTokens ?? l.last.mainCtx
+    const cacheAt = l.keeper?.cacheAt ?? l.last.mainAt
+    if (ctx !== undefined) known.set(l.sessionId, { ctx, ...(cacheAt === undefined ? {} : { cacheAt }), ...(l.keeper?.ttl === undefined ? {} : { ttl: l.keeper.ttl }), ...(l.last.mainModel === undefined ? {} : { model: l.last.mainModel }) })
+  }
+
+  return id => known.get(id)
+}
+
 async function load($: Engine): Promise<SessionsView> {
   forgetPeers()
-  const view = viewOf(me, await readPeers($, { ended: true }), await $.clock.now())
+  const view = viewOf(me, await readPeers($, { ended: true }), await $.clock.now(), await cachesOf($))
   await update($, viewAtom, () => view)
   return view
 }
@@ -265,12 +288,7 @@ export const register: Feature = (on, options, ctx) => {
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Text weight="bold">{`Live (${v.live.length})${tag}`}</Text>
-          {v.live.map(r => (
-            <Box key={`live-${r.id}`} flexDirection="column">
-              <Text wrap="truncate">{r.line}</Text>
-              {r.say !== undefined && <Text dimColor wrap="truncate">{`  ${r.say}`}</Text>}
-            </Box>
-          ))}
+          {await liveRows($, e, v.live, { canHandOff: ctx.isOn('handoff'), canKeep: ctx.isOn('usage-meter'), isSample: sample !== null })}
         </Box>
         <Box flexDirection="column">
           <Text weight="bold">{`Recent (${v.recent.length})${tag}`}</Text>

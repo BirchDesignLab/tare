@@ -20,7 +20,7 @@ import { dataDir } from '../../shared/paths'
 import { slash } from '../../shared/slash'
 import { readTzOffset } from '../../shared/tz'
 import { startHandoff } from '../handoff/index'
-import { bandTree } from './band'
+import { bandTree, restTree } from './band'
 import { addTally, dropCarry, hashOf, holdCarry, isPoll, tokensOfText, toolKey, wasteOf } from './cache'
 import { ask, backfill, startBackfill, writeReport } from './commands'
 import { demo } from './demos'
@@ -36,11 +36,13 @@ import { meterPane, openPane, openWaste, wastePane } from './panes'
 import { parseOverrides, LIST_PRICES } from './pricing'
 import { receipt, recordStep } from './receipts'
 import { coldSend, priceTag } from './sentinel'
+import { besideCell, costRow, spinnerSuffix, withChip } from './skeleton'
 import { showStatus, tick } from './statusline'
 import { evaluateAlerts } from './band'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
 const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['hold'])
+const turnAtom = atom({ plugin: 'tare', key: 'usageMeterTurn' } as const, null as State['usageMeterTurn'])
 
 async function countPrompt($: Engine, now: number): Promise<void> {
   const hours = ((await $.store.get('hours')) as number[] | undefined) ?? Array.from({ length: 24 }, () => 0)
@@ -85,6 +87,11 @@ export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
   return bandTree($, e)
 }
 
+/** The meter's resting offer, below every alarm (inbox-batcher's included): the context gauge and "≈ N calls to the line". */
+export async function bandRest($: Engine, e: RenderInput<'AbovePrompt'>) {
+  return restTree($, e)
+}
+
 /** What `/meter` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
 export async function answerMeter($: Engine, e: { args: string }) {
   const [sub, ...rest] = e.args.trim().split(/\s+/)
@@ -110,6 +117,7 @@ export const register: Feature = (on, options, ctx) => {
 
   on('session.start', {}, async ($, e, next) => {
     const started = await next(e)
+    S.surface = e.surface ?? undefined
     try {
       await start($)
     } catch (err) {
@@ -139,6 +147,8 @@ export const register: Feature = (on, options, ctx) => {
       S.isWorking = true
       S.mainTurnId = e.turnId
       S.turnTally = emptyTally()
+      S.turnRead = 0
+      await update($, turnAtom, () => ({ calls: 0, cost: 0 }))
       try {
         await ensureLedger($)
       } catch (err) {
@@ -161,6 +171,7 @@ export const register: Feature = (on, options, ctx) => {
     if (e.agentId === undefined) {
       S.isWorking = false
       S.mainTurnId = undefined
+      await update($, turnAtom, () => null)
       receipt($, e.reason === 'aborted')
       try {
         await flush($, false)
@@ -361,6 +372,22 @@ export const register: Feature = (on, options, ctx) => {
   on('command.run', { command: 'meter-report' }, async ($, e) => ({
     text: await writeReport($, e.args.trim() === '' ? undefined : e.args.trim()),
   }))
+
+  // Beside the prompt: the cache clock over the next (or cold) call's price. A Client, so it ticks without a redraw.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => (await besideCell($, e)) ?? next(e)).catch(($, e, next) => next(e))
+
+  // A tool row's weight chip from 5k tokens: what the result adds to every later call. No price on a tool row.
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => withChip($, e, await next(e))).catch(($, e, next) => next(e))
+
+  // Right-click on a reply: what the turn cost, precomputed from the ledger.
+  on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => (await costRow($, e)) ?? next(e)).catch(($, e, next) => next(e))
+
+  // The spinner keeps the engine's word; the meter writes its suffix.
+  on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
+    const suffix = await spinnerSuffix($, e)
+
+    return next(suffix === undefined ? e : { ...e, props: { ...e.props, suffix } })
+  }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => meterPane($, e))
 

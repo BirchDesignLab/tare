@@ -1,5 +1,5 @@
 {
-  "look": {
+  "theme": {
     "type": "string",
     "title": "Theme",
     "description": "How Tare draws in the desktop and mobile apps. none: the app's own look (Tare's surfaces still draw, plainly). balance, meniscus, thermal: a look of Tare's own, with a backdrop that shows the context against the 300k line and the cache. /tare theme tries one and keeps it. Tare never sets a look over another plugin's unless you pick.",
