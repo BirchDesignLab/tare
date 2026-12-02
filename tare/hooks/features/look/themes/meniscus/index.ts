@@ -1,90 +1,82 @@
-// Meniscus: the window is the glass, the liquid its context. STUB: a neutral palette, a still color ground, no sound, no style, and a quiet plain scene.
-// Fill in this folder only. The contract is ../README.md; tests/look/themes.test.ts runs it against this theme.
+// Meniscus: the window is the glass, the liquid its context, Viridian its color. The level is the context against the
+// etched 300k line; the color is the cache (green while it is warm, sage-grey cooling, ice blue and frosted when cold).
+//   palette.ts  the colors, the scene's inks   scene.ts  the backdrop for a state
+//   sound.ts    the ThemeSound by warmth       style.ts  the message style (the specimen label)
+// The contract is ../README.md.
 
 import type { ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from '../../make-colors.js'
 import { altText } from '../../text'
 import type { BackdropSurface, LookState, LookTheme, Mode, Palette } from '../../types'
+import { COOLING_MS } from '../../types'
+import { DEFINITION, MESSAGE_COLORS } from './palette'
+import { buildScene } from './scene'
+import { soundFor } from './sound'
+import { styleOf } from './style'
 
 const LIGHT: Palette = {
-  ground: '#f2f2f0',
-  card: '#fafaf8',
-  ink: '#1c1c1a',
-  inkSoft: '#3d3d3a',
-  inkMuted: '#5c5c58',
-  hair: '#cfcfca',
-  accent: '#2f5d8c',
-  warm: '#a86f14',
-  cooling: '#6a7f8f',
-  cold: '#4f6f8c',
-  danger: '#b3392f',
-  good: '#4e7d3a',
+  ground: '#e4eae8',
+  card: '#ecf1ef',
+  ink: '#13201d',
+  inkSoft: '#34433f',
+  inkMuted: '#52615c',
+  hair: '#c9d3d0',
+  accent: '#3a679e',
+  warm: '#0c6f53',
+  cooling: '#51695f',
+  cold: '#2a6890',
+  danger: '#b8382f',
+  good: '#3d7230',
 }
 
 const DARK: Palette = {
-  ground: '#161614',
-  card: '#1f1f1d',
-  ink: '#ecece8',
-  inkSoft: '#c9c9c3',
-  inkMuted: '#a3a39c',
-  hair: '#3a3a36',
-  accent: '#7fa6d1',
-  warm: '#d9a441',
-  cooling: '#9fb3c2',
-  cold: '#8fb4d9',
-  danger: '#e0574a',
-  good: '#8fbf7a',
+  ground: '#0b1315',
+  card: '#111b1e',
+  ink: '#e6efed',
+  inkSoft: '#b9c7c4',
+  inkMuted: '#8d9d99',
+  hair: '#2c3b3f',
+  accent: '#7aa4dc',
+  warm: '#3ccf9f',
+  cooling: '#a7bdb5',
+  cold: '#93c2dc',
+  danger: '#ef6f63',
+  good: '#8fc47a',
 }
 
+/** Hex for Tare's own trees while Meniscus shows. */
 const palette = (mode: Mode): Palette => (mode === 'light' ? LIGHT : DARK)
 
 let colors: ThemeSetArgs['colors']
 
-/** The same two palettes through `makeColors`, once. */
+/** Both modes through `makeColors`, once, with the message colors it does not take added after it. */
 const colorsOf = (): ThemeSetArgs['colors'] => {
-  colors ??= makeColors({
-    label: 'Meniscus',
-    roles: { accent: LIGHT.accent, danger: LIGHT.danger, success: LIGHT.good, warning: LIGHT.warm, pro: '#6d4f94' },
-    light: {
-      gray: {
-        anchors: {
-          'surface-0': LIGHT.ground,
-          'surface-1': LIGHT.card,
-          'surface-2': LIGHT.card,
-          'text-primary': LIGHT.ink,
-          'text-secondary': LIGHT.inkSoft,
-          'text-muted': LIGHT.inkMuted,
-        },
-      },
-    },
-    dark: {
-      roles: { accent: DARK.accent, danger: DARK.danger, success: DARK.good, warning: DARK.warm },
-      gray: {
-        anchors: {
-          'surface-0': DARK.ground,
-          'surface-1': DARK.card,
-          'surface-2': DARK.card,
-          'surface-3': DARK.card,
-          'text-primary': DARK.ink,
-          'text-secondary': DARK.inkSoft,
-          'text-muted': DARK.inkMuted,
-        },
-      },
-    },
-  }).theme
+  if (colors === undefined) {
+    const theme = makeColors(DEFINITION).theme
+
+    colors = { ...theme, inputs: { light: { ...theme.inputs.light, ...MESSAGE_COLORS.light }, dark: { ...theme.inputs.dark, ...MESSAGE_COLORS.dark } } }
+  }
 
   return colors
 }
 
-// A still ground, no scene: nothing moves, nothing is drawn by `backdrop` below until a scene is named here.
-const themeArgs = (_state: LookState): ThemeSetArgs => ({ colors: colorsOf(), backdrop: { color: 'surface-0' } })
+// Panels frosted over the scene (blur 18, .74). Sound follows the cache: ambience while it is warm or cooling, silence once
+// it is cold. The line crossed changes nothing in the room (no drone past the line).
+const themeArgs = (state: LookState): ThemeSetArgs => ({
+  colors: colorsOf(),
+  backdrop: { scene: 'meniscus', glass: { blur: 18, opacity: 0.74 } },
+  sound: soundFor(state.warmth === 'cold'),
+  style: styleOf(),
+})
 
-// Percent geometry, no `slice`: a finished still frame. The words are the Svg's `alt`.
+/** The cooling window in minutes: the state's own (`coolingMs`, from the cache's TTL) where it carries one, else a 1h cache's 10. */
+const windowOf = (state: LookState): number => ((state as LookState & { coolingMs?: number }).coolingMs ?? COOLING_MS) / 60_000
+
 const backdrop = (state: LookState, _surface: BackdropSurface) => ({
   type: 'Svg' as const,
   props: {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><rect width="100" height="100" fill="${palette(state.mode).ground}"/></svg>`,
+    source: buildScene({ k: state.ctx / 1000, warmth: state.warmth, mins: state.warmth === 'cold' ? 0 : state.minutesToCold, window: windowOf(state) }),
     alt: altText(state),
   },
 })
@@ -92,7 +84,7 @@ const backdrop = (state: LookState, _surface: BackdropSurface) => ({
 export const meniscus: LookTheme = {
   id: 'meniscus',
   title: 'Meniscus',
-  blurb: 'Liquid in the glass: the level rises to the etched line.',
+  blurb: 'The window is the glass: the level rises to the etched line, the color is the cache.',
   palette,
   themeArgs,
   backdrop,
