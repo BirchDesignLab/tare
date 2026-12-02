@@ -337,6 +337,18 @@ describe('the folder a shell command works in', () => {
     expect(shellDir('git -C C:/git/other stash', TREE)).toBe('C:/git/other')
   })
 
+  test('a cd partway through a chain, before the first git word, names the folder; one after it does not', solo('turf'), () => {
+    expect(shellDir('cp a b && node -e "x" && cd /c/git/other && git fetch && git switch -c x', TREE)).toBe('C:/git/other')
+    expect(shellDir('cd /c/git/one; echo hi || cd /c/git/two && git stash', TREE)).toBe('C:/git/two')
+    expect(shellDir('echo "a && b" && cd /c/git/other && git stash', TREE)).toBe('C:/git/other')
+    expect(shellDir('git stash && cd /c/git/other && git status', TREE)).toBeNull()
+    expect(shellDir('cp a b && git fetch && cd /c/git/other', TREE)).toBeNull()
+    expect(shellDir('cp a b && cd src && git stash', TREE)).toBe(`${TREE}/src`)
+    expect(inTree(TREE, shellDir('make && cd src/lib && git stash', TREE) ?? '')).toBe(true)
+    expect(shellDir('cd /c/git/other && git -C ../third stash', TREE)).toBe('C:/git/third')
+    expect(shellDir('cd /c/git/other && git -C C:/git/third stash', TREE)).toBe('C:/git/third')
+  })
+
   test('inTree: the tree itself or below it, any case', solo('turf'), () => {
     expect(inTree(TREE, 'c:/GIT/demo-wt')).toBe(true)
     expect(inTree(TREE, `${TREE}/src`)).toBe(true)
