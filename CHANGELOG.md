@@ -4,6 +4,16 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.3.4] 2026-12-02: the check pane's Show works again
+
+### Fixed
+
+- `/tare check`: every Show answered "tare registered /X but no command.run hook answered it", in the terminal and the desktop app (seen on CLI 2.1.331 and 2.1.334). A pane button's `$.command.run` skips the plugin's own `command.run` hooks, so tare's commands found no answerer. Show now calls each feature's answer directly, and a toast carries the answer's first line; a typed command goes through the same function. No Show line shows in the transcript any more.
+
+### Changed
+
+- Probes: `scripts/probes/own-command` checks where a mod's call of its own slash command is answered (a hook: yes; `$.prompt.submit` of a slash command: refused; a pane button: run `/ownpane` by hand). The check test's engine now answers an in-plugin `$.command.run` as the real one answers a button's.
+
 ## [1.3.3] 2026-12-02: turf asks the safe question first
 
 ### Fixed

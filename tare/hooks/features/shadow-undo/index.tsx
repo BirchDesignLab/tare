@@ -67,25 +67,26 @@ const serial = <T,>(fn: () => Promise<T>): Promise<T> => {
   return p
 }
 
-const runnerOf = ($: EngineInterface): G.Run => (argv, init) => $.process.run(argv, init)
+function runnerOf($: EngineInterface): G.Run {
+  return (argv, init) => $.process.run(argv, init)
+}
 
 // A work-tree file's bytes, for the untracked-file cap.
-const sizerOf =
-  ($: EngineInterface, root: string): G.SizeOf =>
-  async path => {
+function sizerOf($: EngineInterface, root: string): G.SizeOf {
+  return async path => {
     const s = await $.fs.stat(`${root}/${path}`)
     return s.kind === 'file' ? s.size : undefined
   }
+}
 
 // Whether a work-tree path is a folder, for submodules.
-const dirOf =
-  ($: EngineInterface, root: string): G.IsDir =>
-  async path =>
-    (await $.fs.stat(`${root}/${path}`)).kind === 'dir'
+function dirOf($: EngineInterface, root: string): G.IsDir {
+  return async path => (await $.fs.stat(`${root}/${path}`)).kind === 'dir'
+}
 
 // What a snapshot holds for the work tree's own files: everything the cap did not leave out.
-const treeOf = ($: EngineInterface, r: G.Repo, session: string) =>
-  G.workTree(runnerOf($), r, {
+function treeOf($: EngineInterface, r: G.Repo, session: string) {
+  return G.workTree(runnerOf($), r, {
     session,
     timeoutMs: cfg.timeoutMs,
     maxFiles: cfg.maxFiles,
@@ -93,17 +94,20 @@ const treeOf = ($: EngineInterface, r: G.Repo, session: string) =>
     sizeOf: sizerOf($, r.root),
     isDir: dirOf($, r.root),
   })
+}
 
-const log = ($: EngineInterface, text: string): void => sharedLog($, who, text)
+function log($: EngineInterface, text: string): void {
+  sharedLog($, who, text)
+}
 
-const sessionOf = async ($: EngineInterface): Promise<string> => {
+async function sessionOf($: EngineInterface): Promise<string> {
   if (sessionId === null) sessionId = await $.session.id()
   return sessionId
 }
 
 // The work tree before a write-capable call, on refs/gbt/snap/<session>/<n>. A tree equal to the newest snapshot's
 // adds the call to that row instead. Resolves the row that holds the tree now.
-const takeSnapshot = async ($: EngineInterface, tool: string, line: string): Promise<Snap | null> => {
+async function takeSnapshot($: EngineInterface, tool: string, line: string): Promise<Snap | null> {
   if (repo === null) return null
   const r = repo
   const run = runnerOf($)
@@ -142,7 +146,7 @@ const takeSnapshot = async ($: EngineInterface, tool: string, line: string): Pro
 }
 
 // Before a call: a snapshot when it can write. Never blocks the call; a failure is logged and shown once.
-const beforeCall = async ($: EngineInterface, facts: CallFacts & { description?: string }): Promise<void> => {
+async function beforeCall($: EngineInterface, facts: CallFacts & { description?: string }): Promise<void> {
   if (repo === null || !needsSnapshot(facts, cfg.readOnlyAgents)) return
   try {
     await serial(() => takeSnapshot($, facts.tool, describeCall(facts)))
@@ -157,7 +161,7 @@ const beforeCall = async ($: EngineInterface, facts: CallFacts & { description?:
   }
 }
 
-const openPane = async ($: EngineInterface): Promise<void> => {
+async function openPane($: EngineInterface): Promise<void> {
   const demo = await read($, demoAtom)
   const snaps = demo?.snaps ?? (await read($, snapsAtom))
   const preview = demo === null ? await read($, previewAtom) : demo.preview
@@ -165,7 +169,7 @@ const openPane = async ($: EngineInterface): Promise<void> => {
 }
 
 // The question: Snap back or Cancel. A failed or dismissed question is Cancel.
-const askSnapBack = async ($: EngineInterface, question: string): Promise<string> => {
+async function askSnapBack($: EngineInterface, question: string): Promise<string> {
   try {
     return await $.ui.ask(question, { options: [RESTORE, CANCEL], header: 'Snap back' })
   } catch {
@@ -177,7 +181,7 @@ type Outcome = { text: string; restored: boolean }
 
 // Shows what snapping back to #n changes, asks, then takes a snapshot of now (so the snap back can be undone) and
 // restores. The work tree must not move between the question and the restore.
-const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
+async function snapBack($: EngineInterface, n: number): Promise<Outcome> {
   if (repo === null) return { text: 'No git repository here, so no snapshots.', restored: false }
   const r = repo
   const run = runnerOf($)
@@ -222,7 +226,7 @@ const snapBack = async ($: EngineInterface, n: number): Promise<Outcome> => {
   })
 }
 
-const pressSnapBack = async ($: EngineInterface, n: number): Promise<void> => {
+async function pressSnapBack($: EngineInterface, n: number): Promise<void> {
   try {
     const outcome = await snapBack($, n)
     if (outcome.restored) pendingNotes = [...pendingNotes, `shadow-undo: ${outcome.text}`]
@@ -232,7 +236,7 @@ const pressSnapBack = async ($: EngineInterface, n: number): Promise<void> => {
   }
 }
 
-const clearDemo = async ($: EngineInterface): Promise<boolean> => {
+async function clearDemo($: EngineInterface): Promise<boolean> {
   const was = (await read($, demoAtom)) !== null
   if (was) await update($, demoAtom, () => null)
   return was
@@ -240,7 +244,7 @@ const clearDemo = async ($: EngineInterface): Promise<boolean> => {
 
 // /snapback demo <id>: the real pane and the real question with sample data. Never snapshots, restores or touches git;
 // a button on it only toasts what it would do.
-const runDemo = async ($: EngineInterface, rest: string): Promise<string> => {
+async function runDemo($: EngineInterface, rest: string): Promise<string> {
   const ask = parseDemoWords(rest, DEMO_IDS)
   const help = demoHelp(COMMAND, DEMO_IDS, ask)
   if (help !== undefined) return help
@@ -262,13 +266,43 @@ const runDemo = async ($: EngineInterface, rest: string): Promise<string> => {
   return `ask (demo): answered ${answer}; ${would}, nothing restored.`
 }
 
-const pruneAll = async ($: EngineInterface, own: string | null): Promise<void> => {
+async function pruneAll($: EngineInterface, own: string | null): Promise<void> {
   if (repo === null) return
   try {
     const removed = await G.prune(runnerOf($), repo, { session: own, now: Date.now(), keepMs: cfg.keepMs })
     if (removed > 0) log($, `pruned ${plural(removed, 'snapshot ref')}`)
   } catch (err) {
     log($, `prune failed: ${String(err)}`)
+  }
+}
+
+/** What `/snapback` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerSnapback($: EngineInterface, e: { args: string }) {
+  // First, before any other reading of the arguments: a demo never reaches the restore.
+  const demoRest = demoWords(e.args)
+  if (demoRest !== null) {
+    try {
+      return { text: await runDemo($, demoRest) }
+    } catch (err) {
+      return { text: `Demo failed: ${String(err instanceof Error ? err.message : err)}` }
+    }
+  }
+  const ask = parseArgs(e.args)
+  if (ask.kind === 'bad') return { text: `"${ask.text}" is not a snapshot. /snapback, /snapback <n> or /snapback list.` }
+  if (ask.kind === 'list') {
+    await clearDemo($)
+    await openPane($)
+    return { text: 'Snapshots pane opened.' }
+  }
+  const snaps = await read($, snapsAtom)
+  const n = ask.kind === 'n' ? ask.n : snaps[snaps.length - 1]?.n
+  if (n === undefined) {
+    return { text: repo === null ? 'No git repository here, so no snapshots.' : 'No snapshots yet in this session.' }
+  }
+  try {
+    return { text: (await snapBack($, n)).text }
+  } catch (err) {
+    return { text: `Snap back failed: ${String(err instanceof Error ? err.message : err)}` }
   }
 }
 
@@ -330,34 +364,7 @@ export const register: Feature = (on, options, ctx) => {
     return next({ ...e, context: [...(e.context ?? []), ...notes] })
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: COMMAND }, async ($, e) => {
-    // First, before any other reading of the arguments: a demo never reaches the restore.
-    const demoRest = demoWords(e.args)
-    if (demoRest !== null) {
-      try {
-        return { text: await runDemo($, demoRest) }
-      } catch (err) {
-        return { text: `Demo failed: ${String(err instanceof Error ? err.message : err)}` }
-      }
-    }
-    const ask = parseArgs(e.args)
-    if (ask.kind === 'bad') return { text: `"${ask.text}" is not a snapshot. /snapback, /snapback <n> or /snapback list.` }
-    if (ask.kind === 'list') {
-      await clearDemo($)
-      await openPane($)
-      return { text: 'Snapshots pane opened.' }
-    }
-    const snaps = await read($, snapsAtom)
-    const n = ask.kind === 'n' ? ask.n : snaps[snaps.length - 1]?.n
-    if (n === undefined) {
-      return { text: repo === null ? 'No git repository here, so no snapshots.' : 'No snapshots yet in this session.' }
-    }
-    try {
-      return { text: (await snapBack($, n)).text }
-    } catch (err) {
-      return { text: `Snap back failed: ${String(err instanceof Error ? err.message : err)}` }
-    }
-  })
+  on('command.run', { command: COMMAND }, async ($, e) => answerSnapback($, e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)

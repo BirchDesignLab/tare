@@ -37,7 +37,7 @@ const REFUSE = 'Refuse'
 const allowLabel = (level: string): string => `Run at ${level}`
 
 // The mix only feeds the status segment: a failure here never blocks a spawn.
-const bump = async ($: EngineInterface, who: Ctx, fn: (m: Mix) => Mix): Promise<void> => {
+async function bump($: EngineInterface, who: Ctx, fn: (m: Mix) => Mix): Promise<void> {
   try {
     await update($, mixAtom, fn)
     status($, who, statusText(await read($, mixAtom)))
@@ -50,7 +50,7 @@ const bump = async ($: EngineInterface, who: Ctx, fn: (m: Mix) => Mix): Promise<
  * The route, said when the agent is launched (its row says it too, but a row is read after the fact). A fan-out
  * says it once for the lot.
  */
-const sayLaunch = async ($: EngineInterface, parent: string, text: string): Promise<void> => {
+async function sayLaunch($: EngineInterface, parent: string, text: string): Promise<void> {
   try {
     const n = siblings.get(parent) ?? 1
     if (n <= 2) {
@@ -67,7 +67,7 @@ const sayLaunch = async ($: EngineInterface, parent: string, text: string): Prom
 }
 
 /** The effort dialog itself: the pick's label or typed text, undefined when dismissed or nobody could be asked. */
-const effortDialog = async ($: EngineInterface, what: string, level: string, cost: string): Promise<string | undefined> => {
+async function effortDialog($: EngineInterface, what: string, level: string, cost: string): Promise<string | undefined> {
   try {
     // The safe pick first: Enter on the dialog lowers the effort rather than spending it.
     return await $.ui.ask(
@@ -81,12 +81,12 @@ const effortDialog = async ($: EngineInterface, what: string, level: string, cos
 }
 
 /** The ask for xhigh or max, with the fan-out's price; resolves run, lower, or the deny's reason. */
-const askEffort = async (
+async function askEffort(
   $: EngineInterface,
   what: string,
   level: string,
   cost: string,
-): Promise<{ kind: 'run' } | { kind: 'lower' } | { kind: 'deny'; why: string }> => {
+): Promise<{ kind: 'run' } | { kind: 'lower' } | { kind: 'deny'; why: string }> {
   if (cfg.highEffort === 'refuse') return { kind: 'deny', why: 'the highEffort setting is refuse. Dispatch at effort high or lower.' }
   const answer = await effortDialog($, what, level, cost)
   if (answer === allowLabel(level)) return { kind: 'run' }
@@ -122,7 +122,7 @@ const demoPick = (pick: string | undefined, level: string): string => {
  * `/tiering demo dialog`: the real effort dialog with a sample fan-out price. The ask runs after the command
  * returns (a command hook is one the caller waits on), and the pick is toasted; nothing is dispatched.
  */
-const demoDialog = ($: EngineInterface): string => {
+function demoDialog($: EngineInterface): string {
   const run = demoRun
   $.clock.after(0, () => {
     effortDialog($, 'a demo dispatch (demo)', 'xhigh', fanOutText(3, 'opus'))
@@ -133,7 +133,7 @@ const demoDialog = ($: EngineInterface): string => {
 }
 
 /** The nine tiered types (tare:<tier>), each on its own: one the engine refuses does not keep the rest out. */
-const registerAgents = async ($: EngineInterface, who: Ctx): Promise<void> => {
+async function registerAgents($: EngineInterface, who: Ctx): Promise<void> {
   for (const spec of AGENTS) await guard($, who, `agent type ${spec.name}`, () => $.agent.register(spec))
 }
 
@@ -155,6 +155,22 @@ async function* tapFirst<C, R>(src: AsyncGenerator<C, R>, first: () => void): As
     }
     yield s.value
   }
+}
+
+/** What `/tiering` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerTiering($: EngineInterface, e: { args: string }) {
+  const [sub = '', id = ''] = e.args.trim().split(/\s+/)
+  if (sub === 'demo') {
+    if (id === 'off') {
+      demoRun += 1
+      return { text: 'demo cleared.' }
+    }
+    if (id === 'dialog') return { text: demoDialog($) }
+    return { text: demoList() }
+  }
+  const mix = statusText(await read($, mixAtom))
+
+  return { text: `${mix ?? 'no subagents dispatched yet'}\n${settingsText(cfg)}` }
 }
 
 export const register: Feature = (on, options, ctx) => {
@@ -179,20 +195,7 @@ export const register: Feature = (on, options, ctx) => {
     return started
   })
 
-  on('command.run', { command: 'tiering' }, async ($, e) => {
-    const [sub = '', id = ''] = e.args.trim().split(/\s+/)
-    if (sub === 'demo') {
-      if (id === 'off') {
-        demoRun += 1
-        return { text: 'demo cleared.' }
-      }
-      if (id === 'dialog') return { text: demoDialog($) }
-      return { text: demoList() }
-    }
-    const mix = statusText(await read($, mixAtom))
-
-    return { text: `${mix ?? 'no subagents dispatched yet'}\n${settingsText(cfg)}` }
-  })
+  on('command.run', { command: 'tiering' }, async ($, e) => answerTiering($, e))
 
   on('agent.spawn', {}, async ($, e, next) => {
     const d = decideSpawn(cfg, {

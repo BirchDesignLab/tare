@@ -85,6 +85,24 @@ export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
   return bandTree($, e)
 }
 
+/** What `/meter` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerMeter($: Engine, e: { args: string }) {
+  const [sub, ...rest] = e.args.trim().split(/\s+/)
+  if (sub === 'waste') return { text: await openWaste($) }
+  if (sub === 'ask') return { text: await ask($, e.args) }
+  if (sub === 'demo') return { text: await demo($, rest[0]) }
+  if (sub === 'report') return { text: await writeReport($, rest[0]) }
+  // --wait answers when the backfill is done, for `claude -p`, which exits before a toast.
+  if (sub === 'backfill') return { text: rest.includes('--wait') ? await backfill($, rest) : startBackfill($, rest) }
+  if (sub === 'refresh') {
+    await refreshMonth($)
+
+    return { text: 'ledgers read again.' }
+  }
+
+  return { text: await openPane($) }
+}
+
 export const register: Feature = (on, options, ctx) => {
   S.ctx = ctx
   S.cfg = configOf(options)
@@ -338,22 +356,7 @@ export const register: Feature = (on, options, ctx) => {
     return cleared
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'meter' }, async ($, e) => {
-    const [sub, ...rest] = e.args.trim().split(/\s+/)
-    if (sub === 'waste') return { text: await openWaste($) }
-    if (sub === 'ask') return { text: await ask($, e.args) }
-    if (sub === 'demo') return { text: await demo($, rest[0]) }
-    if (sub === 'report') return { text: await writeReport($, rest[0]) }
-    // --wait answers when the backfill is done, for `claude -p`, which exits before a toast.
-    if (sub === 'backfill') return { text: rest.includes('--wait') ? await backfill($, rest) : startBackfill($, rest) }
-    if (sub === 'refresh') {
-      await refreshMonth($)
-
-      return { text: 'ledgers read again.' }
-    }
-
-    return { text: await openPane($) }
-  })
+  on('command.run', { command: 'meter' }, async ($, e) => answerMeter($, e))
 
   on('command.run', { command: 'meter-report' }, async ($, e) => ({
     text: await writeReport($, e.args.trim() === '' ? undefined : e.args.trim()),

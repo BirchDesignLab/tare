@@ -80,12 +80,12 @@ Results are kept in Tare's store by check and by surface (terminal or desktop, f
 
 <details><summary><b>Limits</b></summary>
 
-- Show runs the command when the session is idle, as if typed: its line shows in the transcript.
+- Show calls the feature's own answer for the command, not the engine's command runner (a pane button's `$.command.run` skips the plugin's own hooks). Nothing shows in the transcript; a toast carries the first line of the answer.
 - A surface only real use can bring up (a routed agent, the status entry, a skill listing, a papercut hint) is a `look` row: do the thing, then mark it.
 - The catalog is a fixed list; a surface a feature draws outside its demos needs a row there.
 - The doctor writes a small `.tare-doctor` file into the ledger folder to test it, whether or not usage-meter is on.
 - The doctor finds old plugins by their old marketplace name only.
-- Desktop app: the pane is built so the desktop check can be done by eye. Seen working in a terminal; the first desktop sitting is not yet done. VS Code draws no plugin UI, so the pane does not show there; `/tare doctor` is plain text and works anywhere.
+- Desktop app: the pane is built so the desktop check can be done by eye. Show failed on every row in the terminal and the desktop app up to 1.3.3 (fixed in 1.3.4, checked by the test suite; a sitting with the fix is not yet done). VS Code draws no plugin UI, so the pane does not show there; `/tare doctor` is plain text and works anywhere.
 
 </details>
 

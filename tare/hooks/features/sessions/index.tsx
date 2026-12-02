@@ -153,6 +153,11 @@ async function run($: Engine, args: string): Promise<string> {
   return (await openPane($, paneRows(view))) ? `${view.live.length} live, ${view.recent.length} recent: in the pane.` : viewText(view)
 }
 
+/** What `/sessions` answers, under whichever name got registered. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */
+export async function answerSessions($: Engine, e: { args: string }) {
+  return { text: await run($, e.args) }
+}
+
 export const register: Feature = (on, options, ctx) => {
   who = ctx
   cfg = {

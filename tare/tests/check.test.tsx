@@ -26,8 +26,9 @@ const world = (on: On): World => {
   mock.clock(on, { now: T0 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
-  // As the engine answers a plugin's own $.command.run for a command that plugin registered: the call starts beneath
-  // the plugin, so its own command.run hooks never see it.
+  // What the engine answers when a pane button runs one of tare's own commands with $.command.run: none of tare's
+  // command.run hooks sees the call (terminal and desktop, CLI 2.1.334). Here every $.command.run made inside the
+  // plugin comes to this answer, so a Show that still used it would toast this line.
   on('command.run', (_, e) => ({ text: `tare registered /${e.command} but no command.run hook answered it` }))
   on('ui.open', (_, e) => {
     w.opened.push(e.id)
