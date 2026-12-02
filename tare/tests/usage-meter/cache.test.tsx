@@ -41,6 +41,9 @@ const plan = (over: Partial<PlanInput>): ReturnType<typeof planPing> =>
     ...over,
   })
 
+// Tests that walk an hour of timers cost ~1 s alone but ran 4-5 s on a loaded CI runner, at the kit's 5 s limit: give them room.
+const WALK = { timeoutMs: 15_000 }
+
 describe('keeper plan', () => {
   test('a big idle cache in the usual hours is pinged five minutes before it lapses, twice a gap at most', solo('usage-meter'), () => {
     expect(plan({})).toEqual({ ping: false, willPing: true, reason: 'likely back', at: OCT_22 + 55 * MINUTE })
@@ -254,7 +257,7 @@ const step = async ($: Engine, turnId: string) => {
 
 const ledgerOf = (files: Map<string, string>): Ledger => JSON.parse(files.get(LEDGER_PATH) ?? '{}') as Ledger
 
-test('by default the keeper spends nothing unasked', solo('usage-meter'), async ($, on) => {
+test('by default the keeper spends nothing unasked', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, [])
@@ -275,7 +278,7 @@ test('by default the keeper spends nothing unasked', solo('usage-meter'), async 
 
 // Split from the test above: each loads the whole plugin and walks an hour of timers, and together they ran at the
 // kit's 5 s limit.
-test('Keep warm (a hold file) is what makes the by-hand keeper ping', solo('usage-meter'), async ($, on) => {
+test('Keep warm (a hold file) is what makes the by-hand keeper ping', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, [])
@@ -394,7 +397,7 @@ test('a rewrite the ledger puts down to another cause (a compaction) is no sign 
   expect(stored.get('learnedTtl')).toBeUndefined()
 })
 
-test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', solo('usage-meter', { keeper: 'auto' }), async ($, on) => {
+test('the keeper pings before the 1h cache lapses, and the call after the lapse reads it: a rebuild avoided', solo('usage-meter', { keeper: 'auto' }, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, [])
@@ -425,7 +428,7 @@ test('the keeper pings before the 1h cache lapses, and the call after the lapse 
   expect(l.waste?.misses).toEqual({})
 })
 
-test('Let it go writes the hold file, and the keeper sends no ping in that gap', solo('usage-meter'), async ($, on) => {
+test('Let it go writes the hold file, and the keeper sends no ping in that gap', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, [])
@@ -464,7 +467,7 @@ test('a miss inside the TTL is named, priced and toasted', solo('usage-meter'), 
   expect(toasts.some(text => text.startsWith('cache rebuilt (unknown): 280k written again'))).toBe(true)
 })
 
-test('a prompt into a big cold cache asks first; Cancel holds it back and puts it in the box', solo('usage-meter'), async ($, on) => {
+test('a prompt into a big cold cache asks first; Cancel holds it back and puts it in the box', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, [])
@@ -500,7 +503,7 @@ const BAND = {
   props: { hasSurvey: false, isWorking: false, isCollapsed: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 9 }, view: {} },
 } as const
 
-test('with the handoff feature on, Hand off on the handover row and in the cold-send guard starts handoff directly', also(solo('usage-meter'), 'handoff'), async ($, on) => {
+test('with the handoff feature on, Hand off on the handover row and in the cold-send guard starts handoff directly', also(solo('usage-meter', {}, WALK), 'handoff'), async ($, on) => {
   const files = new Map<string, string>()
   const toasts: string[] = []
   const clock = mock.clock(on, { now: OCT_22 })
@@ -554,7 +557,7 @@ test('with the handoff feature on, Hand off on the handover row and in the cold-
   expect(ran).toEqual([])
 })
 
-test('with the handoff feature off, the handover row offers Hide alone and the cold-send guard no Hand off', solo('usage-meter'), async ($, on) => {
+test('with the handoff feature off, the handover row offers Hide alone and the cold-send guard no Hand off', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, [])

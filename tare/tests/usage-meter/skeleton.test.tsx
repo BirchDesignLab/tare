@@ -365,7 +365,7 @@ describe('what is not an alarm leaves the gauge in place', () => {
     })
   }
 
-  test('Keep warm: the cooling row goes and the gauge is back; the status says kept; no "Cache kept warm" row', also(solo('usage-meter'), 'handoff'), async ($, on) => {
+  test('Keep warm: the cooling row goes and the gauge is back; the status says kept; no "Cache kept warm" row', also(solo('usage-meter', {}, { timeoutMs: 15_000 }), 'handoff'), async ($, on) => {
     world(on)
     const clock = mock.clock(on, { now: DEC_2 })
     answering(on, [usageOf(268_000)])
