@@ -84,8 +84,15 @@ export async function ensureLedger($: Engine): Promise<Ledger | null> {
   const held = await read($, ledgerAtom)
   if (held !== null && held.sessionId === sessionId) {
     if (S.rows.length === 0 && held.totals.calls > 0) await loadRows($, held)
+    // The session has moved (the desktop app starts one in a spare folder, then moves it to the project): the folder
+    // and the repository it was described with at the start are the spare's. Describe it again where it is now.
+    const cwd = slash(await $.session.cwd())
+    if (cwd === held.cwd) return held
+    const moved = await update($, ledgerAtom, l => (l === null || l.sessionId !== sessionId ? l : { ...l, cwd }))
+    markDirty($)
+    $.clock.after(0, () => void guard($, S.ctx, 'repo', () => describeRepo($, sessionId)))
 
-    return held
+    return moved
   }
   const now = await $.clock.now()
   const found = await findLedger($, sessionId, now)
