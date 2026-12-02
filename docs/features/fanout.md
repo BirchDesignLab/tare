@@ -63,7 +63,7 @@ Every step fails open: a failure inside fanout lets the spawn run uncounted, and
 
 <details><summary><b>Limits</b></summary>
 
-- **Not measured: background and remote agents.** An agent run in the background or remotely answers the Agent call at once with a launch notice and reports later, outside the tool result. fanout does not count it as out after that notice, and its report is not in the ledger.
+- **Background agents are sized when they report, not counted while out.** An agent run in the background (the desktop app runs every agent that way) answers the Agent call at once with a launch notice and reports later. fanout keeps the launched agent's id and, when its report arrives (`agent.report`), writes the ledger row and adds the size note after the report's own text. It does not count the agent as out after the launch notice, so `fanoutMaxConcurrent` does not hold background agents back. Seen on CLI 2.1.334; an engine without `agent.report` leaves background reports unsized. A remote agent's report is not in the ledger.
 - **Not counted: Workflow agents.** A workflow script spawns its agents without an Agent call; they pass by fanout.
 - Characters over four is a rough count: code and non-English text run more tokens per character.
 - The line uses the context as the engine last measured it; with no figure (or the call failing), no line warning.

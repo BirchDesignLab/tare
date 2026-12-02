@@ -11,9 +11,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 - turf: a peer's edit went unseen for about 35 seconds: the presence file was written up to 15 seconds after a touch and read from a 20-second cache. A touch is now written as it is recorded, so the lag is the read cache alone, up to 20 seconds.
 - usage-meter: a desktop session was named after the app's spare folder (`spare-0lGnTX`) in `/meter` and its spend booked to that name. The desktop app starts a session in `~/.claude/spares/` and moves it to the project later; the ledger was described once, at the start. Each main turn now checks the folder and, when it moved, records it and reads the repository again. Ledgers already written keep the old name until their session runs again.
 
+- radar: a bot's comment woke the session that opened the PR. radar told bots by a login ending `[bot]`, but `gh pr view` names a bot by its bare login (`github-actions`), so nothing ever matched (seen on a live PR, gh 2.96.0). GitHub's own author type now decides: one `gh api graphql` call per PR the first time an author is met, kept by login.
+- fanout: in the desktop app, where every agent runs in the background, a report was never sized: no ledger row and no size note. The launched agent's id is kept and its report is sized when it arrives (`agent.report`), the note added after the report's own text. `fanoutMaxConcurrent` still does not count background agents.
+
 ### Added
 
 - `/tare` ends with the options this session loaded that differ from their defaults (`options this session loaded, where not the default: level=fleet, turfGit=ask`), so whether a setting applies in a session can be read there. Options in a repository's settings are ignored, and a session open before an edit keeps what it loaded.
+- Probes: `scripts/probes/agent-report` (when `agent.report` fires and what the Agent call returns for a background agent) and `scripts/probes/nest-by-name-probe.js` (a workflow nests the user-level `sdd-task` by name, as `sdd-wave` does: seen working, zero agents).
 
 ## [1.3.4] 2026-12-02: the check pane's Show works again
 

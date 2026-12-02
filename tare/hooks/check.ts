@@ -101,7 +101,7 @@ export const CHECKS: readonly Check[] = [
 
   look('turf', 'tare', 'note', 'Path note', 'with a second session live in the same work tree, edit a file there, then ask Claude here to edit it: the result carries one turf: line naming the session and how long ago; the entry shows 1 peer here'),
 
-  look('fanout', 'tare', 'note', 'Report-size note', 'ask Claude to dispatch an agent that returns a report over 6,000 tokens: its result carries one fanout line asking for a summary plus a file path (in the desktop app agents run in the background and fanout skips them, so only the pre-spawn warning shows there)'),
+  look('fanout', 'tare', 'note', 'Report-size note', 'ask Claude to dispatch an agent that returns a report over 6,000 tokens: its result carries one fanout line asking for a summary plus a file path (in the desktop app agents run in the background: the line ends the agent's report when it arrives)'),
 
   look('papercut', 'tare', 'hint', 'Waste hint line', 'ask Claude to run sleep 1 three times in a row: the third result carries one papercut hint line'),
 

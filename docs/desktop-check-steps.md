@@ -54,7 +54,7 @@ Mark **Wrong** when it does not show, is cut off or unreadable, a button is miss
 
 ## fanout
 
-27. **Report-size note** (no Show): ask Claude to dispatch an agent that returns a report over 6,000 tokens. The Agent result carries one `fanout:` line asking for a summary plus a file path. In the desktop app agents run in the background and fanout skips background agents, so this note does not show there; the pre-spawn warning does.
+27. **Report-size note** (no Show): ask Claude to dispatch an agent that returns a report over 6,000 tokens. The Agent result carries one `fanout:` line asking for a summary plus a file path. In the desktop app agents run in the background: the line comes at the end of the agent's report when it arrives, not on the Agent call's result.
 
 ## papercut
 
