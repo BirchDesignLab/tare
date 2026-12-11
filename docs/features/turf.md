@@ -49,7 +49,7 @@ A shell command with `# turf-ok` in it is never checked.
 <details><summary><b>How it works</b></summary>
 
 - **The record.** After an Edit, Write or NotebookEdit that went through (not refused, no error), the path relative to this session's work tree (`git rev-parse --show-toplevel`, read once a session) goes into `pub.turf = { touched: { <path>: <time> }, hits }` of this session's presence file, the newest 300 paths. Shell writes are checked, not recorded: a command does not say which files it changed.
-- **The check.** Before the call, the live peers (`shared/peers.ts`, read at most every 20 seconds) whose work tree is this one. An edit's path in a peer's `touched` within `turfMinutes` is a hit. A shell command that is not read-only (shadow-undo's classifier) and names a peer's recent path as a whole word is one too. A shell command whose last `cd`, `pushd` or `Set-Location` before its first git word (links chained with `&&`, `;` or `||`, so one partway through a chain counts) goes to a folder outside this tree, or one that runs `git -C <folder outside>`, is not checked: it works in another repository, whose peers are not this tree's.
+- **The check.** Before the call, the live peers (`shared/peers.ts`, read fresh: at most a second old) whose work tree is this one. An edit's path in a peer's `touched` within `turfMinutes` is a hit. A shell command that is not read-only (shadow-undo's classifier) and names a peer's recent path as a whole word is one too. A shell command whose last `cd`, `pushd` or `Set-Location` before its first git word (links chained with `&&`, `;` or `||`, so one partway through a chain counts) goes to a folder outside this tree, or one that runs `git -C <folder outside>`, is not checked: it works in another repository, whose peers are not this tree's.
 - **Git.** A command any piece of which is `git stash` (not `list` or `show`), `reset --hard`, `clean -f`, `checkout -- <path>` or `checkout .`, `restore`, `pull --rebase`, `rebase`, `add -A|.|-u`, `commit -a`, or a branch switch (`switch`, `checkout <branch>`), while a live peer works in this tree.
 - **Order.** turf's hook sits outside papercut and shadow-undo, so a refused call leaves no snapshot. Subagents' calls are checked too.
 - **Once.** A path's note, and each git family's, is said once per turn; the main thread's next turn starts over.
@@ -60,7 +60,7 @@ Every step fails open: a failure inside turf lets the call run unchecked, and th
 
 <details><summary><b>Limits</b></summary>
 
-- A peer's touch is written to its presence file as it is recorded and shows here once that file is read again, up to 20 seconds later.
+- A peer's touch is written to its presence file as it is recorded and shows here at this session's next write or risky git command (presence is read at most a second old there).
 - Only sessions with Tare and sessions on are seen; an editor or a terminal outside Claude Code is not.
 - Paths, not lines: two sessions editing different parts of one file are still named.
 - The work tree is read once a session; a session that changes folder keeps the first.

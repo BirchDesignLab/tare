@@ -139,14 +139,15 @@ export function forgetPeers(): void {
 
 /**
  * The other sessions' presence: this session left out, files that do not parse skipped. Live peers only unless
- * `ended` is asked, which adds the ended and the stale. Kept 20 s.
+ * `ended` is asked, which adds the ended and the stale. Kept 20 s, or `maxAgeMs` where a caller needs it fresher.
  */
-export async function readPeers($: Reader, opts?: { ended?: boolean }): Promise<Peer[]> {
+export async function readPeers($: Reader, opts?: { ended?: boolean; maxAgeMs?: number }): Promise<Peer[]> {
   const now = await $.clock.now()
   const self = await $.session.id()
   const root = await peersDir($)
   const key = `${root}|${self}|${opts?.ended === true}`
-  if (cache !== undefined && cache.key === key && now >= cache.at && now - cache.at < CACHE_MS) return cache.peers
+  const maxAge = Math.min(opts?.maxAgeMs ?? CACHE_MS, CACHE_MS)
+  if (cache !== undefined && cache.key === key && now >= cache.at && now - cache.at < maxAge) return cache.peers
   const newest = new Map<string, Peer>()
   for (const month of [monthOf(now), lastMonthOf(now)]) {
     const dir = `${root}/${month}`

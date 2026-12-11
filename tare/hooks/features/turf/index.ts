@@ -28,6 +28,7 @@ const RUN = 'Run'
 const DONT = "Don't run"
 const OK_MARK = /#\s*turf-ok\b/i
 const NONE: Decision = { lines: [] }
+const FRESH_MS = 1_000
 
 let cfg: Config = P.configOf({})
 let who: Ctx | string = 'turf'
@@ -58,9 +59,10 @@ async function treeOf($: Engine): Promise<string | null> {
   return tree
 }
 
-/** The live peers in this tree; the status segment follows their count. */
+/** The live peers in this tree; the status segment follows their count. Read at most a second old: it runs only
+ * before a write or a risky git command, and the shared 20 s cache let a peer's edit go unseen (#35). */
 async function peersHere($: Engine, t: string): Promise<ReturnType<typeof P.treePeers>> {
-  const here = P.treePeers(await readPeers($), t, await $.clock.now())
+  const here = P.treePeers(await readPeers($, { maxAgeMs: FRESH_MS }), t, await $.clock.now())
   if (typeof who !== 'string') status($, who, P.hereText(here.length))
   return here
 }
