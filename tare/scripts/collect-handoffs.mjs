@@ -11,7 +11,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const HANDOFF = /^\d{2}-\d{2}-\d{2}-.+\.md$/
-const HEADING = /^﻿?# Handoff\b/
+const HEADING = /^# Handoff\b/
+const isHandoff = file => HEADING.test(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) // an editor may add a BOM
 
 const arg = name => {
   const i = process.argv.indexOf(name)
@@ -36,7 +37,7 @@ const counts = { copied: 0, same: 0, conflict: 0, other: 0 }
 for (const entry of fs.readdirSync(from, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
   if (!entry.isFile() || !entry.name.endsWith('.md')) continue
   const src = path.join(from, entry.name)
-  if (!HANDOFF.test(entry.name) || !HEADING.test(fs.readFileSync(src, 'utf8'))) {
+  if (!HANDOFF.test(entry.name) || !isHandoff(src)) {
     counts.other++
     continue
   }
