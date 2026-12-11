@@ -40,6 +40,7 @@ jobs:
       - run: node scripts/brand/check-contrast.mjs
       - run: node scripts/brand/check-docs.mjs
       - run: node tare/scripts/backfill.check.mjs
+      - run: node tare/scripts/collect-handoffs.check.mjs
       - run: node tare/tests/fleet-skills/folders.check.mjs
       - run: node tare/tests/shadow-undo/check.mjs
       - run: node tare/sdd/test/harness.mjs

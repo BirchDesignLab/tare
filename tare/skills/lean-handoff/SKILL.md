@@ -15,8 +15,17 @@ State lives in files so a fresh session starts small. A handoff is one new dated
 | Decision waiting on the developer | an issue labeled `decision`; closes when ruled |
 | Ruling on one issue | a comment starting "Ruling:" (who, when, what, why) |
 | Ruling spanning a phase | "Rulings" section at the end of the plan |
-| Handoff | `docs/handoffs/<MM-DD-YY>-<lane>.md`, committed with the lane's last change |
+| Handoff | `docs/handoffs/<MM-DD-YY>-<lane>.md`, committed with the lane's last change (a worktree lane: see below) |
 | Working scratch (ledgers, review files) | an ignored folder; promote anything later work depends on |
+
+## A lane in a git worktree
+
+The desktop app refuses a worktree session's writes into the main checkout, so a worktree lane cannot reach the project's handoff folder there. Check first: `git rev-parse --git-dir` and `git rev-parse --git-common-dir` differ inside a worktree.
+
+- **Worktree:** write the handoff to the shared notes folder for the group (the app names it at the end of the brief: "Shared notes folder for this group of sessions"), under the same name `<MM-DD-YY>-<lane>.md`. Do not write it into the worktree's own copy of the handoff folder. The manager collects it into the project's handoff folder.
+- **Main checkout:** write to the project's handoff folder as above.
+
+Pick the `-2` suffix if the name is taken in either folder. Give the file's full path in your last lane message.
 
 ## Handoff template
 
