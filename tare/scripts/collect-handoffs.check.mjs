@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks collect-handoffs.mjs on made-up folders: a new handoff copied, an identical one skipped, a differing one
-// left alone and reported, other notes left in place, a missing notes folder, a missing handoff folder.
+// left alone and reported, other notes (a dated report too) left in place, a missing notes folder, a missing handoff folder.
 // Usage: node tare/scripts/collect-handoffs.check.mjs   (exits 1 on a failed check)
 
 import assert from 'node:assert/strict'
@@ -34,21 +34,23 @@ try {
   assert.match(r.stderr, /no folder/)
   assert.equal(fs.existsSync(path.join(tmp, 'nope')), false)
 
-  put(notes, '12-10-26-lane-a.md', 'new\n') // new file
-  put(notes, '12-10-26-lane-b.md', 'same\n') // same file
-  put(handoffs, '12-10-26-lane-b.md', 'same\n')
-  put(notes, '12-10-26-lane-c.md', 'lane copy\n') // conflicting file
-  put(handoffs, '12-10-26-lane-c.md', 'project copy\n')
+  put(notes, '12-10-26-lane-a.md', '# Handoff new\n') // new file
+  put(notes, '12-10-26-lane-b.md', '# Handoff same\n') // same file
+  put(handoffs, '12-10-26-lane-b.md', '# Handoff same\n')
+  put(notes, '12-10-26-lane-c.md', '# Handoff lane copy\n') // conflicting file
+  put(handoffs, '12-10-26-lane-c.md', '# Handoff project copy\n')
   put(notes, 'findings.md', 'not a handoff\n') // other note
+  put(notes, '12-10-26-lane-a-report.md', '# Report D5 to D8\n') // dated, but not a handoff
 
   r = run(notes, handoffs)
   assert.equal(r.status, 1, 'a conflict exits 1')
   assert.match(r.stdout, /copied {3}12-10-26-lane-a\.md/)
   assert.match(r.stdout, /conflict 12-10-26-lane-c\.md/)
-  assert.match(r.stdout, /1 copied, 1 already there, 1 conflict\(s\), 1 other note\(s\) left in place/)
-  assert.equal(read(handoffs, '12-10-26-lane-a.md'), 'new\n')
-  assert.equal(read(handoffs, '12-10-26-lane-c.md'), 'project copy\n', 'a conflict never overwrites')
+  assert.match(r.stdout, /1 copied, 1 already there, 1 conflict\(s\), 2 other note\(s\) left in place/)
+  assert.equal(read(handoffs, '12-10-26-lane-a.md'), '# Handoff new\n')
+  assert.equal(read(handoffs, '12-10-26-lane-c.md'), '# Handoff project copy\n', 'a conflict never overwrites')
   assert.equal(fs.existsSync(path.join(handoffs, 'findings.md')), false)
+  assert.equal(fs.existsSync(path.join(handoffs, '12-10-26-lane-a-report.md')), false, 'a dated report stays put')
 
   // second run after the conflict is settled: nothing new, exit 0
   fs.rmSync(path.join(notes, '12-10-26-lane-c.md'))

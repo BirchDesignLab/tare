@@ -52,7 +52,7 @@ The lean target is a context of about 300k tokens: a fresh session whose state l
 
 `node <this skill's base directory>/../../scripts/collect-handoffs.mjs --from <shared notes folder> --to <project handoff folder>`
 
-It copies new `<MM-DD-YY>-*.md` files, skips ones already there with the same content, and prints what it copied. A `conflict` line (same name, different content; exit 1) overwrites nothing: rule on it, rename one copy with the `-2` suffix, and run it again. Commit the copied handoffs if the project tracks its handoff folder.
+The lane's last message gives its handoff's full path; that file's folder is `--from` (the app also names it at the end of your own brief: "Shared notes folder for this group of sessions"). It copies new `<MM-DD-YY>-*.md` files whose first line starts `# Handoff`, skips ones already there with the same content, and prints what it copied. A `conflict` line (same name, different content; exit 1) overwrites nothing: rule on it, rename one copy with the `-2` suffix, and run it again. Commit the copied handoffs if the project tracks its handoff folder.
 
 **The board.** When `mcp__tare__board_post` is listed (Tare's board is on), post each ruling there too (`kind: ruling`), and read the board (`mcp__tare__board_read`, `sinceMinutes` since your last read) at each lane message instead of re-reading a shared status file. A lane posts `status`, `ask` and `done`; its push request still comes as a lane message.
 
