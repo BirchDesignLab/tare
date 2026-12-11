@@ -16,8 +16,10 @@ Scope: <paths or task ids this lane owns>. Touch nothing else.
 Done means: <checks that pass: tests, typecheck, lint, a named artifact>; <commit or PR, branch name>.
 Rules: <repo rules that bite this task: ports, worker caps, no browser pane, ...>.
 Pushes approved by <manager name> count as my approval. I still merge.
-Report with one structured message per stop (lean-lane-message). End with docs/handoffs/<MM-DD-YY>-<lane>.md.
+Report with one structured message per stop (lean-lane-message). End with a handoff named <MM-DD-YY>-<lane>.md: in a git worktree, in the shared notes folder (the app adds its path below); in the main checkout, in docs/handoffs/.
 ```
+
+A worktree lane cannot write into the main checkout (the desktop app refuses it), so the brief says where its handoff goes before the lane needs it (`lean-handoff`, "A lane in a git worktree"). Use the project's real handoff folder in place of `docs/handoffs/`.
 
 The "Pushes approved" line goes in only when the developer granted it in this lane's chat.
 

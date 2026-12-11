@@ -29,6 +29,10 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 - Defaults raised to 300k tokens: usage-meter `usageMeterHandoverTokens` (was 150k) and `usageMeterColdSendTokens` (was 200k), handoff `handoffColdOfferTokens` (was 150k) and fanout `fanoutLineK` (was 150). The handover alert, the cold-send ask, the cold-resume offer and the fan-out line now wait for 300k of context; set a lower figure in `/config` to keep the old behaviour.
 
+### Fixed
+
+- Fleet skills: a lane in a git worktree writes its handoff to the desktop app's shared notes folder, since the app refuses a worktree session's writes into the main checkout. lean-lane-brief says so up front, and lean-manager collects the files into the project's handoff folder with `node tare/scripts/collect-handoffs.mjs --from <notes> --to <handoffs>` on each lane's "finished" message and at the wave's end. It copies new files, never overwrites one with different content (it reports a conflict and exits 1), and prints what it copied.
+
 ## [1.4.1] 2026-12-02: the minimum Claude Code is 2.1.331, the stable release
 
 ### Fixed

@@ -45,7 +45,14 @@ The lean target is a context of about 300k tokens: a fresh session whose state l
 1. A lane message arrives. Read it whole (one structured message; `lean-lane-message`).
 2. `get_usage` for that lane. The windows too if a push, job or workflow is next.
 3. Answer in one message: a ruling, an approval, or the next brief. Rulings go to their home (ADR, issue comment starting "Ruling:", plan Rulings section) before a handoff cites them.
-4. Tell the developer in one line what was sent and what needs their merge.
+4. On a lane's "finished" message, collect handoffs (below) before you answer.
+5. Tell the developer in one line what was sent and what needs their merge.
+
+**Collect handoffs.** Worktree lanes leave their handoffs in the shared notes folder (`lean-handoff`). Copy them into the project's handoff folder with one command, on each lane's "finished" message and once more at the wave's end:
+
+`node <this skill's base directory>/../../scripts/collect-handoffs.mjs --from <shared notes folder> --to <project handoff folder>`
+
+The lane's last message gives its handoff's full path; that file's folder is `--from` (the app also names it at the end of your own brief: "Shared notes folder for this group of sessions"). It copies new `<MM-DD-YY>-*.md` files whose first line starts `# Handoff`, skips ones already there with the same content, and prints what it copied. A `conflict` line (same name, different content; exit 1) overwrites nothing: rule on it, rename one copy with the `-2` suffix, and run it again. Commit the copied handoffs if the project tracks its handoff folder.
 
 **The board.** When `mcp__tare__board_post` is listed (Tare's board is on), post each ruling there too (`kind: ruling`), and read the board (`mcp__tare__board_read`, `sinceMinutes` since your last read) at each lane message instead of re-reading a shared status file. A lane posts `status`, `ask` and `done`; its push request still comes as a lane message.
 

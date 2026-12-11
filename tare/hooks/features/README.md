@@ -145,4 +145,4 @@ claude plugin test tare
 .\scripts\typecheck-mod.ps1 tare [-Tsc <path to tsc.js>]
 ```
 
-All clean, and `/tare` lists the feature as on at its level. Also, when you touch them: `node --test scripts/build/manifest.test.mjs` (the generator), `node tare/tests/shadow-undo/check.mjs` (shadow-undo's git side), `node tare/scripts/backfill.check.mjs` (usage-meter's backfill), `node tare/sdd/test/harness.mjs` (the sdd workflows).
+All clean, and `/tare` lists the feature as on at its level. Also, when you touch them: `node --test scripts/build/manifest.test.mjs` (the generator), `node tare/tests/shadow-undo/check.mjs` (shadow-undo's git side), `node tare/scripts/backfill.check.mjs` (usage-meter's backfill), `node tare/scripts/collect-handoffs.check.mjs` (the fleet skills' handoff collector), `node tare/sdd/test/harness.mjs` (the sdd workflows).
