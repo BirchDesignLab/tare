@@ -4,6 +4,30 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+### Fixed
+
+- Compact (#29, in part): the band's Compact button says how it went in a toast (`Compacted.` or `Compact refused: <why>`); a refusal used to show nothing. The cold-send guard's Compact first never compacted: the host refuses a compaction from inside the prompt hook, and the prompt went cold anyway. It now holds the prompt back, compacts once the hook has returned, and says how it went; you send the prompt again. Whether the plugin's compaction matches `/compact` (its trigger, instructions) is still open.
+- turf (#35): a write is checked against presence at most a second old, not the 20 s cache, so a peer's edit seconds earlier is no longer missed. `readPeers` takes `maxAgeMs`; other readers keep 20 s.
+
+### Changed
+
+- CHANGELOG (#43): 1.5.0, 1.6.0, 1.6.1 and 1.6.2 have their own headings.
+
+## [1.6.2] 2026-12-10: worktree lanes hand off through the shared notes folder
+
+### Fixed
+
+- Fleet skills: a lane in a git worktree writes its handoff to the desktop app's shared notes folder, since the app refuses a worktree session's writes into the main checkout. lean-lane-brief says so up front, and lean-manager collects the files into the project's handoff folder with `node tare/scripts/collect-handoffs.mjs --from <notes> --to <handoffs>` on each lane's "finished" message and at the wave's end. It copies new files, never overwrites one with different content (it reports a conflict and exits 1), and prints what it copied.
+
+## [1.6.1] 2026-12-02: CI on Node 24 actions; sdd is spec-driven development
+
+### Changed
+
+- CI moves to Node 24 actions: `actions/checkout@v7` and `actions/setup-node@v7` (both run on node24; v4 targeted the deprecated Node 20).
+- "sdd" is spelled out as spec-driven development (it was misnamed), in the docs, the feature blurb, the workflow text and the banner. The id, commands and workflow names are unchanged.
+
+## [1.6.0] 2026-12-02: looks and the shared skeleton
+
 ### Added
 
 - **Looks** (core, `look`): three optional looks for the desktop and mobile apps, Balance, Meniscus and Thermal, and the app's own look as the default. `/tare theme` opens the Look pane (a card per look: Try, then Keep or Back); `/tare theme <name>` sets one, in a terminal too; `/tare theme demo <warm|cooling|cold|over|off>` shows a state. Each look draws its own band gauge (Meniscus a hairline, Thermal posterized bands, Balance a small dial), and Meniscus's frost grows a step each minute while the cache cools. A new Look docs page describes them. The choice is the plugin option `lookTheme` (`/config` row "Look: Theme"). Tare asks once after install, in one band row, and never sets a look by itself or over another plugin's. A look changes how Tare draws, never a number or an action. Light and dark: a drawn tree carries both palettes in its own style (`activeLook().modes`, `shared/modecss.ts`).
@@ -19,19 +43,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ### Changed
 
-- CI moves to Node 24 actions: `actions/checkout@v7` and `actions/setup-node@v7` (both run on node24; v4 targeted the deprecated Node 20).
-- "sdd" is spelled out as spec-driven development (it was misnamed), in the docs, the feature blurb, the workflow text and the banner. The id, commands and workflow names are unchanged. Version 1.6.1.
 - The cache cools for the last 10 minutes of a 1h cache and the last 2 minutes of a 5m cache (it was 10 for both in the look, and 90 seconds for a 5m cache in the band), so a 5m cache can be warm. One helper (`shared/scale.ts`) serves the band, the clock and the look.
 - Button words are the same everywhere: **Hand off · $**, **Keep warm · $**, **Let it cool**, **Compact**, **Meter**. "Let it go" and "Let go" are gone, and the switchboard says `cache 38m`, not `warm 38m`.
 - The turn receipt is a terminal line only; the desktop has the spinner's suffix and the right-click price.
 - lean-gate draws no band row at a session's open: what it keeps out is in the status segment and the Meter's kept-cold list. What an earlier session loaded late through ToolSearch is told in a toast at the next session's start instead.
 - The look option is `lookTheme` (the generator's name for the feature `look` and field `theme`); it was `lookLook` while unreleased.
 
+## [1.5.0] 2026-12-02: four defaults raised to 300k tokens
+
+### Changed
+
 - Defaults raised to 300k tokens: usage-meter `usageMeterHandoverTokens` (was 150k) and `usageMeterColdSendTokens` (was 200k), handoff `handoffColdOfferTokens` (was 150k) and fanout `fanoutLineK` (was 150). The handover alert, the cold-send ask, the cold-resume offer and the fan-out line now wait for 300k of context; set a lower figure in `/config` to keep the old behaviour.
-
-### Fixed
-
-- Fleet skills: a lane in a git worktree writes its handoff to the desktop app's shared notes folder, since the app refuses a worktree session's writes into the main checkout. lean-lane-brief says so up front, and lean-manager collects the files into the project's handoff folder with `node tare/scripts/collect-handoffs.mjs --from <notes> --to <handoffs>` on each lane's "finished" message and at the wave's end. It copies new files, never overwrites one with different content (it reports a conflict and exits 1), and prints what it copied.
 
 ## [1.4.1] 2026-12-02: the minimum Claude Code is 2.1.331, the stable release
 

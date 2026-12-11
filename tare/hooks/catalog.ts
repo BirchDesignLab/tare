@@ -2,7 +2,7 @@
 import type { CatalogEntry } from './levels'
 
 /** tare's version, from .claude-plugin/plugin.json (bump it there). */
-export const VERSION = '1.6.2'
+export const VERSION = '1.6.3'
 
 export const CATALOG: readonly CatalogEntry[] = [
   { name: 'look', id: 'look', title: 'Look', level: 'core', blurb: 'optional looks for the desktop and mobile apps: Balance, Meniscus, Thermal; /tare theme. The default is the app\'s own look.', options: ['theme'], shared: [], skills: [] },

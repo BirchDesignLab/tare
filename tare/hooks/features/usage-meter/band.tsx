@@ -133,6 +133,21 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
   return alerts
 }
 
+/** Compacts the main thread and says how it went in a toast: `Compacted.` or `Compact refused: <why>` (#29: a refusal
+ * used to show nothing, so the button looked dead). Never throws. */
+export async function compactNow($: Engine, what: string): Promise<void> {
+  const why = await $.session.compact().then(
+    done => ('skip' in done && done.skip !== undefined ? done.skip : undefined),
+    err => String(err),
+  )
+  if (why !== undefined) log($, S.ctx, `${what}: ${why}`)
+  try {
+    await $.ui.toast(why === undefined ? 'Compacted.' : `Compact refused: ${why}`)
+  } catch {
+    // no toast to show it in: the log line above has the reason
+  }
+}
+
 export async function evaluateAlerts($: Engine, now: number): Promise<void> {
   const l = await read($, ledgerAtom)
   if (l === null) return
@@ -180,10 +195,7 @@ function actionButtons($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert) {
                   err => log($, S.ctx, `hand off: ${String(err)}`),
                 )
               : action === 'compact'
-                ? $.session.compact().then(
-                    () => undefined,
-                    err => log($, S.ctx, `compact: ${String(err)}`),
-                  )
+                ? compactNow($, 'compact')
                 : holdOwn($, action === 'keep-warm' ? 'warm' : action === 'let-go' ? 'let-go' : null)
       }
     />

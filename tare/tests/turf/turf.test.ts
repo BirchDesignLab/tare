@@ -201,6 +201,21 @@ test('a touch reaches the presence file at once, not with the next 15 s write', 
   expect(own(w).pub.turf).toEqual({ touched: { 'src/a.ts': NOW }, hits: 0 })
 })
 
+// #35: presence was read from a 20 s cache, so a peer's edit a few seconds before this one went unseen.
+test("a write is checked against presence no more than a second old, not the 20 s cache", turf(), async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on, [peer({ sessionId: 'a' })])
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  expect(said(await edit($, 'C:\\git\\demo-wt\\src\\b.ts'))).toBe('') // reads presence: the peer has touched nothing
+  await clock.advance(5_000)
+  const touched = peer({ sessionId: 'a', aliveAt: NOW + 4_000, pub: { turf: { touched: { 'src/a.ts': NOW + 4_000 }, hits: 0 } } })
+  w.files.set(`${ROOT}/2026-12/a.json`, JSON.stringify(touched))
+  const note = said(await edit($))
+  expect(note).toContain('lane-a')
+  expect(note).toContain('src/a.ts')
+})
+
 test('a failed or refused write is not recorded; shell writes are checked, not recorded', turf(), async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)
