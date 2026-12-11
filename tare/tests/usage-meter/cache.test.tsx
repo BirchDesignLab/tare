@@ -585,3 +585,58 @@ test('with the handoff feature off, the handover row offers Hide alone and the c
   await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' }, wait: false })
   expect(options[0]).toEqual(['Send', 'Compact first', 'Cancel'])
 })
+
+// #29: a refused compaction looked like a dead button, and "Compact first" sent the prompt cold anyway.
+test('the band Compact says when it finishes and why when it is refused', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  let refuse = true
+  on('session.compact', () => (refuse ? { skip: 'nothing to compact yet' } : { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  for (const shouldRefuse of [true, false]) {
+    refuse = shouldRefuse
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'compact-handover' })
+    await ui.unmount()
+    await clock.advance(1)
+  }
+  expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
+})
+
+test('"Compact first" holds the prompt back, compacts once the hook returns, and says how it went', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  let refuse = true
+  on('session.compact', () => (refuse ? { skip: 'nothing to compact yet' } : { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true }
+  })
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const question = e.questions[0]
+    return { result: { questions: e.questions, answers: { [question?.question ?? '']: 'Compact first' } } }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  for (const shouldRefuse of [true, false]) {
+    refuse = shouldRefuse
+    await clock.advance(61 * MINUTE)
+    const sent = await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' }, wait: false })
+    expect(sent.drop).toBe('held back: compacting first. The prompt is back in the box; send it again once compaction is done.')
+    await clock.advance(1)
+  }
+  expect(filled).toEqual(['carry on', 'carry on'])
+  expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
+})

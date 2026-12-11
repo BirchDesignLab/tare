@@ -38,7 +38,7 @@ import { receipt, recordStep } from './receipts'
 import { coldSend, priceTag } from './sentinel'
 import { besideCell, costRow, spinnerSuffix, withChip } from './skeleton'
 import { showStatus, tick } from './statusline'
-import { evaluateAlerts } from './band'
+import { compactNow, evaluateAlerts } from './band'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
 const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['hold'])
@@ -271,8 +271,12 @@ export const register: Feature = (on, options, ctx) => {
       return { drop: 'held back: the cache is cold. /handoff writes the handoff from the transcript; the prompt is back in the box.' }
     }
     if (choice === 'compact') {
-      const compacted = await $.session.compact().catch(err => ({ skip: String(err) }))
-      if ('skip' in compacted && compacted.skip !== undefined) log($, S.ctx, `compact first: ${compacted.skip}`)
+      // #29: the host refuses a compaction called from this hook (it would compact under the turn the hook holds), so
+      // the prompt used to go cold anyway. Hold it back and compact once the hook has returned; a toast says how it went.
+      await $.prompt.fill({ text: e.text }).catch(() => undefined)
+      $.clock.after(0, () => void guard($, S.ctx, 'compact first', () => compactNow($, 'compact first')))
+
+      return { drop: 'held back: compacting first. The prompt is back in the box; send it again once compaction is done.' }
     }
 
     return next(e)

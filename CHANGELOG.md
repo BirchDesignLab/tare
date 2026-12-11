@@ -4,6 +4,15 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+### Fixed
+
+- Compact (#29, in part): the band's Compact button says how it went in a toast (`Compacted.` or `Compact refused: <why>`); a refusal used to show nothing. The cold-send guard's Compact first never compacted: the host refuses a compaction from inside the prompt hook, and the prompt went cold anyway. It now holds the prompt back, compacts once the hook has returned, and says how it went; you send the prompt again. Whether the plugin's compaction matches `/compact` (its trigger, instructions) is still open.
+- turf (#35): a write is checked against presence at most a second old, not the 20 s cache, so a peer's edit seconds earlier is no longer missed. `readPeers` takes `maxAgeMs`; other readers keep 20 s.
+
+### Changed
+
+- CHANGELOG (#43): 1.5.0, 1.6.0, 1.6.1 and 1.6.2 have their own headings.
+
 ## [1.6.2] 2026-12-10: worktree lanes hand off through the shared notes folder
 
 ### Fixed
