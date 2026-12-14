@@ -126,6 +126,11 @@ A resume needs identical input, so `sdd-args.mjs build` refuses to overwrite an 
 
 `sdd-args.mjs brief` extracts the "Task N" section of a plan up to the next heading of the same or a higher level; headings inside code fences are ignored.
 
+**Who commits.** By default the implementer commits, and a task whose git HEAD is still the base stops (`implementer reported DONE with no commits`). Two other modes, set per task with `--commit none|controller` or a line `Commit: none` / `Commit: controller` in the task's brief (`--commit` wins; in a wave a task's own value wins over the wave's):
+
+- `none`: the task changes no tracked file (a re-audit that writes a private note). The implementer is told to commit nothing; DONE at the base head completes the task with no review and no gate. A correctness or plan-vs-spec concern stops it for you instead; observations become deferred minors. If HEAD moved anyway, review runs as usual.
+- `controller`: for a seat whose sandbox cannot write `.git` (a Codex implementer in a worktree cannot create `.git/worktrees/<name>/index.lock`). The implementer leaves the finished work in the tree and reports `files` and `commitMessage`; one `committer` agent (sonnet, low; a role like the others) stages exactly those paths, commits with the trailer, and verify-head reads the result as usual. No files or no message, or a commit that fails (a hook rejects it, the lock is denied), stops at `implementer` with the work still in the tree and the git error in `questions`.
+
 #### Run a wave
 
 `sdd-args.mjs build ... --task 3,4,5 --wave w2` writes one `<label>-w2-wave-args.json`: `base` is HEAD now, tasks run in the order given, and `--ticket` and `--carries` go to every task. Launch `sdd-wave.js` with it.

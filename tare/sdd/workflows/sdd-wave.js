@@ -21,11 +21,11 @@ export const meta = {
  *   workDir, scratchRoot,                                    // required
  *   globalConstraints?, trailer?,                            // else the profile's
  *   ledgerPath?, requirementsDoc?, profile?,                 // passed to every task
- *   budget?, tier?, maxAgents?, maxRounds?, ui?,             // wave defaults; a task's own value wins
+ *   budget?, tier?, maxAgents?, maxRounds?, ui?, commit?,    // wave defaults; a task's own value wins
  *   roles?: { ... },                                         // wave defaults; a task's roles merge per role
  *   sddTaskPath?: "<absolute path to sdd-task.js>",
  *   tasks: [{ task: 17, title, briefPath, specRefs?, ticket?, ids?, carries?, reportPath?, runLabel?,
- *             budget?, tier?, ui?, criticFocus?, maxAgents?, maxRounds?, roles?, implemented? }, ...],
+ *             budget?, tier?, ui?, criticFocus?, maxAgents?, maxRounds?, roles?, implemented?, commit? }, ...],
  *   answers?: { "18": [{ at, text?, decisions? }] },         // per task, only on a re-run after a stop
  *   carried?: ["- Task 17 carry forward: ..."]               // a follow-on run: the carried of the run before
  * } })
@@ -153,8 +153,8 @@ function flowText(lines) {
 
 // Only defined values reach sdd-task, so an unset option stays unset there (the profile decides).
 const WAVE_KEYS = ['repoDir', 'branch', 'workDir', 'scratchRoot', 'ledgerPath', 'globalConstraints', 'trailer', 'requirementsDoc', 'profile']
-const TASK_KEYS = ['task', 'title', 'ticket', 'ids', 'specRefs', 'briefPath', 'budget', 'tier', 'ui', 'criticFocus', 'maxAgents', 'maxRounds', 'implemented']
-const DEFAULT_KEYS = ['budget', 'tier', 'ui', 'maxAgents', 'maxRounds']
+const TASK_KEYS = ['task', 'title', 'ticket', 'ids', 'specRefs', 'briefPath', 'budget', 'tier', 'ui', 'criticFocus', 'maxAgents', 'maxRounds', 'implemented', 'commit']
+const DEFAULT_KEYS = ['budget', 'tier', 'ui', 'maxAgents', 'maxRounds', 'commit']
 function childArgs(t, base, flow) {
   const out = {}
   const put = (k, v) => {

@@ -404,6 +404,63 @@ scenario('implementer that moves no head stops at implementer (git decides, not 
   assert.ok(res.questions.some((q) => /still the base/.test(q)))
 })
 
+scenario('commit none: a task that commits nothing completes when git HEAD stays at the base; no review runs', async () => {
+  const git = new Git()
+  const none = (p, g) => ({ status: 'DONE_WITH_CONCERNS', commits: [], head: BASE, testSummary: 'audit only', concerns: [{ kind: 'observation', text: 'note written' }], questions: [] })
+  const { res, labels, find } = await run(task, baseArgs({ commit: 'none' }), responder(git, { implementer: none }))
+  assert.equal(res.status, 'complete')
+  assert.equal(res.head, BASE)
+  assert.deepEqual(labels, ['implementer', 'verify-head-impl'])
+  assert.ok(/commits nothing/i.test(find('implementer').prompt) && !/Commit only this task's files/.test(find('implementer').prompt))
+  assert.ok(res.deferredMinors.some((m) => /note written/.test(m)))
+  // a correctness concern is a controller decision, not a pass
+  const c = await run(task, baseArgs({ commit: 'none' }), responder(new Git(), { implementer: () => ({ status: 'DONE_WITH_CONCERNS', commits: [], head: BASE, testSummary: 'x', concerns: [{ kind: 'correctness', text: 'unsure' }], questions: [] }) }))
+  assert.equal(c.res.status, 'stopped')
+  assert.equal(c.res.stopped, 'implementer')
+  // the default still stops on an unmoved head
+  const d = await run(task, baseArgs(), responder(new Git(), { implementer: none }))
+  assert.equal(d.res.stopped, 'implementer')
+  await assert.rejects(() => run(task, baseArgs({ commit: 'sometimes' }), responder(new Git())), /commit must be one of/)
+})
+
+scenario('commit none: a task that moved HEAD anyway goes on to review', async () => {
+  const git = new Git()
+  const { res, labels } = await run(task, baseArgs({ commit: 'none' }), responder(git))
+  assert.equal(res.status, 'complete')
+  assert.ok(labels.includes('review') && labels.includes('gate-0'))
+})
+
+scenario('commit controller: the implementer leaves the work in the tree, a committer commits it, verify-head reads the result', async () => {
+  const git = new Git()
+  const resp = responder(git, {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: '3/3 passing', concerns: [], questions: [], files: ['src/a.ts', 'src/a.test.ts'], commitMessage: 'feat(task-7): add the widget' }),
+    committer: (p, g) => {
+      const c = g.commit()
+      return { committed: true, sha: c.sha, subject: 'feat(task-7): add the widget', problem: '' }
+    },
+  })
+  const { res, labels, find } = await run(task, baseArgs({ commit: 'controller' }), resp)
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(labels.slice(0, 3), ['implementer', 'committer', 'verify-head-impl'])
+  assert.equal(res.head, git.head)
+  assert.equal(res.commits[0].sha, git.head)
+  const ip = find('implementer').prompt
+  assert.ok(/do not run git add or git commit/i.test(ip) && !/Commit only this task's files/.test(ip))
+  const cp = find('committer').prompt
+  assert.ok(cp.includes('src/a.ts') && cp.includes('feat(task-7): add the widget') && /git add --/.test(cp))
+  assert.equal(find('committer').model, 'sonnet')
+})
+
+scenario('commit controller: a committer that cannot commit, or an implementer with no files, stops at implementer', async () => {
+  const work = { status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }
+  const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, committer: () => ({ committed: false, sha: '', subject: '', problem: 'index.lock denied' }) }))
+  assert.equal(a.res.stopped, 'implementer')
+  assert.ok(a.res.questions.some((q) => /index\.lock denied/.test(q)))
+  const b = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => Object.assign({}, work, { files: [] }) }))
+  assert.equal(b.res.stopped, 'implementer')
+  assert.ok(!b.labels.includes('committer'))
+})
+
 const COUPLING = [/pnpm/, /vitest/i, /biome/i, /\btsc\b/, /CJIS/, /\bFR-/, /master plan/, /#\d/]
 scenario('dotnet profile on PowerShell: no TypeScript-profile coupling in any prompt, every stage', async () => {
   const git = new Git()
@@ -803,6 +860,18 @@ scenario('wave: a parked task parks the wave; no verifyHead; carried and ledger 
   assert.deepEqual(labels, [])
   assert.equal(res.tasks.length, 1)
   assert.ok(res.ledgerLines.at(-1).includes('stopped at Task 1 (parked'))
+})
+
+scenario('wave: commit passes from the wave and from a task to sdd-task', async () => {
+  const w = await mod('sdd-wave.js')
+  const child = { default: async (agent, parallel, phase, log, a) => ({ task: a.task, status: 'complete', base: a.base, head: a.base, commits: [], rounds: 0, rulings: [], carryForward: [], agents: 0, ledgerLines: [] }) }
+  const git = new Git()
+  const seen = []
+  const args = waveArgs({ sddTaskPath: 'C:/k/sdd-task.js', commit: 'controller' })
+  args.tasks[1].commit = 'none'
+  const { res } = await run(w, args, responder(git), { workflow: nest({ 'C:/k/sdd-task.js': child }, seen) })
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(seen.map((x) => x.args.commit), ['controller', 'none'])
 })
 
 scenario('wave: verifyHead between tasks sets the next base from git, never the child head; fix rulings stay in their task', async () => {
@@ -1348,6 +1417,21 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   fs.writeFileSync(path.join(home, 'profiles', 'fresh.json'), JSON.stringify(TS))
   assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /no sdd install: run \/sdd install .*install.mjs --for .*fresh for this repo only/)
   assert.throws(() => build(Object.assign({}, o, { repo: path.join(TMP, 'repos', 'nope') }), fakeGit), /no profile for repo "nope"/)
+})
+
+scenario('build: commit from --commit, else from a "Commit: none|controller" line in the brief; wave entries carry it', () => {
+  const kitDir = path.join(TMP, 'kit-commit')
+  install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const plan = path.join(TMP, 'commit-plan.md')
+  fs.writeFileSync(plan, '# P\n\n### Task 1: Audit\n\nCommit: none\n\nread only\n\n### Task 2: Build\n\nwrite code\n')
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'b', 'rev-parse HEAD': sha(5), 'status --porcelain': '' })[a.join(' ')]
+  const o = { kit: kitDir, plan, repo: path.join(TMP, 'repo-c'), workDir: path.join(TMP, 'work-c'), budget: 'lean' }
+  assert.equal(build(Object.assign({ task: '1' }, o), fakeGit).tasks[0].args.commit, 'none')
+  assert.equal(build(Object.assign({ task: '2' }, o), fakeGit).tasks[0].args.commit, undefined)
+  assert.equal(build(Object.assign({ task: '1', commit: 'controller', force: true }, o), fakeGit).tasks[0].args.commit, 'controller')
+  assert.throws(() => build(Object.assign({ task: '2', commit: 'x' }, o), fakeGit), /--commit must be/)
+  const w = build(Object.assign({ task: '1,2', wave: 'cw' }, o), fakeGit)
+  assert.deepEqual(w.wave.args.tasks.map((t) => t.commit), ['none', undefined])
 })
 
 scenario('worktree: profile by the main checkout name, work folder in the worktree and git-ignored, --add-dir note', () => {
