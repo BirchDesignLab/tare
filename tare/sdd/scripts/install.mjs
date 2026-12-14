@@ -5,8 +5,8 @@
 //   node <kit>/scripts/install.mjs [--profile <file.json | inline JSON>] [--for <repoDir>]
 //       [--to <dir> | --repo <repoDir>] [--dry-run] [--sdd-home <dir>]
 //
-// Profile: --profile, else the repo's own profile ~/.claude/sdd/profiles/<repo folder name>.json,
-// where the repo is --for, else --repo, else the current folder (a profile with no name takes the
+// Profile: --profile, else the repo's own profile ~/.claude/sdd/profiles/<name>.json (--profile-name,
+// else the main checkout's folder name, else the repo's own), where the repo is --for, else --repo, else the current folder (a profile with no name takes the
 // folder name, so each repo gets its own kit folder).
 //
 // Targets:
@@ -35,7 +35,7 @@ import { pathToFileURL } from 'node:url'
 import { KIT_DIR, WORKFLOW_FILES, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, readText, repoProfile, stamp, userKitFile, userWorkflowsDir } from './lib/profile.mjs'
 
 const GITATTR_LINE = '.claude/workflows/** text eol=lf'
-const EXCLUDE_LINE = '/.claude/sdd-kit/'
+const EXCLUDE_LINES = [['# sdd-kit: the stamped workflows (install.mjs)', '/.claude/sdd-kit/'], ['# sdd-kit: the default work folder of a worktree run (install.mjs)', '/sandbox/sdd/']]
 
 export function targetDir(opts) {
   if (opts.repo) return path.join(path.resolve(opts.repo), '.claude', 'workflows')
@@ -56,7 +56,7 @@ function excludeFile(repoDir) {
 // Returns { dir, files: [abs paths written], scriptPaths: { name: abs }, profileFile?, excluded? };
 // throws on a bad or missing profile, or a default target outside a git repo.
 export function install(opts) {
-  const found = opts.profile ? null : repoProfile(opts.forRepo || opts.repo || process.cwd(), opts.sddHome || defaultSddHome())
+  const found = opts.profile ? null : repoProfile(opts.forRepo || opts.repo || process.cwd(), opts.sddHome || defaultSddHome(), opts.profileName)
   const profile = found ? found.profile : loadProfile(opts.profile)
   const errs = checkProfile(profile)
   if (errs.length) throw Object.assign(new Error(`profile has ${errs.length} problem(s):\n- ${errs.join('\n- ')}`), { exitCode: 2 })
@@ -90,7 +90,9 @@ export function install(opts) {
     if (!ex) throw Object.assign(new Error(`${fwd(repo)} is not a git repo; pass --for <repo> or --to <dir>`), { exitCode: 2 })
     excluded = fwd(ex)
     const cur = fs.existsSync(ex) ? readText(ex) : ''
-    if (!cur.split(/\r?\n/).includes(EXCLUDE_LINE)) writes.push([ex, `${cur}${cur && !/\n$/.test(cur) ? '\n' : ''}# sdd-kit: the stamped workflows (install.mjs)\n${EXCLUDE_LINE}\n`])
+    const have = cur.split(/\r?\n/)
+    const add = EXCLUDE_LINES.filter(([, line]) => !have.includes(line)).map(([note, line]) => `${note}\n${line}\n`).join('')
+    if (add) writes.push([ex, `${cur}${cur && !/\n$/.test(cur) ? '\n' : ''}${add}`])
   }
   if (!opts.dryRun) {
     for (const [file, text] of writes) {
@@ -142,6 +144,7 @@ function parse(argv) {
     else if (a === '--to') o.to = val()
     else if (a === '--repo') o.repo = val()
     else if (a === '--sdd-home') o.sddHome = val()
+    else if (a === '--profile-name') o.profileName = val()
     else if (a === '--for') o.forRepo = val()
     else if (a === '--dry-run') o.dryRun = true
     else if (a === '--user') o.user = true
