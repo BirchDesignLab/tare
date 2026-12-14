@@ -4,9 +4,16 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.6.4] 2026-12-14: sdd works from a linked worktree
+
 ### Fixed
 
 - sdd in a linked worktree: the repo profile is found by the main checkout's folder name, then the worktree's own (`--profile-name` picks one on `build`, `profile` and `install`); the default work folder is `<repo>/sandbox/sdd/<plan>-<key>`, which the engine's preflight needs inside the repo, and `install.mjs` lists `/sandbox/sdd/` in `info/exclude`; `build` warns when the work folder is inside the repo and not ignored, and when the plan sits outside the worktree (the engine needs `--add-dir` for it).
+
+## [1.6.3] 2026-12-10: Compact says how it went
+
+### Fixed
+
 - Compact (#29, in part): the band's Compact button says how it went in a toast (`Compacted.` or `Compact refused: <why>`); a refusal used to show nothing. The cold-send guard's Compact first never compacted: the host refuses a compaction from inside the prompt hook, and the prompt went cold anyway. It now holds the prompt back, compacts once the hook has returned, and says how it went; you send the prompt again. Whether the plugin's compaction matches `/compact` (its trigger, instructions) is still open.
 - turf (#35): a write is checked against presence at most a second old, not the 20 s cache, so a peer's edit seconds earlier is no longer missed. `readPeers` takes `maxAgeMs`; other readers keep 20 s.
 
