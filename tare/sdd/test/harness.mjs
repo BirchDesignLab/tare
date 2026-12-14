@@ -24,7 +24,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledger.mjs'
 import { install, userInstall } from '../scripts/install.mjs'
-import { PRESETS, PROFILE_MARKER, checkProfile, kitVersion, loadProfile, stamp } from '../scripts/lib/profile.mjs'
+import { PRESETS, PROFILE_MARKER, checkProfile, kitVersion, loadProfile, repoProfile, stamp } from '../scripts/lib/profile.mjs'
 import { costOf, runAgents } from '../scripts/run-cost.mjs'
 import { briefTitle, build, extractBrief, runsKey } from '../scripts/sdd-args.mjs'
 import { lintCall, lintRun, lintText, wrapScript } from './fleet-lint.mjs'
@@ -1348,6 +1348,42 @@ scenario('profiles: sdd-args build finds the kit through the repo profile; a cha
   fs.writeFileSync(path.join(home, 'profiles', 'fresh.json'), JSON.stringify(TS))
   assert.throws(() => build(Object.assign({}, o, { repo: gitRepo(path.join(TMP, 'repos', 'fresh')) }), fakeGit), /no sdd install: run \/sdd install .*install.mjs --for .*fresh for this repo only/)
   assert.throws(() => build(Object.assign({}, o, { repo: path.join(TMP, 'repos', 'nope') }), fakeGit), /no profile for repo "nope"/)
+})
+
+scenario('worktree: profile by the main checkout name, work folder in the worktree and git-ignored, --add-dir note', () => {
+  const home = path.join(TMP, 'home-wt')
+  fs.mkdirSync(path.join(home, 'profiles'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'profiles', 'bayou.json'), JSON.stringify(TS))
+  const main = gitRepo(path.join(TMP, 'repos', 'bayou'))
+  const g = (...a) => execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' })
+  g('commit', '--allow-empty', '-q', '-m', 'init')
+  const wt = path.join(TMP, 'repos', 'bayou-pages-a')
+  g('worktree', 'add', '-q', '-b', 'pages-a', wt)
+  // the folder name has no profile; the main checkout's name does
+  assert.equal(repoProfile(wt, home).folder, 'bayou')
+  assert.equal(repoProfile(main, home).folder, 'bayou')
+  // an explicit name wins, and a missing one is named in the error
+  fs.writeFileSync(path.join(home, 'profiles', 'other.json'), JSON.stringify(TS))
+  assert.equal(repoProfile(wt, home, 'other').folder, 'other')
+  assert.throws(() => repoProfile(wt, home, 'nope'), /no profile for repo "nope"/)
+  // a folder-name profile still works as the fallback
+  fs.writeFileSync(path.join(home, 'profiles', 'plain.json'), JSON.stringify(TS))
+  assert.equal(repoProfile(gitRepo(path.join(TMP, 'repos', 'plain')), home).folder, 'plain')
+  // install excludes the kit and the work folder
+  install({ forRepo: wt, sddHome: home })
+  const ex = fs.readFileSync(path.join(main, '.git', 'info', 'exclude'), 'utf8').split(/\r?\n/)
+  assert.ok(ex.includes('/.claude/sdd-kit/') && ex.includes('/sandbox/sdd/'))
+  // build: a worktree's work folder defaults inside it; a plain repo's stays in the sdd home
+  const plan = path.join(main, 'plan-wt.md')
+  fs.writeFileSync(plan, PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'pages-a', 'rev-parse HEAD': sha(4), 'status --porcelain': '' })[a.join(' ')]
+  const r = build({ plan, task: '1', repo: wt, sddHome: home }, fakeGit)
+  assert.ok(r.tasks[0].args.workDir.startsWith(`${fwdp(wt)}/sandbox/sdd/plan-wt-`), r.tasks[0].args.workDir)
+  assert.ok(r.warnings.some((w) => w.includes('--add-dir') && w.includes(fwdp(path.dirname(plan)))), r.warnings.join('|'))
+  assert.equal(execFileSync('git', ['-C', wt, 'check-ignore', '-q', '--', 'sandbox/sdd/x'], { stdio: 'pipe' }).length, 0)
+  // an explicit --work-dir wins, and --profile-name reaches the lookup
+  const w2 = build({ plan, task: '1', repo: wt, sddHome: home, workDir: path.join(TMP, 'elsewhere'), profileName: 'other' }, fakeGit)
+  assert.equal(w2.tasks[0].args.workDir, fwdp(path.join(TMP, 'elsewhere')))
 })
 
 scenario('build --wave: one sdd-wave args file, tasks in order, runs through the stamped wave', async () => {

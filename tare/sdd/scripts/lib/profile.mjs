@@ -2,6 +2,7 @@
 // The kit lives in tare at <tare>/sdd. Its on-disk names (<repo>/.claude/sdd-kit, sdd-kit.json, the
 // stamp markers) keep the old kit name so existing installs and sdd-args keep working.
 // The workflow re-checks the merged profile at run time; this catches mistakes at install.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -118,16 +119,34 @@ export function checkProfile(p) {
   return errs
 }
 
-// A repo's own profile: <sddHome>/profiles/<repo folder name>.json. A profile with no name takes the
-// folder name, so each repo installs to its own kit folder. Throws (exitCode 2) when there is none.
-export function repoProfile(repoDir, sddHome = defaultSddHome()) {
-  const folder = path.basename(path.resolve(repoDir))
-  const dir = path.join(sddHome, 'profiles')
-  const file = path.join(dir, `${folder}.json`)
-  if (!fs.existsSync(file)) {
-    const have = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : []
-    throw Object.assign(new Error(`no profile for repo "${folder}": ${fwd(file)} does not exist (${have.length ? `profiles there: ${have.join(', ')}` : 'no profiles yet'}); copy a starter from ${fwd(path.join(KIT_DIR, 'profiles'))} there, or pass --profile`), { exitCode: 2 })
+// The checkout behind repoDir: { main: the main checkout's folder (null for a bare repo), worktree:
+// true for a linked worktree }, or null when repoDir is not a git repo.
+export function checkoutInfo(repoDir) {
+  try {
+    const out = execFileSync('git', ['-C', repoDir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const [common, gitDir] = out.split(/\r?\n/).map((l) => l.trim())
+    if (!common || !gitDir) return null
+    return { main: path.basename(common) === '.git' ? path.dirname(path.resolve(common)) : null, worktree: path.resolve(common) !== path.resolve(gitDir) }
+  } catch {
+    return null
   }
+}
+
+// A repo's own profile: <sddHome>/profiles/<name>.json. The name is `name` when given, else the main
+// checkout's folder name (a worktree's own folder is whatever its creator chose), then the repo's own
+// folder name. A profile with no name takes the name it was found under, so each repo installs to
+// its own kit folder. Throws (exitCode 2) when there is none.
+export function repoProfile(repoDir, sddHome = defaultSddHome(), name = undefined) {
+  const own = path.basename(path.resolve(repoDir))
+  const info = name ? null : checkoutInfo(repoDir)
+  const tries = name ? [name] : [...new Set([info && info.main ? path.basename(info.main) : null, own].filter(Boolean))]
+  const dir = path.join(sddHome, 'profiles')
+  const folder = tries.find((t) => fs.existsSync(path.join(dir, `${t}.json`)))
+  if (!folder) {
+    const have = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : []
+    throw Object.assign(new Error(`no profile for repo "${tries[0]}": ${fwd(path.join(dir, `${tries[0]}.json`))} does not exist${tries.length > 1 ? ` (nor ${tries.slice(1).map((t) => `${t}.json`).join(', ')})` : ''} (${have.length ? `profiles there: ${have.join(', ')}` : 'no profiles yet'}); copy a starter from ${fwd(path.join(KIT_DIR, 'profiles'))} there, or pass --profile-name`), { exitCode: 2 })
+  }
+  const file = path.join(dir, `${folder}.json`)
   const profile = loadProfile(file)
   if (profile.name === undefined) profile.name = folder
   return { file: fwd(file), folder, profile }

@@ -9,13 +9,15 @@
 //       --repo <repoDir> [--wave <name>] [--work-dir <dir>] [--label <prefix>] [--branch <b>] [--base <sha>]
 //       [--budget lean|standard|strict] [--tier <name>] [--ui] [--ticket <ref>] [--ids <ids>]
 //       [--spec-refs <text>] [--global-constraints <text|@file>] [--carries <text|@file>]
-//       [--trailer <text>] [--profile <json|file>] [--force] [--sdd-home <dir>]
+//       [--trailer <text>] [--profile <json|file>] [--profile-name <name>] [--force] [--sdd-home <dir>]
 //     For each task: extracts the brief to <workDir>/<label>-t<N>-brief.md and writes
 //     <workDir>/<label>-t<N>-args.json (report: <label>-t<N>-report.md), then prints the launch line
 //     with the absolute scriptPath. Every work file carries the label, so another --label is a
 //     separate run in the same folder.
 //     --wave <name>: one sdd-wave args file instead, <workDir>/<label>-<name>-wave-args.json, with a
 //     tasks entry per task in the order given (base is the first task's; the wave chains the rest).
+//     --profile-name <name>: look up <sddHome>/profiles/<name>.json instead of the main checkout's folder
+//     name (a linked worktree takes its main checkout's name, then its own folder name).
 //     --kit omitted: the kit install.mjs put in <repo>/.claude/sdd-kit for the repo's own profile,
 //     ~/.claude/sdd/profiles/<repo folder>.json; a warning when that profile changed since the
 //     install. With no repo install, the user-level one (install.mjs --user, <sdd home>/kit.json):
@@ -23,7 +25,8 @@
 //     profile whole (checked first), --profile merged over it. --profile stays the per-run override.
 //     base and branch come from git in repoDir (git rev-parse HEAD, git branch --show-current) unless
 //     given. workDir defaults to ~/.claude/sdd/runs/<repo folder>/<plan file name>-<key>, outside the
-//     repo; <key> is 8 hex of a hash of the repo's and the plan's absolute paths, so two plans with
+//     repo (in a linked worktree: <repo>/sandbox/sdd/<plan file name>-<key>, which the engine needs and
+//     install.mjs git-excludes; a warning when it is inside the repo and not ignored); <key> is 8 hex of a hash of the repo's and the plan's absolute paths, so two plans with
 //     one file name, or two clones with one folder name, never share it.
 //     Optional fields are written only when given, so the profile supplies the rest at run time.
 //     An existing args file with different content is refused without --force: a resume needs the
@@ -39,7 +42,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { PRESETS, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, mergeProfile, readText, repoProfile, userKitFile } from './lib/profile.mjs'
+import { PRESETS, checkProfile, checkoutInfo, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, mergeProfile, readText, repoProfile, userKitFile } from './lib/profile.mjs'
 
 const usage = (msg) => Object.assign(new Error(msg), { exitCode: 2 })
 
@@ -92,7 +95,7 @@ const gitDefault = (repo, gitArgs) => execFileSync('git', ['-C', repo, ...gitArg
 export function findKit(o) {
   const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
   if (o.kit) return { kitDir: path.resolve(o.kit), warnings: [] }
-  const rp = repoProfile(o.repo, sddHome)
+  const rp = repoProfile(o.repo, sddHome, o.profileName)
   const kitDir = localKitDir(o.repo)
   if (!fs.existsSync(path.join(kitDir, 'sdd-kit.json'))) {
     // No repo install: the user-level one, launched by name, with the repo profile whole in args.profile.
@@ -185,7 +188,23 @@ export function build(o, git = gitDefault) {
   if (git(repo, ['status', '--porcelain'])) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
   const slug = path.basename(plan).replace(/\.md$/i, '')
   const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
-  const workDir = path.resolve(o.workDir || path.join(sddHome, 'runs', path.basename(repo), `${slug}-${runsKey(repo, plan)}`))
+  // a linked worktree runs the engine, which wants every folder a run writes to inside the repo: default there
+  const info = checkoutInfo(repo)
+  const runKey = `${slug}-${runsKey(repo, plan)}`
+  const workDir = path.resolve(o.workDir || (info && info.worktree ? path.join(repo, 'sandbox', 'sdd', runKey) : path.join(sddHome, 'runs', path.basename(repo), runKey)))
+  const rel = path.relative(repo, workDir)
+  if (!rel.startsWith('..') && !path.isAbsolute(rel) && !o.dryRun) {
+    try {
+      git(repo, ['check-ignore', '-q', '--', fwd(rel)])
+    } catch {
+      warnings.push(`the work folder ${fwd(workDir)} is inside the repo and not git-ignored; run install.mjs (it lists /sandbox/sdd/ in info/exclude) or ignore it`)
+    }
+  }
+  // a worktree has only tracked files: a plan in the main checkout (private/) is outside the seats' sandbox
+  const planRel = path.relative(repo, plan)
+  if (info && info.worktree && (planRel.startsWith('..') || path.isAbsolute(planRel))) {
+    warnings.push(`the plan is outside this worktree (${fwd(path.dirname(plan))}); a seat reads it by absolute path only if its sandbox allows it: pass the engine --add-dir ${fwd(path.dirname(plan))}`)
+  }
   const label = o.label || slug
   const nums = String(o.task).split(',').map((s) => s.trim()).filter(Boolean)
   if (new Set(nums).size !== nums.length) throw usage(`build: --task repeats a task number (${nums.join(',')})`)
@@ -238,7 +257,7 @@ export function build(o, git = gitDefault) {
 
 function parse(argv) {
   const o = {}
-  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome' }
+  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome', '--profile-name': 'profileName' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--ui') o.ui = true
@@ -273,7 +292,7 @@ function main(argv) {
     // The repo profile as one JSON object, for args.profile where no build runs (branch-review on a user install).
     const o = parse(rest)
     if (!o.repo) throw usage('usage: node sdd-args.mjs profile --repo <dir> [--sdd-home <dir>]')
-    const rp = repoProfile(o.repo, o.sddHome ? path.resolve(o.sddHome) : defaultSddHome())
+    const rp = repoProfile(o.repo, o.sddHome ? path.resolve(o.sddHome) : defaultSddHome(), o.profileName)
     const errs = checkProfile(rp.profile)
     if (errs.length) throw usage(`profile: ${rp.file} has ${errs.length} problem(s):\n- ${errs.join('\n- ')}`)
     console.log(JSON.stringify(rp.profile))
