@@ -9,13 +9,16 @@
 //       --repo <repoDir> [--wave <name>] [--work-dir <dir>] [--label <prefix>] [--branch <b>] [--base <sha>]
 //       [--budget lean|standard|strict] [--tier <name>] [--ui] [--ticket <ref>] [--ids <ids>]
 //       [--spec-refs <text>] [--global-constraints <text|@file>] [--carries <text|@file>]
-//       [--trailer <text>] [--profile <json|file>] [--profile-name <name>] [--force] [--sdd-home <dir>]
+//       [--trailer <text>] [--profile <json|file>] [--profile-name <name>] [--commit implementer|none|controller] [--force] [--sdd-home <dir>]
 //     For each task: extracts the brief to <workDir>/<label>-t<N>-brief.md and writes
 //     <workDir>/<label>-t<N>-args.json (report: <label>-t<N>-report.md), then prints the launch line
 //     with the absolute scriptPath. Every work file carries the label, so another --label is a
 //     separate run in the same folder.
 //     --wave <name>: one sdd-wave args file instead, <workDir>/<label>-<name>-wave-args.json, with a
 //     tasks entry per task in the order given (base is the first task's; the wave chains the rest).
+//     --commit: who commits (default the implementer). A brief line "Commit: none" (the task changes no
+//     tracked file; HEAD at the base is a finish) or "Commit: controller" (the implementer's seat cannot write
+//     git; a committer agent commits its files) sets it per task; --commit overrides every task.
 //     --profile-name <name>: look up <sddHome>/profiles/<name>.json instead of the main checkout's folder
 //     name (a linked worktree takes its main checkout's name, then its own folder name).
 //     --kit omitted: the kit install.mjs put in <repo>/.claude/sdd-kit for the repo's own profile,
@@ -79,6 +82,15 @@ export function extractBrief(planText, n) {
   }
   return inTask ? `${out.join('\n')}\n` : null
 }
+
+// Who commits this task, from a line of its own in the brief: "Commit: none" (the task changes no tracked
+// file) or "Commit: controller" (the implementer's seat cannot write git; a committer agent commits).
+// undefined when the brief has no such line (the implementer commits).
+export function briefCommit(brief) {
+  const m = /^[ \t>*_-]*Commit(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(none|controller|implementer)\b/im.exec(brief)
+  return m ? m[1].toLowerCase() : undefined
+}
+const COMMIT_MODES = ['implementer', 'none', 'controller']
 
 // The title from a brief's heading: "### Task 7: SiteConfig schema" -> "SiteConfig schema".
 export function briefTitle(brief, n) {
@@ -170,6 +182,7 @@ export function build(o, git = gitDefault) {
   const budget = o.budget || (o.tier && view.tiers && view.tiers[o.tier] && view.tiers[o.tier].budget) || view.budget || 'standard'
   if (!PRESETS[budget]) throw usage(`build: --budget must be one of ${Object.keys(PRESETS).join(', ')}`)
   if (o.tier && o.tier !== 'ordinary' && !(view.tiers && view.tiers[o.tier])) throw usage(`build: tier "${o.tier}" is not in the profile's tiers (${Object.keys(view.tiers || {}).join(', ') || 'none'})`)
+  if (o.commit !== undefined && !COMMIT_MODES.includes(o.commit)) throw usage(`build: --commit must be one of ${COMMIT_MODES.join(', ')}`)
   const globalConstraints = textArg(o.globalConstraints)
   if (!globalConstraints && !view.globalConstraints) throw usage('build: no global constraints: pass --global-constraints <text|@file> or set profile.globalConstraints')
   if (!o.trailer && !view.trailer) throw usage('build: no commit trailer: pass --trailer or set profile.trailer')
@@ -223,7 +236,7 @@ export function build(o, git = gitDefault) {
     const briefPath = path.join(workDir, `${runLabel}-brief.md`)
     const title = o.title && nums.length === 1 ? o.title : briefTitle(brief, n)
     const reportPath = fwd(path.join(workDir, `${runLabel}-report.md`))
-    const perTask = { ticket: o.ticket, ids: o.ids, specRefs: o.specRefs, carries: textArg(o.carries) }
+    const perTask = { ticket: o.ticket, ids: o.ids, specRefs: o.specRefs, carries: textArg(o.carries), commit: o.commit || briefCommit(brief) }
     // an existing brief that differs is the cached run's input: same --force rule as the args file
     if (fs.existsSync(briefPath) && readText(briefPath) !== brief && !o.force) throw refusal(briefPath, 'a different brief', label)
     if (!o.dryRun) {
@@ -257,7 +270,7 @@ export function build(o, git = gitDefault) {
 
 function parse(argv) {
   const o = {}
-  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome', '--profile-name': 'profileName' }
+  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome', '--commit': 'commit', '--profile-name': 'profileName' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--ui') o.ui = true

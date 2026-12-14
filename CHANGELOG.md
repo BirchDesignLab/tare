@@ -4,6 +4,16 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.0] 2026-12-14: sdd tasks that commit nothing, and seats that cannot commit
+
+### Added
+
+- sdd-task `commit` (`implementer` default, `none`, `controller`), set per task or per wave, by `sdd-args build --commit` or a `Commit:` line in the brief. `none`: a task that changes no tracked file completes with git HEAD at the base (no review) instead of stopping at `implementer`. `controller`: the implementer leaves its work in the tree and a new `committer` role (sonnet, low) commits it, for seats whose sandbox cannot write `.git` in a worktree.
+
+### Changed
+
+- CONTRIBUTING: a version bump also updates onetool's `KIT_VERSIONS` (`kit-roles-diff.mjs`).
+
 ## [1.6.4] 2026-12-14: sdd works from a linked worktree
 
 ### Fixed

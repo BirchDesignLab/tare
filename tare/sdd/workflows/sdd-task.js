@@ -41,6 +41,12 @@ export const meta = {
  *     roles: { implementer: { model, effort } }, maxAgents, maxRounds,
  *     answers: [{ at, text?, decisions?, noCode? }],   // only on a re-run after a stop
  *     implemented: { head: "<full sha>" },     // optional: review stages only
+ *     commit: "implementer" | "none" | "controller",   // who commits; default "implementer". "none": the
+ *                                               // task changes no tracked file, DONE at the base head is
+ *                                               // complete and review is skipped. "controller": the
+ *                                               // implementer leaves the work in the tree and reports
+ *                                               // files and commitMessage; a committer agent commits
+ *                                               // (for a seat whose sandbox cannot write .git)
  *     profile: { ... }                         // optional per-run profile override
  *   } })
  *
@@ -305,10 +311,15 @@ if (A.implemented !== undefined && A.implemented !== null) {
   IMPLEMENTED = { head }
 }
 
+const COMMIT_MODES = ['implementer', 'none', 'controller']
+const COMMIT_MODE = A.commit === undefined || A.commit === null ? 'implementer' : A.commit
+if (!COMMIT_MODES.includes(COMMIT_MODE)) throw new Error(`sdd-task: commit must be one of ${COMMIT_MODES.join(', ')}, got ${JSON.stringify(A.commit)}`)
+if (IMPLEMENTED && COMMIT_MODE !== 'implementer') throw new Error('sdd-task: implemented skips the implementer, so commit "none" or "controller" cannot apply; drop one')
+
 // ---------- roles ----------
 const MODELS = ['haiku', 'sonnet', 'opus']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
-const ROLE_NAMES = ['implementer', 'reviewer', 'ruler', 'checker', 'fixer', 'escalatedFixer', 'progressChecker', 'reReviewer', 'gate', 'verifyHead']
+const ROLE_NAMES = ['implementer', 'reviewer', 'ruler', 'checker', 'fixer', 'escalatedFixer', 'progressChecker', 'reReviewer', 'gate', 'verifyHead', 'committer']
 const COMMON_ROLES = {
   implementer: { model: 'sonnet', effort: 'medium' },
   reviewer: { model: 'opus', effort: 'medium' },
@@ -319,6 +330,8 @@ const COMMON_ROLES = {
   gate: { model: 'sonnet', effort: 'low' },
   // Reads shas from git for the script (model only: the API rejects effort on Haiku).
   verifyHead: { model: 'haiku' },
+  // commit "controller" only: stages the implementer's files and commits them.
+  committer: { model: 'sonnet', effort: 'low' },
 }
 // preset < profile.roles < tier roles < args.roles, merged per role.
 const LAYERS = [PRESET.roles, PROFILE.roles, TIER_CFG.roles, A.roles].map((l) => (isObj(l) ? l : {}))
@@ -413,6 +426,9 @@ const WORK = {
     },
     questions: { type: 'array', items: { type: 'string' } },
     preconditionFailed: { type: 'string', description: 'set (with what you found) only when the stated precondition does not hold; then change nothing' },
+    // commit "controller" only: the finished work is left uncommitted in the tree.
+    files: { type: 'array', items: { type: 'string' }, description: 'repo-relative paths of every file you changed or added (commit "controller" only)' },
+    commitMessage: { type: 'string', description: 'the full commit message without the trailer (commit "controller" only)' },
     // Fixer only: a finding it deliberately leaves unchanged, with the reason; it goes to the ruler.
     declined: {
       type: 'array',
@@ -424,6 +440,16 @@ const WORK = {
     },
   },
   required: ['status', 'commits', 'head', 'testSummary', 'concerns', 'questions'],
+}
+const COMMITTED = {
+  type: 'object',
+  properties: {
+    committed: { type: 'boolean' },
+    sha: { type: 'string', description: 'full sha of the new commit (git rev-parse HEAD); "" when not committed' },
+    subject: { type: 'string' },
+    problem: { type: 'string', description: 'what stopped the commit; "" when committed' },
+  },
+  required: ['committed', 'sha', 'subject', 'problem'],
 }
 const FINDING = {
   type: 'object',
@@ -564,6 +590,11 @@ const HOUSE = [
 const READONLY = 'Your review is read-only on this checkout: do not change the working tree, the index, HEAD or any branch. Write only your review file and your scratch directory.'
 const TRAILER = `End every commit message with the attribution trailer your session's system reminder gives; if it gives none, use:\n${trailerText}`
 // A brief with no commit message got an improvised one and a deferred minor (run 10-23-26).
+const COMMIT_LINE = {
+  implementer: () => `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
+  none: () => 'This task commits nothing: it changes no tracked file. Do not run git add or git commit. Write only your report and any file outside the repo the brief names. Report DONE with commits [] and head = git rev-parse HEAD (the base).',
+  controller: () => `Do not run git add or git commit: your sandbox cannot write git metadata, and the controller commits for you. Leave the finished work in the working tree. Report files (every repo-relative path you changed or added; no other file) and commitMessage (${COMMIT_MSG}, without the trailer), and commits [] with head = git rev-parse HEAD.`,
+}[COMMIT_MODE]
 const COMMIT_MSG = `the brief's commit message (if it gives none: "feat(task-${N}): ${A.title}")`
 const SELF_CHECK = `Before each commit run ${CMDS}, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red. Report the commands and their results.`
 const postGateCheck = (expected) => `Before you reply, run git rev-parse HEAD and git status --porcelain in ${REPO}. git rev-parse HEAD must equal ${expected}. Report head (full sha), treeClean (true only when git status --porcelain prints nothing) and dirtyFiles (each path it prints). You must leave both exactly as you found them.`
@@ -1103,7 +1134,7 @@ const implPrompt = [
   `Precondition: git branch --show-current is ${A.branch}, git rev-parse HEAD is ${A.base}, and git status --porcelain prints nothing. If any is not so, change nothing, set preconditionFailed to what you found (for a dirty tree, name each untracked or modified file from git status --porcelain), and report BLOCKED.`,
   'Your job: implement exactly what the brief specifies, nothing more. TDD: write the failing test, run it and see it fail for the expected reason, implement, see it pass. While iterating run the focused test.',
   SELF_CHECK,
-  `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
+  COMMIT_LINE(),
   GIT,
   HOUSE,
   '',
@@ -1148,7 +1179,7 @@ async function implementStage() {
         '',
         'Finish the task exactly as the brief specifies, with TDD (failing test first, seen failing, then green).',
         SELF_CHECK,
-        `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
+        COMMIT_LINE(),
         `Append a "## Continuation" section to ${A.reportPath} with what you did, TDD evidence and the results of ${CMDS}.`,
         GIT,
         HOUSE,
@@ -1174,6 +1205,38 @@ if (IMPLEMENTED) {
   impl = stage.impl
 }
 
+// commit "controller": the implementer left its work in the tree; one agent stages and commits it.
+if (COMMIT_MODE === 'controller' && !IMPLEMENTED && (impl.status === 'DONE' || impl.status === 'DONE_WITH_CONCERNS')) {
+  const files = (impl.files || []).filter((f) => typeof f === 'string' && f.trim())
+  const message = (impl.commitMessage || '').trim()
+  if (!files.length || !message) {
+    log('implement: commit "controller": the implementer reported no files or no commit message; stopping')
+    state.concerns.push(...impl.concerns)
+    state.questions.push(...impl.questions)
+    return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(['commit "controller": the implementer reported no files or no commit message, so nothing was committed; the work may be uncommitted in the tree']) }))
+  }
+  phase('Commit')
+  const made = await call(
+    [
+      `You are committing the finished work of Task ${N}: ${A.title}${ticket} for its implementer, whose sandbox cannot write git metadata. Change no file's content.`,
+      `Precondition: git branch --show-current is ${A.branch} and git rev-parse HEAD is ${A.base}. If either is not so, commit nothing and report committed false with the problem.`,
+      `Stage exactly these paths: git add -- ${files.map((f) => `"${f.trim()}"`).join(' ')}. Then run git diff --cached --name-only: it must list only those paths. If it lists another, unstage it (git reset -q -- <path>) and report it in problem.`,
+      `Commit with this message, then the trailer. ${TRAILER}\nMessage:\n${message}`,
+      'Run git rev-parse HEAD and git log -1 --format=%s. Return committed (true only if the commit was made), sha (the full HEAD sha), subject, problem ("" when committed; else what stopped it, with the exact git error). If a commit hook rejects the commit, do not bypass it (no --no-verify): report it.',
+      GIT,
+      HOUSE,
+    ].join('\n'),
+    { label: 'committer', phase: 'Commit', schema: COMMITTED, ...role('committer') },
+  )
+  if (!made || !made.committed) {
+    const why = made ? made.problem || 'the committer reported no commit' : 'the committer returned no result'
+    log(`implement: commit "controller": ${why}; stopping`)
+    state.concerns.push(...impl.concerns)
+    return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(impl.questions, [`commit "controller": the committer could not commit: ${why}; the work is uncommitted in the tree`]) }))
+  }
+  impl = Object.assign({}, impl, { commits: [{ sha: made.sha, subject: made.subject }], head: made.sha })
+}
+
 state.commits.push(...impl.commits)
 state.questions.push(...impl.questions)
 state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED), IMPLEMENTED ? null : ownShas(A.base, impl))
@@ -1182,6 +1245,19 @@ log(`implement: ${impl.status}, ${impl.commits.length} commit(s), head ${String(
 if (impl.status === 'BLOCKED' || impl.status === 'NEEDS_CONTEXT') {
   state.concerns.push(...impl.concerns)
   return await finish(build('stopped', { stopped: 'implementer' }))
+}
+// commit "none": no tracked file changes, so there is nothing to review; HEAD at the base is the finish.
+// A correctness or plan-vs-spec concern is still a controller decision. If HEAD moved, review as usual.
+if (COMMIT_MODE === 'none' && sameSha(state.head, A.base)) {
+  const hard = impl.concerns.filter((c) => c.kind !== 'observation')
+  state.concerns.push(...impl.concerns)
+  if (hard.length) {
+    log(`implement: commit "none": ${hard.length} concern(s) need a controller decision; stopping`)
+    return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(hard.map((c) => `${c.kind}: ${c.text}`)) }))
+  }
+  for (const c of impl.concerns) state.deferredMinors.push(`implementer observation: ${c.text}`)
+  log('implement: commit "none": git HEAD is at the base as expected; no review; complete')
+  return await finish(build('complete'))
 }
 // git decides whether the implementer committed, not the list it reported.
 if (!IMPLEMENTED && sameSha(state.head, A.base)) {
