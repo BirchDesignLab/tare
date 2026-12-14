@@ -6,7 +6,7 @@
 
 [![Claude Code 2.1.331 or later](https://img.shields.io/badge/Claude%20Code-2.1.331%2B-2b4f8e?labelColor=1d1b17)](#requirements)
 [![MIT license](https://img.shields.io/badge/license-MIT-2b4f8e?labelColor=1d1b17)](LICENSE)
-[![Version 1.7.0](https://img.shields.io/badge/version-1.7.0-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
+[![Version 1.7.1](https://img.shields.io/badge/version-1.7.1-2b4f8e?labelColor=1d1b17)](CHANGELOG.md)
 
 </div>
 

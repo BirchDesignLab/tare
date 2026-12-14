@@ -4,6 +4,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.1] 2026-12-14: sdd fixer rounds commit under commit "controller"; a git warning is not a dirty file
+
+### Fixed
+
+- sdd-task `commit: controller`: the pre-review and round fixers now leave their work in the tree and a committer (`committer-pre`, `committer-r<n>`) commits it. Before, only the implementer was covered, so a seat that cannot write `.git` left fixer edits uncommitted and the next stage stopped on a dirty tree. branch-review's own fix pass is not covered.
+- sdd-task and branch-review: every agent is told that a `warning:` line on stderr (the Codex sandbox cannot read the user's git ignore file) is not a dirty file. The gate counted it as a finding and parked the task.
+
 ## [1.7.0] 2026-12-14: sdd tasks that commit nothing, and seats that cannot commit
 
 ### Added

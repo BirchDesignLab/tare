@@ -585,6 +585,7 @@ const HOUSE = [
   '- Never dispatch subagents. Do all of this work yourself.',
   '- Finish every command before you reply; leave nothing running in the background. Wait for a long command once, never in a sleep loop.',
   '- No filesystem-wide searches: read the files named here and the files they lead you to.',
+  '- Read git status as stdout only. A line that starts with "warning:" (a sandbox cannot read the user\'s git ignore file) is not a dirty file: ignore it, and never count it as a finding.',
   `- ${NO_REMOTE}`,
 ].join('\n')
 const READONLY = 'Your review is read-only on this checkout: do not change the working tree, the index, HEAD or any branch. Write only your review file and your scratch directory.'
@@ -595,6 +596,10 @@ const COMMIT_LINE = {
   none: () => 'This task commits nothing: it changes no tracked file. Do not run git add or git commit. Write only your report and any file outside the repo the brief names. Report DONE with commits [] and head = git rev-parse HEAD (the base).',
   controller: () => `Do not run git add or git commit: your sandbox cannot write git metadata, and the controller commits for you. Leave the finished work in the working tree. Report files (every repo-relative path you changed or added; no other file) and commitMessage (${COMMIT_MSG}, without the trailer), and commits [] with head = git rev-parse HEAD.`,
 }[COMMIT_MODE]
+const FIX_MSG = (roundTag) => `"fix(task-${N}): ${roundTag} review findings" and a body listing the finding ids`
+const FIX_COMMIT_LINE = (roundTag) => (COMMIT_MODE === 'controller'
+  ? `Do not run git add or git commit: your sandbox cannot write git metadata, and the controller commits for you. Leave the fixes in the working tree. Report files (every repo-relative path you changed or added for these fixes; none if you declined every finding) and commitMessage (${FIX_MSG(roundTag)}, without the trailer), and commits [] with head = git rev-parse HEAD.`
+  : `Commit only the files these fixes touch (git add <paths>, never git add -A) with a message ${FIX_MSG(roundTag)}. ${TRAILER}`)
 const COMMIT_MSG = `the brief's commit message (if it gives none: "feat(task-${N}): ${A.title}")`
 const SELF_CHECK = `Before each commit run ${CMDS}, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red. Report the commands and their results.`
 const postGateCheck = (expected) => `Before you reply, run git rev-parse HEAD and git status --porcelain in ${REPO}. git rev-parse HEAD must equal ${expected}. Report head (full sha), treeClean (true only when git status --porcelain prints nothing) and dirtyFiles (each path it prints). You must leave both exactly as you found them.`
@@ -943,6 +948,31 @@ async function runRuler(allItems, label, headNow, pos, postGateHead) {
 }
 
 // ---------- fixer, checker, progress checker, re-reviewer, gate ----------
+// commit "controller": one agent stages the files a seat reported and commits them (the seat's sandbox
+// cannot write git metadata). Returns { work } (the report with commits and head from the new commit) or
+// { why }. With allowEmpty, a report with no files is returned unchanged (nothing to commit).
+async function commitFor(work, label, expectedHead, fallbackMessage, allowEmpty = false) {
+  const files = (work.files || []).filter((f) => typeof f === 'string' && f.trim())
+  const message = (work.commitMessage || '').trim() || fallbackMessage
+  if (!files.length && allowEmpty) return { work }
+  if (!files.length || !message) return { why: 'the seat reported no files or no commit message, so nothing was committed' }
+  phase('Commit')
+  const made = await call(
+    [
+      `You are committing the finished work of Task ${N}: ${A.title}${ticket} for its seat, whose sandbox cannot write git metadata. Change no file's content.`,
+      `Precondition: git branch --show-current is ${A.branch} and git rev-parse HEAD is ${expectedHead}. If either is not so, commit nothing and report committed false with the problem.`,
+      `Stage exactly these paths: git add -- ${files.map((f) => `"${f.trim()}"`).join(' ')}. Then run git diff --cached --name-only: it must list only those paths. If it lists another, unstage it (git reset -q -- <path>) and report it in problem.`,
+      `Commit with this message, then the trailer. ${TRAILER}\nMessage:\n${message}`,
+      'Run git rev-parse HEAD and git log -1 --format=%s. Return committed (true only if the commit was made), sha (the full HEAD sha), subject, problem ("" when committed; else what stopped it, with the exact git error). If a commit hook rejects the commit, do not bypass it (no --no-verify): report it.',
+      GIT,
+      HOUSE,
+    ].join('\n'),
+    { label, phase: 'Commit', schema: COMMITTED, ...role('committer') },
+  )
+  if (!made || !made.committed) return { why: `the committer could not commit: ${made ? made.problem || 'it reported no commit' : 'it returned no result'}` }
+  return { work: Object.assign({}, work, { commits: [{ sha: made.sha, subject: made.subject }], head: made.sha }) }
+}
+
 async function runFixer(findings, label, roleName, roundTag, round) {
   return call(
     [
@@ -960,7 +990,7 @@ async function runFixer(findings, label, roleName, roundTag, round) {
       SELF_CHECK,
       GATE_GUARD,
       `Append a "## Fix ${roundTag}" section to ${A.reportPath}: per finding id, what you changed (file:line), the covering tests, the commands and their output (RED and GREEN).`,
-      `Commit only the files these fixes touch (git add <paths>, never git add -A) with a message "fix(task-${N}): ${roundTag} review findings" and a body listing the finding ids. ${TRAILER}`,
+      FIX_COMMIT_LINE(roundTag),
       GIT,
       HOUSE,
       'If you cannot fix a finding, say which and why in concerns (kind correctness) and use DONE_WITH_CONCERNS; use BLOCKED or NEEDS_CONTEXT with questions only when you cannot proceed at all.',
@@ -1207,34 +1237,13 @@ if (IMPLEMENTED) {
 
 // commit "controller": the implementer left its work in the tree; one agent stages and commits it.
 if (COMMIT_MODE === 'controller' && !IMPLEMENTED && (impl.status === 'DONE' || impl.status === 'DONE_WITH_CONCERNS')) {
-  const files = (impl.files || []).filter((f) => typeof f === 'string' && f.trim())
-  const message = (impl.commitMessage || '').trim()
-  if (!files.length || !message) {
-    log('implement: commit "controller": the implementer reported no files or no commit message; stopping')
+  const done = await commitFor(impl, 'committer', A.base, '')
+  if (done.why) {
+    log(`implement: commit "controller": ${done.why}; stopping`)
     state.concerns.push(...impl.concerns)
-    state.questions.push(...impl.questions)
-    return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(['commit "controller": the implementer reported no files or no commit message, so nothing was committed; the work may be uncommitted in the tree']) }))
+    return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(impl.questions, [`commit "controller": ${done.why}; the work may be uncommitted in the tree`]) }))
   }
-  phase('Commit')
-  const made = await call(
-    [
-      `You are committing the finished work of Task ${N}: ${A.title}${ticket} for its implementer, whose sandbox cannot write git metadata. Change no file's content.`,
-      `Precondition: git branch --show-current is ${A.branch} and git rev-parse HEAD is ${A.base}. If either is not so, commit nothing and report committed false with the problem.`,
-      `Stage exactly these paths: git add -- ${files.map((f) => `"${f.trim()}"`).join(' ')}. Then run git diff --cached --name-only: it must list only those paths. If it lists another, unstage it (git reset -q -- <path>) and report it in problem.`,
-      `Commit with this message, then the trailer. ${TRAILER}\nMessage:\n${message}`,
-      'Run git rev-parse HEAD and git log -1 --format=%s. Return committed (true only if the commit was made), sha (the full HEAD sha), subject, problem ("" when committed; else what stopped it, with the exact git error). If a commit hook rejects the commit, do not bypass it (no --no-verify): report it.',
-      GIT,
-      HOUSE,
-    ].join('\n'),
-    { label: 'committer', phase: 'Commit', schema: COMMITTED, ...role('committer') },
-  )
-  if (!made || !made.committed) {
-    const why = made ? made.problem || 'the committer reported no commit' : 'the committer returned no result'
-    log(`implement: commit "controller": ${why}; stopping`)
-    state.concerns.push(...impl.concerns)
-    return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(impl.questions, [`commit "controller": the committer could not commit: ${why}; the work is uncommitted in the tree`]) }))
-  }
-  impl = Object.assign({}, impl, { commits: [{ sha: made.sha, subject: made.subject }], head: made.sha })
+  impl = done.work
 }
 
 state.commits.push(...impl.commits)
@@ -1291,13 +1300,21 @@ if (implConcerns.length) {
   if (ruled.fixes.length) {
     phase('Fix')
     const preBase = state.head
-    const fx = await runFixer(ruled.fixes, 'fixer-pre', 'fixer', 'pre-review round', 0)
+    let fx = await runFixer(ruled.fixes, 'fixer-pre', 'fixer', 'pre-review round', 0)
     if (!fx || fx.status === 'BLOCKED' || fx.status === 'NEEDS_CONTEXT') {
       if (fx) {
         state.questions.push(...fx.questions)
         state.concerns.push(...fx.concerns)
       }
       return await finish(build('stopped', { stopped: 'fixer-pre' }))
+    }
+    if (COMMIT_MODE === 'controller') {
+      const done = await commitFor(fx, 'committer-pre', preBase, `fix(task-${N}): pre-review round review findings`, true)
+      if (done.why) {
+        state.concerns.push(...fx.concerns)
+        return await finish(build('stopped', { stopped: 'fixer-pre', questions: state.questions.concat(fx.questions, [`commit "controller": ${done.why}; the fixes may be uncommitted in the tree`]) }))
+      }
+      fx = done.work
     }
     state.concerns.push(...fx.concerns.filter((c) => c.kind !== 'observation'))
     const pc = PROGRESS_IN_GATE ? null : await runProgress('progress-pre', preBase, lastTests)
@@ -1503,7 +1520,7 @@ while (!gatePassed) {
     const roleName = escalate ? 'escalatedFixer' : 'fixer'
     log(`fix: round ${r}/${MAX_ROUNDS}, ${open.length} open (${open.map((f) => f.id).join(', ')}); fixer ${tierOf(roleName)}${repeated.length ? `; escalated for repeated ${repeated.join(', ')}` : r >= 4 ? '; escalated for round >= 4' : ''}`)
 
-    const fx = await runFixer(open, `fixer-r${r}`, roleName, `round ${r}`, r)
+    let fx = await runFixer(open, `fixer-r${r}`, roleName, `round ${r}`, r)
     if (!fx || fx.status === 'BLOCKED' || fx.status === 'NEEDS_CONTEXT') {
       if (fx) {
         state.questions.push(...fx.questions)
@@ -1513,6 +1530,15 @@ while (!gatePassed) {
       log(`fix: round ${r} fixer ${fx ? fx.status : 'returned null'}; stopping`)
       state.parked.push(...open)
       return await finish(build('stopped', { stopped: `fixer-r${r}` }))
+    }
+    if (COMMIT_MODE === 'controller') {
+      const done = await commitFor(fx, `committer-r${r}`, roundBase, `fix(task-${N}): round ${r} review findings`, true)
+      if (done.why) {
+        state.concerns.push(...fx.concerns)
+        state.parked.push(...open)
+        return await finish(build('stopped', { stopped: `fixer-r${r}`, questions: state.questions.concat(fx.questions, [`commit "controller": ${done.why}; the fixes may be uncommitted in the tree`]) }))
+      }
+      fx = done.work
     }
     state.concerns.push(...fx.concerns.filter((c) => c.kind !== 'observation'))
     for (const c of fx.concerns.filter((c) => c.kind === 'observation')) state.deferredMinors.push(`fixer r${r} observation: ${c.text}`)

@@ -439,6 +439,7 @@ const HOUSE = [
   '- Never dispatch subagents. Do all of this work yourself; if the diff is too large for one pass, review it in passes and say so.',
   '- Finish every command before you reply; leave nothing running in the background. Wait for a long command once, never in a sleep loop.',
   '- No filesystem-wide searches: read the files named here and the files they lead you to.',
+  '- Read git status as stdout only. A line that starts with "warning:" (a sandbox cannot read the user\'s git ignore file) is not a dirty file: ignore it, and never count it as a finding.',
   '- Commit nothing unless this prompt says to commit.',
   `- ${NO_REMOTE}`,
 ].join('\n')
