@@ -451,6 +451,53 @@ scenario('commit controller: the implementer leaves the work in the tree, a comm
   assert.equal(find('committer').model, 'sonnet')
 })
 
+scenario('commit controller: a fixer round also leaves its work in the tree and the committer commits it before verify-head', async () => {
+  const git = new Git()
+  const resp = responder(git, {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat(task-7): add the widget' }),
+    'fixer-r1': () => ({ status: 'DONE', commits: [], head: git.head, testSummary: 'x', concerns: [], questions: [], declined: [], files: ['src/a.ts', 'src/a.test.ts'], commitMessage: 'fix(task-7): round 1 review findings\n\nQ1' }),
+    'committer*': (p, g) => {
+      const c = g.commit()
+      return { committed: true, sha: c.sha, subject: 'x', problem: '' }
+    },
+  })
+  const { res, labels, find } = await run(task, baseArgs({ commit: 'controller' }), resp)
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(labels.filter((l) => /^(fixer|committer|verify-head)/.test(l)), ['committer', 'verify-head-impl', 'fixer-r1', 'committer-r1', 'verify-head-r1'])
+  assert.ok(/do not run git add or git commit/i.test(find('fixer-r1').prompt) && !/Commit only the files these fixes touch/.test(find('fixer-r1').prompt))
+  const cp = find('committer-r1').prompt
+  assert.ok(cp.includes('src/a.test.ts') && cp.includes('fix(task-7): round 1 review findings'))
+  assert.ok(cp.includes(`git rev-parse HEAD is ${res.commits[0].sha}`), 'the round base is the head before the fixer, not the task base')
+  assert.equal(res.head, git.head)
+  // the default mode keeps telling the fixer to commit
+  const d = await run(task, baseArgs(), responder(new Git(), { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }) }))
+  assert.ok(/Commit only the files these fixes touch/.test(d.find('fixer-r1').prompt))
+})
+
+scenario('commit controller: a fixer that declined everything and changed no file gets no committer; a failed fixer commit stops at fixer-r1', async () => {
+  const base = { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }), implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }), 'committer': (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }) }
+  const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), Object.assign({}, base, { 'fixer-r1': (p, g) => ({ status: 'DONE', commits: [], head: g.head, testSummary: 'x', concerns: [], questions: [], declined: [{ id: 'quality:Q1', kind: 'noChangeNeeded', reason: 'false alarm' }], files: [] }) })))
+  assert.ok(!a.labels.includes('committer-r1'))
+  const b = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), Object.assign({}, base, {
+    'fixer-r1': (p, g) => ({ status: 'DONE', commits: [], head: g.head, testSummary: 'x', concerns: [], questions: [], declined: [], files: ['src/a.ts'], commitMessage: 'fix: x' }),
+    'committer-r1': () => ({ committed: false, sha: '', subject: '', problem: 'index.lock denied' }),
+  })))
+  assert.equal(b.res.status, 'stopped')
+  assert.equal(b.res.stopped, 'fixer-r1')
+  assert.ok(b.res.questions.some((q) => /index\.lock denied/.test(q)))
+})
+
+scenario('every agent is told a "warning:" line on stderr is not a dirty file', async () => {
+  const git = new Git()
+  const { calls } = await run(task, baseArgs(), responder(git, { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }) }))
+  for (const l of ['implementer', 'gate-0', 'fixer-r1', 'progress-r1', 'gate-r1']) {
+    const c = calls.find((x) => x.label === l)
+    if (c) assert.ok(/line (that )?starts? with "warning:"/.test(c.prompt) && /not a dirty file/.test(c.prompt), `${l} lacks the warning rule`)
+  }
+  assert.ok(calls.some((c) => c.label === 'gate-0') && calls.some((c) => c.label === 'progress-r1'))
+})
+
 scenario('commit controller: a committer that cannot commit, or an implementer with no files, stops at implementer', async () => {
   const work = { status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }
   const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, committer: () => ({ committed: false, sha: '', subject: '', problem: 'index.lock denied' }) }))
