@@ -201,6 +201,14 @@ const strictest = SLICES.reduce((acc, s) => (PRESET_ORDER.indexOf(s.budget) > PR
 const BUDGET = checkBudget(A.budget || TIER_CFG.budget || strictest || REVIEW_CFG.budget || PROFILE.budget || 'standard', 'budget')
 const FOCUS_FILES = SLICES.length ? [...new Set(SLICES.flatMap((s) => s.files))] : strList(A.focusFiles, 'focusFiles')
 
+// timeoutMin: the fixer seat's time limit (the same arg as sdd-task's); its prompt says it.
+if (A.timeoutMin !== undefined && A.timeoutMin !== null && !(Number.isInteger(A.timeoutMin) && A.timeoutMin > 0 && A.timeoutMin <= 1440)) {
+  fail(`timeoutMin must be a whole number of minutes from 1 to 1440, got ${JSON.stringify(A.timeoutMin)}`)
+}
+const TIME_LINE = A.timeoutMin === undefined || A.timeoutMin === null
+  ? ''
+  : `Time: your seat has ${A.timeoutMin} minutes in all and is stopped when they run out; what is not committed by then is lost. Plan for it: keep slow proofs (a real browser, a full suite run more than once) to what the findings need, commit and write your report with at least a tenth of the time to spare, and if the fixes will not fit, stop with what is done and report the rest as a concern rather than run out.`
+
 // Small-diff fast path: one reviewer, and a clean approve ends the run.
 const FAST_PATH_MAX_LINES = Number.isInteger(REVIEW_CFG.fastPathMaxLines) && REVIEW_CFG.fastPathMaxLines >= 0 ? REVIEW_CFG.fastPathMaxLines : 50
 let REVIEWED_LINES = null
@@ -876,6 +884,7 @@ if (mustFix.length || minors.length) {
     minors.length ? findingsText(minors) : '(none)',
     '',
     `TDD: for each behavioural finding write or tighten a failing test first, see it fail, fix, see it pass. Then run ${CMDS} once each, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red.`,
+    TIME_LINE,
     GATE_GUARD,
     `Write ${FIX_REPORT}: per finding id, the change (file:line), the covering tests, commands and RED/GREEN output, and the results of ${CMDS}.`,
     `Commit only the files you changed (git add <paths>, never git add -A), message "fix: branch review findings for ${prLabel()}", body listing the finding ids. End the message with the attribution trailer your session's system reminder gives; if none, use:\n${trailerText}`,
