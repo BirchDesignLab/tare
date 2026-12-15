@@ -447,7 +447,8 @@ const COMMITTED = {
     committed: { type: 'boolean' },
     sha: { type: 'string', description: 'full sha of the new commit (git rev-parse HEAD); "" when not committed' },
     subject: { type: 'string' },
-    problem: { type: 'string', description: 'what stopped the commit; "" when committed' },
+    problem: { type: 'string', description: 'what was left out or what stopped the commit; "" when every path was committed' },
+    ignored: { type: 'array', items: { type: 'string' }, description: 'each path git check-ignore printed (left out); [] when none' },
   },
   required: ['committed', 'sha', 'subject', 'problem'],
 }
@@ -480,8 +481,8 @@ const REVIEW = {
 // Agents that run after gate-0 (checker, ruler-review) report the repository state they leave.
 const POST_GATE_PROPS = {
   head: { type: 'string', description: 'full sha from git rev-parse HEAD, run just before you reply' },
-  treeClean: { type: 'boolean', description: 'true only when git status --porcelain prints nothing' },
-  dirtyFiles: { type: 'array', items: { type: 'string' }, description: 'each path git status --porcelain prints; [] when clean' },
+  treeClean: { type: 'boolean', description: 'true only when git diff --quiet HEAD exits 0 and git ls-files --others --exclude-standard prints nothing' },
+  dirtyFiles: { type: 'array', items: { type: 'string' }, description: 'each path git diff --name-only HEAD or git ls-files --others --exclude-standard prints; [] when clean' },
 }
 const CHECK = {
   type: 'object',
@@ -524,6 +525,7 @@ const RULINGS = {
   },
   required: ['rulings'],
 }
+const TREE = { type: 'object', properties: POST_GATE_PROPS, required: ['head', 'treeClean', 'dirtyFiles'] }
 const RULINGS_POST = { type: 'object', properties: Object.assign({}, RULINGS.properties, POST_GATE_PROPS), required: RULINGS.required.concat(['head', 'treeClean', 'dirtyFiles']) }
 const GUARD_HITS = { type: 'array', items: { type: 'string' }, description: 'each gate-weakening change, "file:line: what"; [] when none' }
 const PROGRESS = {
@@ -588,13 +590,17 @@ const HOUSE = [
   '- Read git status as stdout only. A line that starts with "warning:" (a sandbox cannot read the user\'s git ignore file) is not a dirty file: ignore it, and never count it as a finding.',
   `- ${NO_REMOTE}`,
 ].join('\n')
+// A clean tree is no content change against HEAD and no untracked file, not an empty git status: with
+// core.autocrlf, git status lists files git diff shows nothing for (3 of 12 runs stopped on 12-14-26).
+const CLEAN = 'git diff --quiet HEAD exits 0 and git ls-files --others --exclude-standard prints nothing (a path git status lists that git diff HEAD shows no change for, such as a line-ending restat, is not dirty)'
+const DIRTY_FILES = 'each path git diff --name-only HEAD or git ls-files --others --exclude-standard prints'
 const READONLY = 'Your review is read-only on this checkout: do not change the working tree, the index, HEAD or any branch. Write only your review file and your scratch directory.'
 const TRAILER = `End every commit message with the attribution trailer your session's system reminder gives; if it gives none, use:\n${trailerText}`
 // A brief with no commit message got an improvised one and a deferred minor (run 10-23-26).
 const COMMIT_LINE = {
   implementer: () => `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
   none: () => 'This task commits nothing: it changes no tracked file. Do not run git add or git commit. Write only your report and any file outside the repo the brief names. Report DONE with commits [] and head = git rev-parse HEAD (the base).',
-  controller: () => `Do not run git add or git commit: your sandbox cannot write git metadata, and the controller commits for you. Leave the finished work in the working tree. Report files (every repo-relative path you changed or added; no other file) and commitMessage (${COMMIT_MSG}, without the trailer), and commits [] with head = git rev-parse HEAD.`,
+  controller: () => `Do not run git add or git commit: your sandbox cannot write git metadata, and the controller commits for you. Leave the finished work in the working tree. Report files (every repo-relative path you changed or added; no other file: never your report, anything under ${fwd(A.workDir)}, or a path git ignores) and commitMessage (${COMMIT_MSG}, without the trailer), and commits [] with head = git rev-parse HEAD. A task that changes no tracked file reports files [].`,
 }[COMMIT_MODE]
 const FIX_MSG = (roundTag) => `"fix(task-${N}): ${roundTag} review findings" and a body listing the finding ids`
 const FIX_COMMIT_LINE = (roundTag) => (COMMIT_MODE === 'controller'
@@ -602,7 +608,7 @@ const FIX_COMMIT_LINE = (roundTag) => (COMMIT_MODE === 'controller'
   : `Commit only the files these fixes touch (git add <paths>, never git add -A) with a message ${FIX_MSG(roundTag)}. ${TRAILER}`)
 const COMMIT_MSG = `the brief's commit message (if it gives none: "feat(task-${N}): ${A.title}")`
 const SELF_CHECK = `Before each commit run ${CMDS}, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red. Report the commands and their results.`
-const postGateCheck = (expected) => `Before you reply, run git rev-parse HEAD and git status --porcelain in ${REPO}. git rev-parse HEAD must equal ${expected}. Report head (full sha), treeClean (true only when git status --porcelain prints nothing) and dirtyFiles (each path it prints). You must leave both exactly as you found them.`
+const postGateCheck = (expected) => `Before you reply, run git rev-parse HEAD, git diff --name-only HEAD and git ls-files --others --exclude-standard in ${REPO}. git rev-parse HEAD must equal ${expected}. Report head (full sha), treeClean (true only when ${CLEAN}) and dirtyFiles (${DIRTY_FILES}). You must leave both exactly as you found them.`
 // Returns '' when res left the repository as gate-0 saw it, else what changed.
 function postGateProblem(res, expected) {
   if (!res) return ''
@@ -949,28 +955,62 @@ async function runRuler(allItems, label, headNow, pos, postGateHead) {
 
 // ---------- fixer, checker, progress checker, re-reviewer, gate ----------
 // commit "controller": one agent stages the files a seat reported and commits them (the seat's sandbox
-// cannot write git metadata). Returns { work } (the report with commits and head from the new commit) or
-// { why }. With allowEmpty, a report with no files is returned unchanged (nothing to commit).
+// cannot write git metadata). Returns { work } (the report with commits and head from the new commit),
+// { empty } (no file to commit) or { why }. With allowEmpty, a report with no files is returned unchanged.
+// The run's own files (report, brief, scratch under workDir) are never handed over, and the committer leaves
+// out what git ignores and commits what it can stage: an implementer listed its report under sandbox/,
+// git add refused it, and the committer committed nothing (12-14-26).
+const normPath = (p) => String(p).trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
+const RUN_DIRS = [A.workDir, A.scratchRoot].map(normPath)
+function runFile(f) {
+  let p = normPath(f)
+  if (!/^([a-z]:)?\//.test(p)) p = `${normPath(REPO)}/${p}`
+  return p === normPath(A.reportPath) || RUN_DIRS.some((d) => p === d || p.startsWith(`${d}/`))
+}
+const NONE_HINT = 'if the task changes no tracked file, add a line "Commit: none" to its section of the plan and build again'
 async function commitFor(work, label, expectedHead, fallbackMessage, allowEmpty = false) {
-  const files = (work.files || []).filter((f) => typeof f === 'string' && f.trim())
+  const reported = (work.files || []).filter((f) => typeof f === 'string' && f.trim())
+  const own = reported.filter(runFile)
+  if (own.length) log(`commit: ${label}: left out ${own.length} of the run's own file(s) the seat listed (${own.join(', ')})`)
+  const files = reported.filter((f) => !runFile(f))
   const message = (work.commitMessage || '').trim() || fallbackMessage
   if (!files.length && allowEmpty) return { work }
-  if (!files.length || !message) return { why: 'the seat reported no files or no commit message, so nothing was committed' }
+  if (!files.length) return { empty: true }
+  if (!message) return { why: 'the seat reported no commit message, so nothing was committed' }
   phase('Commit')
+  const paths = files.map((f) => `"${f.trim()}"`).join(' ')
   const made = await call(
     [
       `You are committing the finished work of Task ${N}: ${A.title}${ticket} for its seat, whose sandbox cannot write git metadata. Change no file's content.`,
       `Precondition: git branch --show-current is ${A.branch} and git rev-parse HEAD is ${expectedHead}. If either is not so, commit nothing and report committed false with the problem.`,
-      `Stage exactly these paths: git add -- ${files.map((f) => `"${f.trim()}"`).join(' ')}. Then run git diff --cached --name-only: it must list only those paths. If it lists another, unstage it (git reset -q -- <path>) and report it in problem.`,
-      `Commit with this message, then the trailer. ${TRAILER}\nMessage:\n${message}`,
-      'Run git rev-parse HEAD and git log -1 --format=%s. Return committed (true only if the commit was made), sha (the full HEAD sha), subject, problem ("" when committed; else what stopped it, with the exact git error). If a commit hook rejects the commit, do not bypass it (no --no-verify): report it.',
+      `The paths: ${paths}. First run git check-ignore -- ${paths}. Each path it prints is ignored by git: leave it out (never git add -f) and list it in ignored.`,
+      'Stage the rest with git add -- <each remaining path>. If git add refuses a path, leave it out, name it and the git error in problem, and go on with the paths it staged.',
+      'Then run git diff --cached --name-only: it must list only paths from the list above. If it lists another, unstage it (git reset -q -- <path>) and name it in problem.',
+      'If nothing is staged, commit nothing: report committed false with problem "nothing to stage" and why.',
+      `Commit what is staged with this message, then the trailer. ${TRAILER}\nMessage:\n${message}`,
+      'Run git rev-parse HEAD and git log -1 --format=%s. Return committed (true only if the commit was made), sha (the full HEAD sha), subject, ignored (each path git check-ignore printed; [] when none), problem ("" when every path was committed; else what was left out or what stopped the commit, with the exact git error). If a commit hook rejects the commit, do not bypass it (no --no-verify): report it.',
       GIT,
       HOUSE,
     ].join('\n'),
     { label, phase: 'Commit', schema: COMMITTED, ...role('committer') },
   )
   if (!made || !made.committed) return { why: `the committer could not commit: ${made ? made.problem || 'it reported no commit' : 'it returned no result'}` }
+  if ((made.ignored || []).length) log(`commit: ${label}: git ignores ${made.ignored.join(', ')}; left out`)
+  if (made.problem) log(`commit: ${label}: committed ${String(made.sha).slice(0, 7)}, with: ${made.problem}`)
   return { work: Object.assign({}, work, { commits: [{ sha: made.sha, subject: made.subject }], head: made.sha }) }
+}
+// commit "controller" with no file to commit: a read-only look at the tree decides between a finish
+// (clean, nothing to commit) and a stop that names what is left.
+async function treeCheck(label) {
+  return call(
+    [
+      `Read-only check in ${REPO} for Task ${N}: ${A.title}. Its seat reported no file to commit. Change nothing.`,
+      `Run git rev-parse HEAD, git diff --name-only HEAD and git ls-files --others --exclude-standard. Report head (full sha), treeClean (true only when ${CLEAN}) and dirtyFiles (${DIRTY_FILES}; [] when clean).`,
+      GIT,
+      HOUSE,
+    ].join('\n'),
+    { label, phase: 'Commit', schema: TREE, ...role('committer') },
+  )
 }
 
 async function runFixer(findings, label, roleName, roundTag, round) {
@@ -1046,7 +1086,7 @@ async function runProgress(label, roundBase, prior, noCode = false) {
       noCode
         ? `1. Check 1 does not apply this round: every open finding was closed with no code change, so no new commit is expected. Still list any commits from git log --oneline ${roundBase}..HEAD in newCommits (full sha, subject); an empty list is not a problem.`
         : `1. New commits exist: git log --oneline ${roundBase}..HEAD is not empty. List them in newCommits (full sha, subject).`,
-      '2. Working tree clean: git status --porcelain prints nothing.',
+      `2. Working tree clean: ${CLEAN}.`,
       ...progressChecks(3, `${roundBase}..HEAD`).slice(0, 2),
       `5. Test count not lower, compared from the same source only: run ${TEST_CMD} once (full suite). Report the passing tests as testCount and the passing test files as testFiles (-1 each if the run failed), and copy ${TEST_SUMMARY} verbatim into testRaw. ${countsText(prior)}`,
       progressChecks(4, `${roundBase}..HEAD`)[2],
@@ -1101,7 +1141,7 @@ async function runGate(label, expectedHead, answerText, progressRange) {
       `Precondition: git branch --show-current is ${A.branch}, and git rev-parse HEAD equals ${expectedHead} (compare full shas; a short sha is a prefix match). If not, set preconditionFailed to what you found, ok false, and run nothing else.`,
       'Checks (one line per failure in problems; ok is true only with no problems):',
       '1. (precondition above)',
-      '2. git status --porcelain prints nothing.',
+      `2. Working tree clean: ${CLEAN}.`,
       ...GATE_CMDS.map((c, i) => `${i + 3}. ${c} exits 0.`),
       `Run each command once, in that order, saving its full output under ${scratch(label)}. For a failure, put the command and its first error lines in problems (file paths, rule names and messages only; never field values or payloads).`,
       ...(progressRange ? ['Then the fix-round checks:', ...progressChecks(n + 3, progressRange)] : []),
@@ -1161,7 +1201,7 @@ const implPrompt = [
   A.carries ? `Controller rulings and interfaces the brief cannot know (binding):\n${A.carries}` : '',
   `Global constraints from the plan (binding):\n${globalConstraints}`,
   '',
-  `Precondition: git branch --show-current is ${A.branch}, git rev-parse HEAD is ${A.base}, and git status --porcelain prints nothing. If any is not so, change nothing, set preconditionFailed to what you found (for a dirty tree, name each untracked or modified file from git status --porcelain), and report BLOCKED.`,
+  `Precondition: git branch --show-current is ${A.branch}, git rev-parse HEAD is ${A.base}, and the tree is clean: ${CLEAN}. If any is not so, change nothing, set preconditionFailed to what you found (for a dirty tree, name ${DIRTY_FILES}), and report BLOCKED.`,
   'Your job: implement exactly what the brief specifies, nothing more. TDD: write the failing test, run it and see it fail for the expected reason, implement, see it pass. While iterating run the focused test.',
   SELF_CHECK,
   COMMIT_LINE(),
@@ -1236,14 +1276,25 @@ if (IMPLEMENTED) {
 }
 
 // commit "controller": the implementer left its work in the tree; one agent stages and commits it.
+// No file to commit and a clean tree is a finish, as under commit "none".
+let nothingToCommit = false
 if (COMMIT_MODE === 'controller' && !IMPLEMENTED && (impl.status === 'DONE' || impl.status === 'DONE_WITH_CONCERNS')) {
   const done = await commitFor(impl, 'committer', A.base, '')
-  if (done.why) {
+  if (done.empty) {
+    const t = await treeCheck('committer-check')
+    if (!t || t.treeClean !== true) {
+      const left = t ? (t.dirtyFiles || []).join(', ') || '(files not reported)' : 'the tree check returned no result'
+      log(`implement: commit "controller": no file to commit, but the tree is not clean (${left}); stopping`)
+      state.concerns.push(...impl.concerns)
+      return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(impl.questions, [`commit "controller": the seat reported no file to commit, but the tree is not clean: ${left}. Commit or remove those changes, or ${NONE_HINT}`]) }))
+    }
+    log('implement: commit "controller": the seat reported no file to commit and the tree is clean')
+    nothingToCommit = true
+  } else if (done.why) {
     log(`implement: commit "controller": ${done.why}; stopping`)
     state.concerns.push(...impl.concerns)
     return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(impl.questions, [`commit "controller": ${done.why}; the work may be uncommitted in the tree`]) }))
-  }
-  impl = done.work
+  } else impl = done.work
 }
 
 state.commits.push(...impl.commits)
@@ -1257,22 +1308,23 @@ if (impl.status === 'BLOCKED' || impl.status === 'NEEDS_CONTEXT') {
 }
 // commit "none": no tracked file changes, so there is nothing to review; HEAD at the base is the finish.
 // A correctness or plan-vs-spec concern is still a controller decision. If HEAD moved, review as usual.
-if (COMMIT_MODE === 'none' && sameSha(state.head, A.base)) {
+if ((COMMIT_MODE === 'none' || nothingToCommit) && sameSha(state.head, A.base)) {
+  const mode = nothingToCommit ? 'commit "controller" with nothing to commit' : 'commit "none"'
   const hard = impl.concerns.filter((c) => c.kind !== 'observation')
   state.concerns.push(...impl.concerns)
   if (hard.length) {
-    log(`implement: commit "none": ${hard.length} concern(s) need a controller decision; stopping`)
+    log(`implement: ${mode}: ${hard.length} concern(s) need a controller decision; stopping`)
     return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat(hard.map((c) => `${c.kind}: ${c.text}`)) }))
   }
   for (const c of impl.concerns) state.deferredMinors.push(`implementer observation: ${c.text}`)
-  log('implement: commit "none": git HEAD is at the base as expected; no review; complete')
+  log(`implement: ${mode}: git HEAD is at the base as expected; no review; complete`)
   return await finish(build('complete'))
 }
 // git decides whether the implementer committed, not the list it reported.
 if (!IMPLEMENTED && sameSha(state.head, A.base)) {
   log(`implement: git HEAD is still the base ${String(A.base).slice(0, 7)}${impl.commits.length ? ` although the implementer listed ${impl.commits.length} commit(s)` : ''}; stopping`)
   state.concerns.push(...impl.concerns)
-  const q = impl.commits.length ? 'implementer listed commits but git HEAD is still the base' : 'implementer reported DONE with no commits'
+  const q = impl.commits.length ? 'implementer listed commits but git HEAD is still the base' : `implementer reported DONE with no commits; ${NONE_HINT}`
   return await finish(build('stopped', { stopped: 'implementer', questions: state.questions.concat([q]) }))
 }
 if (!impl.commits.length && !IMPLEMENTED) {

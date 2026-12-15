@@ -3,7 +3,8 @@
 //
 // Usage (PowerShell or Git Bash; every path may be relative, every path written is absolute):
 //   node <kit>/scripts/sdd-args.mjs brief <plan.md> <N> <out.md>
-//     Writes the "Task N" section of the plan to out (a generic task-brief extractor).
+//     Writes the "Task N" section of the plan to out (a generic task-brief extractor). N is a task id:
+//     a positive integer ("Task 7") or a name of letters, digits, dot, dash and underscore ("Task SW1").
 //     Exit codes: 0 written, 2 usage or missing plan, 3 task not found.
 //   node <kit>/scripts/sdd-args.mjs build [--kit <installed workflows dir>] --plan <plan.md> --task <N[,M...]>
 //       --repo <repoDir> [--wave <name>] [--work-dir <dir>] [--label <prefix>] [--branch <b>] [--base <sha>]
@@ -49,10 +50,27 @@ import { PRESETS, checkProfile, checkoutInfo, defaultSddHome, fwd, kitVersion, l
 
 const usage = (msg) => Object.assign(new Error(msg), { exitCode: 2 })
 
+// A task id: a positive integer ("Task 7") or a name of letters, digits, dot, dash and underscore that
+// starts and ends with a letter or digit ("Task SW1"), at most 40 characters.
+const TASK_ID = /^(?!0)[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/
+export function checkTaskId(n) {
+  if (!TASK_ID.test(String(n))) throw usage(`task id must be a positive integer or a name of letters, digits, dot, dash and underscore that starts and ends with a letter or digit, at most 40 characters: ${n}`)
+  return String(n)
+}
+// The id as it follows "Task" in a heading. A number ends at a non-digit ("Task 1" is not "Task 12");
+// a name ends where no letter or digit follows, alone or after one dot, dash or underscore ("Task SW1" is
+// neither "Task SW10" nor "Task SW1.2").
+function idPattern(n) {
+  const id = checkTaskId(n)
+  if (/^\d+$/.test(id)) return `${id}([^0-9]|$)`
+  return `${id.replace(/[.]/g, '\\.')}(?![A-Za-z0-9]|[._-][A-Za-z0-9])`
+}
+// The id as written in the args: a number stays a number, a name a string.
+export const taskValue = (n) => (/^\d+$/.test(String(n)) ? Number(n) : String(n))
+
 // Returns the section text (LF, trailing newline) or null when there is no "Task N" heading.
 export function extractBrief(planText, n) {
-  if (!/^[1-9]\d*$/.test(String(n))) throw usage(`task number must be a positive integer: ${n}`)
-  const head = new RegExp(`^#+[ \\t]+Task[ \\t]+${n}([^0-9]|$)`)
+  const head = new RegExp(`^#+[ \\t]+Task[ \\t]+${idPattern(n)}`)
   const out = []
   let inFence = false, fchar = '', flen = 0, inTask = false, tlevel = 0
   for (const raw of planText.split('\n')) {
@@ -95,7 +113,8 @@ const COMMIT_MODES = ['implementer', 'none', 'controller']
 // The title from a brief's heading: "### Task 7: SiteConfig schema" -> "SiteConfig schema".
 export function briefTitle(brief, n) {
   const first = brief.split('\n')[0]
-  const m = new RegExp(`^#+[ \\t]+Task[ \\t]+${n}[ \\t]*[:.)\\u2014-]?[ \\t]*(.*)$`).exec(first)
+  const id = checkTaskId(n).replace(/[.]/g, '\\.')
+  const m = new RegExp(`^#+[ \\t]+Task[ \\t]+${id}[ \\t]*[:.)\\u2014-]?[ \\t]*(.*)$`).exec(first)
   return m && m[1].trim() ? m[1].trim() : `Task ${n}`
 }
 
@@ -198,7 +217,8 @@ export function build(o, git = gitDefault) {
   if (o.branch && current !== o.branch) warnings.push(`branch ${o.branch} is not checked out (current: ${current || 'detached'}); the implementer's precondition will fail`)
   const base = o.base || git(repo, ['rev-parse', 'HEAD'])
   if (!/^[0-9a-f]{40}$/.test(base)) throw usage(`build: base must be a full 40-hex sha, got ${base}`)
-  if (git(repo, ['status', '--porcelain'])) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
+  // content changes and untracked files, not git status lines: core.autocrlf lists files with no change
+  if (git(repo, ['diff', '--name-only', 'HEAD']) || git(repo, ['ls-files', '--others', '--exclude-standard'])) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
   const slug = path.basename(plan).replace(/\.md$/i, '')
   const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
   // a linked worktree runs the engine, which wants every folder a run writes to inside the repo: default there
@@ -220,7 +240,8 @@ export function build(o, git = gitDefault) {
   }
   const label = o.label || slug
   const nums = String(o.task).split(',').map((s) => s.trim()).filter(Boolean)
-  if (new Set(nums).size !== nums.length) throw usage(`build: --task repeats a task number (${nums.join(',')})`)
+  for (const n of nums) checkTaskId(n)
+  if (new Set(nums).size !== nums.length) throw usage(`build: --task repeats a task id (${nums.join(',')})`)
   if (wave) {
     for (const [flag, v] of [['--title', o.title], ['--ids', o.ids], ['--spec-refs', o.specRefs]]) {
       if (v !== undefined && nums.length > 1) throw usage(`build: ${flag} names one task; with --wave and several tasks, edit the wave args file instead`)
@@ -244,12 +265,12 @@ export function build(o, git = gitDefault) {
       fs.writeFileSync(briefPath, brief)
     }
     if (wave) {
-      const entry = { task: Number(n), title, briefPath: fwd(briefPath), reportPath, runLabel }
+      const entry = { task: taskValue(n), title, briefPath: fwd(briefPath), reportPath, runLabel }
       for (const [k, v] of Object.entries(perTask)) if (v !== undefined && v !== '') entry[k] = v
       tasks.push({ task: entry.task, title, briefPath: entry.briefPath, args: entry })
       continue
     }
-    const args = { task: Number(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')), runLabel }
+    const args = { task: taskValue(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')), runLabel }
     const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     const argsFile = path.join(workDir, `${runLabel}-args.json`)
