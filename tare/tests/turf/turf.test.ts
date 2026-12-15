@@ -41,6 +41,10 @@ const peer = (o: Partial<Peer> & { sessionId: string }): Peer => ({
 /** A peer in this tree that touched src/a.ts `ago` ms before NOW. */
 const toucher = (ago: number, o: Partial<Peer> = {}): Peer => peer({ sessionId: 'a', pub: { turf: { touched: { 'src/a.ts': NOW - ago }, hits: 0 } }, ...o })
 
+/** git's top level for a folder (`git -C <dir> rev-parse`), and the folder the session runs in now; reset by world(). */
+let topOf: (dir: string) => string = () => TREE
+let sessionCwd: string = START.cwd
+
 type World = {
   files: Map<string, string>
   ran: string[]
@@ -58,6 +62,8 @@ type World = {
 /** `answer`: the person's pick, or null for nobody to ask. */
 const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => null): World => {
   forgetPeers()
+  topOf = () => TREE
+  sessionCwd = START.cwd
   const w: World = { files: new Map(), ran: [], asked: [], options: [], toasts: [], status: [], refuse: new Set(), boom: false }
   for (const p of peers) w.files.set(`${ROOT}/2026-12/${p.sessionId}.json`, JSON.stringify(p))
   mock.store(on, { welcomed: ['sessions', 'turf'] })
@@ -68,11 +74,15 @@ const world = (on: On, peers: Peer[] = [], answer: () => string | null = () => n
     if (w.boom) throw new Error('boom')
     return { value: 'sess-1' }
   })
-  on('session.cwd', () => ({ value: START.cwd }))
+  on('session.cwd', () => ({ value: sessionCwd }))
   on('session.repo', () => ({ value: { root: 'C:\\git\\demo', remote: null, internal: false, name: null } }))
   on('command.list', () => ({ value: [] as never }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: `${TREE}\nfeat/x\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', (_, e) => {
+    const c = e.argv.indexOf('-C')
+    const top = c === -1 ? TREE : topOf(String(e.argv[c + 1]).replace(/\\/g, '/'))
+    return { value: { exitCode: 0, stdout: `${top}\nfeat/x\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   const key = (path: string) => path.replace(/\\/g, '/')
   on('fs.read', (_, e) => {
     const text = w.files.get(key(e.path))
@@ -295,6 +305,57 @@ test('git: a command that can take a peer’s work gets a note while a peer is l
 test('git: no note when the only live peer works in another tree', turf(), async ($, on) => {
   mock.clock(on, { now: NOW })
   world(on, [peer({ sessionId: 'a', tree: 'C:/git/demo' })])
+  await $.session.start(START)
+  expect(said(await bash($, 'git reset --hard'))).toBe('')
+})
+
+const NESTED = `${TREE}/sandbox/wt/orch`
+const nestedTop = (dir: string): string => (dir.toLowerCase().startsWith(NESTED.toLowerCase()) ? NESTED : TREE)
+
+test('git in a worktree nested in this checkout\'s folder names only that tree\'s peers, never this one\'s', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [peer({ sessionId: 'a', label: 'kit 1.7.1' }), peer({ sessionId: 'b', label: 'orch lane', tree: NESTED })])
+  topOf = nestedTop
+  await $.session.start(START)
+  const nested = said(await bash($, 'cd sandbox/wt/orch && git switch -c engine-wave origin/main'))
+  expect(nested).toContain('orch lane')
+  expect(nested).not.toContain('kit 1.7.1')
+  const viaC = said(await bash($, `git -C ${NESTED} stash`))
+  expect(viaC).toContain('orch lane')
+  expect(viaC).not.toContain('kit 1.7.1')
+  // this checkout's own tree still names its own peer, and only it
+  const own = said(await bash($, 'git reset --hard'))
+  expect(own).toContain('kit 1.7.1')
+  expect(own).not.toContain('orch lane')
+})
+
+test('the session\'s tree follows the folder it runs in now: moved into a nested worktree, the checkout\'s peers are not named', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [peer({ sessionId: 'a', label: 'kit 1.7.1' })])
+  topOf = nestedTop
+  await $.session.start(START)
+  sessionCwd = NESTED
+  expect(said(await bash($, 'git stash'))).toBe('')
+})
+
+test('an edit in a nested worktree names that tree\'s peer, never this one\'s, and is not recorded as this tree\'s path', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(MINUTE, { label: 'kit 1.7.1' }), toucher(MINUTE, { sessionId: 'b', label: 'orch lane', tree: NESTED })])
+  topOf = nestedTop
+  await $.session.start(START)
+  const note = said(await edit($, `${NESTED}/src/a.ts`))
+  expect(note).toContain('orch lane')
+  expect(note).not.toContain('kit 1.7.1')
+  expect(Object.keys((own(w).pub.turf as { touched?: Record<string, number> } | undefined)?.touched ?? {})).toEqual([])
+  // this tree's own file still names this tree's peer
+  const here = said(await edit($))
+  expect(here).toContain('kit 1.7.1')
+  expect(here).not.toContain('orch lane')
+})
+
+test('a peer not seen for longer than the live limit is not named', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  world(on, [peer({ sessionId: 'a', label: 'gone quiet', aliveAt: NOW - 6 * MINUTE })])
   await $.session.start(START)
   expect(said(await bash($, 'git reset --hard'))).toBe('')
 })
