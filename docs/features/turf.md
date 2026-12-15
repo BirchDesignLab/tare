@@ -18,7 +18,7 @@
 | Ask | Only with `turfEdits` or `turfGit` set to `ask`: Skip / Change it anyway, or Don't run / Run (the safe choice first) |
 | Toast | Once a session, when sessions is off: turf does nothing without it |
 
-By default nothing is refused and nobody is asked: the call runs and its result carries one line, said once per path (or per git command family) per turn. A peer is named by its label when sessions keeps prompt text, else its branch.
+By default the call runs and its result carries one line per affected path or git command family in each work tree, once per turn. A peer is named by its label when sessions keeps prompt text, else its branch.
 
 ## What it saves
 
@@ -48,11 +48,13 @@ A shell command with `# turf-ok` in it is never checked.
 
 <details><summary><b>How it works</b></summary>
 
-- **The record.** After an Edit, Write or NotebookEdit that went through (not refused, no error), the path relative to this session's work tree (`git rev-parse --show-toplevel` of the folder the session runs in now) goes into `pub.turf = { touched: { <path>: <time> }, hits }` of this session's presence file, the newest 300 paths. Shell writes are checked, not recorded: a command does not say which files it changed.
-- **The check.** Before the call, the live peers (`shared/peers.ts`, read fresh: at most a second old) whose work tree is this one. An edit's path in a peer's `touched` within `turfMinutes` is a hit. A shell command that is not read-only (shadow-undo's classifier) and names a peer's recent path as a whole word is one too. A shell command whose last `cd`, `pushd` or `Set-Location` before its first git word (links chained with `&&`, `;` or `||`, so one partway through a chain counts) goes to a folder outside this tree, or one that runs `git -C <folder outside>`, is not checked: it works in another repository, whose peers are not this tree's. A folder inside this tree that is a worktree of its own (nested under the main checkout, such as `sandbox/wt/<name>`) is checked against that worktree's peers, never this one's; so is an edit to a file there, which is not recorded as this tree's path. A peer is live while its presence was written within 5 minutes and it has not ended.
+- **The record.** After a successful Edit, Write or NotebookEdit in the session's current work tree, turf keeps the newest 300 paths for that tree. The presence file carries `pub.turf = { touched: { <path>: <time> }, hits }`. If you move from A to B mid-turn, the file still shows A's touches until sessions refreshes its tree at the next turn. It then shows B's touches, including those made since the move. Shell commands are checked but do not report which files changed.
+- **The check.** Git supplies the work tree and relative path of the target, including through a junction. An edit from a nested worktree to a file in its parent checks the parent's peers, and vice versa. Turf compares paths without regard to case on Windows and macOS. On Windows, `/c/git` and `C:\git` name the same folder.
+- **Peers.** Turf reads presence data at most a second old. A peer is live if it has been seen within five minutes and has not ended. Edits and writing shell commands that name a whole path get a note when a live peer in the target tree touched it within `turfMinutes`.
+- **Shell chains.** Turf tracks `cd`, `pushd` and `Set-Location` across commands. Each `git -C` changes the directory for that invocation only. In `git status && git -C sandbox/wt/orch stash`, the stash checks peers in the work tree containing `sandbox/wt/orch`.
 - **Git.** A command any piece of which is `git stash` (not `list` or `show`), `reset --hard`, `clean -f`, `checkout -- <path>` or `checkout .`, `restore`, `pull --rebase`, `rebase`, `add -A|.|-u`, `commit -a`, or a branch switch (`switch`, `checkout <branch>`), while a live peer works in this tree.
 - **Order.** turf's hook sits outside papercut and shadow-undo, so a refused call leaves no snapshot. Subagents' calls are checked too.
-- **Once.** A path's note, and each git family's, is said once per turn; the main thread's next turn starts over.
+- **Once.** Notes and approvals apply to one path or git family in one tree until the main thread's next turn. Approving `git stash` in A still leaves turf to ask in B.
 
 Every step fails open: a failure inside turf lets the call run unchecked, and the call's result reaches the model unchanged.
 
@@ -60,7 +62,8 @@ Every step fails open: a failure inside turf lets the call run unchecked, and th
 
 <details><summary><b>Limits</b></summary>
 
-- A peer's touch is written to its presence file as it is recorded and shows here at this session's next write or risky git command (presence is read at most a second old there).
+- Turf writes touches immediately for the tree shown in the presence file. A change of tree becomes visible when sessions writes the refreshed presence.
+- Turf caches up to 256 successful directory lookups for one minute. After a worktree is created, moved or removed, a cached directory can still point to the previous tree for that long. A failed lookup is retried on the next check.
 - Only sessions with Tare and sessions on are seen; an editor or a terminal outside Claude Code is not.
 - Paths, not lines: two sessions editing different parts of one file are still named.
 - Desktop app: a plugin's ask inside a tool call is answered without being shown (see `scripts/probes/turf-ask-stdio.mjs`), with the first option. turf lists the safe choice first (Skip, Don't run), so ask mode refuses there, but nobody is asked. The notes and segment show the same way.
