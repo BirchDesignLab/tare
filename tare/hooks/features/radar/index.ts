@@ -40,7 +40,7 @@ import { OVERLAP_FIRST_MS, forgetOverlapTold, overlapDue, overlapLine, overlapRe
 import { AZURE, GITHUB, hostedSeconds, providerOf } from './provider'
 import { publishRemote, resetPub } from './pub'
 import type { ProviderChoice, ProviderId } from './provider'
-import type { Stake, Told } from './state'
+import type { Told } from './state'
 import {
   GIT_ARGV,
   NO_STAKE,
@@ -51,7 +51,14 @@ import {
   gainStake,
   ghFailure,
   gitKey,
-  headArgv,
+  githubRepo,
+  headOwner,
+  headsArgv,
+  lanesOf,
+  parseBranchPr,
+  parseHeads,
+  pushTarget,
+  validBranch,
   isPending,
   matchAsk,
   movesCwd,
@@ -71,7 +78,7 @@ import {
   stakeMatches,
   statusText,
 } from './watch'
-import type { Ask, Git, Note, Pr, RadarEvent, Remote, Run } from './watch'
+import type { Ask, Git, Lane, Note, Pr, RadarEvent, Remote, Run, Stake } from './watch'
 
 type Config = {
   gitSeconds: number
@@ -111,6 +118,7 @@ const stakeAtom = atom({ plugin: 'tare', key: 'stake' } as const, NO_STAKE as St
 
 const TICK_MS = 5_000
 const SLEEPY_MS = 30 * 60_000
+const SLEEPY_HOST_MS = 600_000
 const NOT_REPO_MS = 5 * 60_000
 /** Events wait this long for company before a wake-up, so checks and a review that land together make one turn. */
 const GATHER_MS = 10_000
@@ -133,12 +141,49 @@ let nextGit = 0
 
 let remote: Remote | null = null
 let remoteAt = 0
-/**
- * The stake's branch read on its own when it is not the branch checked out here: a session on main that pushed a
- * branch from another worktree. Null when the stake has no such branch.
- */
-let staked: Remote | null = null
-let stakedAt = 0
+type Watch = { lane: Lane; remote?: string; snapshot: Remote | null; at: number; failures: number; retryAt: number }
+const watches = new Map<string, Watch>()
+let stake: Stake = NO_STAKE
+
+/** A reset also retires any reads still in flight. */
+function invalidate(): void {
+  watches.clear()
+  stake = NO_STAKE
+}
+
+const folderReady = (g: Git): boolean => g.upstream !== null && g.branch !== null && validBranch(g.branch) && g.oid !== null
+
+function syncWatches(s: Stake, now: number): void {
+  stake = s
+  const live = new Set<string>()
+  if (stakeLive(s, now) && git !== null && cfg.provider !== 'off') {
+    for (const lane of lanesOf(s)) {
+      if (lane.branch && (!validBranch(lane.branch) || (lane.branch === git.branch && folderReady(git)))) continue
+      const key = JSON.stringify(lane)
+      live.add(key)
+      if (!watches.has(key)) watches.set(key, { lane, snapshot: null, at: 0, failures: 0, retryAt: 0 })
+    }
+  }
+  for (const key of watches.keys()) if (!live.has(key)) watches.delete(key)
+}
+
+async function changeStake($: EngineInterface, change: (s: Stake) => Stake, now: number): Promise<Stake> {
+  const s = await update($, stakeAtom, change)
+  syncWatches(s, now)
+  return s
+}
+
+const snapshots = (now: number) => stakeLive(stake, now)
+  ? [...watches.values()].flatMap(w => w.snapshot ? [{ r: w.snapshot, at: w.at }] : [])
+  : []
+const pending = (now: number): boolean => isPending(remote) || snapshots(now).some(x => isPending(x.r))
+const newsKey = (now: number): string => [remoteKey(remote), ...snapshots(now).map(({ r }) => `${r.branch} ${remoteKey(r)}`)].join('|')
+const summary = (now: number): string | undefined => {
+  const base = statusText(git, remote, now)
+  if (!base) return base
+  return [base, ...snapshots(now).map(({ r }) => `${r.branch} ${remoteText(r, now)}`.trim())].join(' · ')
+}
+
 let hostBusy = false
 let nextHost = 0
 /** The hosted side (gh or az, per `prov`): not checked yet, on, or off for this load with `hostWhy`. */
@@ -150,6 +195,7 @@ let hostRetryAt = 0
 let notGithub = false
 /** The signed-in name: gh's login, or az's display name (connectionData), `''` when unknown. */
 let self = ''
+let ghSelf = ''
 /** How gh is started: `gh`, or what RADAR_GH says (a gh outside PATH, or a stand-in for a live test). */
 let ghCmd: string[] = ['gh']
 /** Whether a login is a bot account, by GitHub's own word (see `botsArgv`); asked once per login. */
@@ -203,7 +249,7 @@ let selfEnded: number[] = []
 
 async function showStatus($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  status($, me, demoStatusUntil > now ? demoStatusText(now) : statusText(git, remote, now))
+  status($, me, demoStatusUntil > now ? demoStatusText(now) : summary(now))
   publishRemote(remote, now)
 }
 
@@ -242,13 +288,19 @@ async function readGit($: EngineInterface): Promise<void> {
     // A new head or branch: read the remote side soon, it is another PR or run set.
     if (was !== null && (was.oid !== git.oid || was.branch !== git.branch || was.upstream !== git.upstream)) nextHost = now
   }
+  if (git === null || !folderReady(git) || remote?.branch !== git.branch) remote = null
+  syncWatches(stake, now)
   await showStatus($)
 }
 
 const viaGh = (argv: readonly string[]): string[] => [...ghCmd, ...argv.slice(1)]
 
-const hostReady = (): boolean =>
-  cfg.provider !== 'off' && host !== 'off' && !notGithub && git !== null && git.upstream !== null && git.branch !== null && git.oid !== null
+const hostReady = (): boolean => {
+  if (cfg.provider === 'off' || !git) return false
+  // An Azure checkout may still have lanes pushed to GitHub.
+  if (host === 'off' || notGithub) return prov === 'azure' && cfg.provider === 'auto' && watches.size > 0
+  return folderReady(git) || watches.size > 0
+}
 
 /** Seconds between hosted reads while something runs: the option, at the provider's floor (az starts slowly). */
 const hostSeconds = (): number => hostedSeconds(prov, cfg.ghSeconds)
@@ -256,6 +308,7 @@ const hostSeconds = (): number => hostedSeconds(prov, cfg.ghSeconds)
 function turnOffHost($: EngineInterface, why: string): void {
   host = 'off'
   hostWhy = why
+  invalidate()
   remote = null
   log($, me, `${providerOf(prov).tool} off: ${why}; git only`)
 }
@@ -287,7 +340,7 @@ const stakeMs = (): number => cfg.stakeHours * 3_600_000
  * it (and is dropped when this session did it). News on the stake raises a notification when the user is away.
  */
 async function absorb($: EngineInterface, next: Remote): Promise<void> {
-  const found = eventsBetween(remote, next, self).filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
+  const found = eventsBetween(remote, next, self)
   const now = await $.clock.now()
   const first = remote === null
   remote = next
@@ -300,7 +353,8 @@ async function absorb($: EngineInterface, next: Remote): Promise<void> {
 /** What finished goes in the queue; a PR merged or closed ends the stake for it; news on the stake notifies when away. */
 async function queueNews($: EngineInterface, found: RadarEvent[], now: number): Promise<void> {
   if (found.length === 0) return
-  for (const f of found.filter(x => x.kind === 'pr')) await update($, stakeAtom, s => endStake(s, f.pr, f.branch))
+  for (const f of found.filter(x => x.kind === 'pr')) await changeStake($, s => endStake(s, f.pr, f.branch), now)
+  found = found.filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
   queue = [...queue, ...found].slice(-MAX_QUEUE)
   const stake = await read($, stakeAtom)
   const news = found.filter(f => stakeMatches(f, stake, now))
@@ -310,69 +364,137 @@ async function queueNews($: EngineInterface, found: RadarEvent[], now: number): 
   }
 }
 
-/** The stake's branch, when it is live and not the branch checked out here; null otherwise. */
-async function stakedBranch($: EngineInterface): Promise<string | null> {
-  const s = await read($, stakeAtom)
-  if (!stakeLive(s, await $.clock.now()) || s.branch === '' || git === null || s.branch === git.branch) return null
-  return s.branch
+type Repo = { github?: string; azure: AzRepo | null }
+const repos = new Map<string, Repo>()
+
+async function repoFor($: EngineInterface, name: string, push = false): Promise<Repo | undefined> {
+  const key = push ? `push:${name}` : name
+  const known = repos.get(key)
+  if (known) return known
+  if (!validBranch(name)) return
+  const ran = await $.process.run(remoteArgv(name, push), { timeoutMs: 10_000 }).catch(() => null)
+  if (!ran || ran.exitCode !== 0) return
+  const repo = { github: githubRepo(ran.stdout), azure: detectAzure(ran.stdout) }
+  repos.set(key, repo)
+  return repo
 }
 
-/**
- * The staked branch's PR and CI on GitHub, read by name: it may be checked out in another worktree, where the read of
- * this folder's branch never looks. Its news goes in the same queue and wakes the session as news on its own branch.
- */
-async function pollStakedGithub($: EngineInterface, branch: string): Promise<void> {
-  const head = await $.process.run(headArgv(branch), { timeoutMs: 10_000 }).catch(() => null)
-  const oid = head !== null && head.exitCode === 0 ? head.stdout.trim() : ''
-  const ran = await $.process.run(viaGh(prArgvFor(branch)), { timeoutMs: 30_000 }).catch(() => null)
-  if (ran === null) return log($, me, `gh pr view ${branch}: did not run`)
-  let pr: Pr | null = null
-  if (ran.exitCode === 0) pr = parsePr(ran.stdout)
-  else if (ghFailure(ran.stderr) !== 'no-pr') return log($, me, `gh pr view ${branch}: ${ran.stderr.trim().slice(0, 200)}`)
-  if (pr !== null) pr = await withBots($, pr)
-  let runs: Remote['runs'] = []
-  if (pr === null && oid !== '') {
-    const r = await $.process.run(viaGh(GITHUB.runsArgv(null, branch, oid)), { timeoutMs: 30_000 }).catch(() => null)
-    if (r !== null && r.exitCode === 0) runs = parseRuns(r.stdout).filter(x => x.headSha === oid)
-    else log($, me, `gh run list ${branch}: ${r === null ? 'did not run' : r.stderr.trim().slice(0, 200)}`)
+function laneFailure($: EngineInterface, what: string, stderr: string): void {
+  if (prov === 'github' && ghFailure(stderr) === 'auth') return turnOffHost($, 'gh not signed in')
+  log($, me, `${what}: ${firstLine(stderr)}`)
+}
+
+/** undefined: failed read, null: the branch is gone and there's no PR. */
+async function readLaneGithub($: EngineInterface, lane: Lane, repo: string, oid: string, local: boolean): Promise<Remote | null | void> {
+  const branch = lane.branch
+  const ran = await $.process.run(viaGh([...prArgvFor(branch), '-R', repo]), { timeoutMs: 30_000 })
+  if (ran.exitCode !== 0) return laneFailure($, `gh pr list ${branch}`, ran.stderr)
+  const pr = parseBranchPr(ran.stdout, lane, oid)
+  if (pr) return { branch, oid: pr.headOid, pr: await withBots($, pr, repo), runs: [] }
+  if (!local) return null
+  const r = await $.process.run(viaGh([...GITHUB.runsArgv(null, branch, oid), '-R', repo]), { timeoutMs: 30_000 })
+  if (r.exitCode !== 0) return laneFailure($, `gh run list ${branch}`, r.stderr)
+  return { branch, oid, pr: null, runs: parseRuns(r.stdout).filter(x => x.headSha === oid) }
+}
+
+const current = (w: Watch, now: number): boolean =>
+  !ended && stakeLive(stake, now) && watches.get(JSON.stringify(w.lane)) === w
+
+function failedRead(w: Watch, now: number): void {
+  w.failures++
+  w.retryAt = now + Math.min(SLEEPY_HOST_MS, hostSeconds() * 1000 * 2 ** w.failures)
+}
+
+async function resolveHead($: EngineInterface, w: Watch, repo: string): Promise<void> {
+  const lane = w.lane
+  const ran = await $.process.run(viaGh(['gh', 'pr', 'view', '-R', repo, '--json', 'headRefName,headRepositoryOwner', '--', String(lane.pr)]), { timeoutMs: 30_000 })
+  const now = await $.clock.now()
+  if (!current(w, now)) return
+  if (ran.exitCode !== 0) {
+    laneFailure($, `gh pr view ${lane.pr}`, ran.stderr)
+    return failedRead(w, now)
   }
-  const next: Remote = { branch, oid: pr?.headOid ?? oid, pr, runs }
-  const found = eventsBetween(staked, next, self).filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
-  staked = next
-  stakedAt = await $.clock.now()
-  await queueNews($, found, stakedAt)
+  const p = JSON.parse(ran.stdout) as { headRefName: string; headRepositoryOwner?: { login: string } }
+  const branch = prHeadBranch('', null, p.headRefName)
+  if (!branch || !validBranch(branch)) return failedRead(w, now)
+  await changeStake($, s => gainStake(s, { ...lane, branch, owner: p.headRepositoryOwner?.login }, s.until, s.why, now), now)
+  nextHost = now + TICK_MS
 }
 
-/** The Azure DevOps coordinates of the remote the branch tracks, null when it is not there (or git cannot say). */
-async function azureRemote($: EngineInterface, g: Git): Promise<AzRepo | null> {
-  const ran = await $.process.run(remoteArgv(remoteNameOf(g.upstream)), { timeoutMs: 10_000 }).catch(() => null)
-  return ran === null || ran.exitCode !== 0 ? null : detectAzure(ran.stdout)
+async function pollLane($: EngineInterface, w: Watch, heads: ReturnType<typeof parseHeads>): Promise<void> {
+  const { lane } = w
+  const { branch } = lane
+  const local = heads.get(`refs/heads/${branch}`)
+  const name = lane.remote ?? local?.remote ?? w.remote ?? 'origin'
+  w.remote = name
+  const direct = lane.repo && !lane.pr
+  const repo = lane.repo ? undefined : await repoFor($, name, true)
+  const github = lane.repo ?? repo?.github
+  const tracking = direct ? undefined : heads.get(`refs/remotes/${name}/${branch}`)
+  const oid = tracking?.oid ?? local?.oid ?? ''
+  let next: Remote | null | void = undefined
+  let login = self
+  if (github && cfg.provider !== 'azure') {
+    if (prov === 'github' && host !== 'on') return
+    if (prov === 'azure') {
+      // A GitHub push alongside an Azure checkout has its own signed-in identity.
+      if (!ghSelf) {
+        const who = await $.process.run(viaGh(GITHUB.whoArgv(null)), { timeoutMs: WHO_TIMEOUT_MS })
+        if (who.exitCode !== 0) return failedRead(w, await $.clock.now())
+        ghSelf = who.stdout.trim()
+      }
+      login = ghSelf
+    }
+    if (!branch) return resolveHead($, w, github)
+    next = await readLaneGithub($, lane, github, oid, !!local)
+  } else if (branch && repo?.azure && prov === 'azure' && host === 'on' && JSON.stringify(repo.azure) === JSON.stringify(azRepo)) {
+    next = await readAzure($, repo.azure, branch, oid, w)
+  }
+  const now = await $.clock.now()
+  if (!current(w, now)) return
+  if (next === undefined) return failedRead(w, now)
+  if (next === null || (next.pr && next.pr.state !== 'OPEN')) {
+    const found = next ? eventsBetween(w.snapshot, next, login) : []
+    if (found.some(f => f.kind === 'pr')) return queueNews($, found, now)
+    await changeStake($, s => endStake(s, lane.pr ?? null, branch), now)
+    return
+  }
+  const found = eventsBetween(w.snapshot, next, login)
+  w.snapshot = next
+  w.at = now
+  w.failures = w.retryAt = 0
+  await queueNews($, found, now)
 }
 
-/** auto, where gh cannot serve (missing, signed out, not a GitHub repo): is the remote on Azure DevOps? */
-async function toAzure($: EngineInterface, g: Git): Promise<boolean> {
-  if (cfg.provider !== 'auto' || remoteLooked) return false
-  remoteLooked = true
-  const found = await azureRemote($, g)
-  if (found === null) return false
-  prov = 'azure'
-  azRepo = found
-  host = 'unknown'
-  hostWhy = ''
-  hostFails = 0
-  self = ''
-  log($, me, `the remote is Azure DevOps (${found.org}/${found.project}/${found.repo}): watching with az`)
-  return true
+async function pollLanes($: EngineInterface, now: number): Promise<void> {
+  const due = [...watches.values()].filter(w => now >= w.retryAt)
+  if (!due.length) return
+  const names = due.map(w => w.lane.branch).filter(Boolean)
+  const ran = names.length ? await $.process.run(headsArgv(names), { timeoutMs: 10_000 }).catch(() => null) : null
+  const heads = parseHeads(ran?.stdout ?? '')
+  for (const w of due) {
+    if (w.lane.branch && ran?.exitCode !== 0) {
+      failedRead(w, now)
+      continue
+    }
+    try {
+      await pollLane($, w, heads)
+    } catch (err) {
+      failedRead(w, now)
+      log($, me, `stake: ${String(err)}`)
+    }
+  }
+  await showStatus($)
 }
 
 /**
  * The PR with its bots' notes marked. An author not asked about yet costs one GraphQL call for the PR; the answer is
  * kept by login for the life of the module. A call that fails leaves the authors unasked (a person, until it works).
  */
-async function withBots($: EngineInterface, pr: Pr): Promise<Pr> {
+async function withBots($: EngineInterface, pr: Pr, repo?: string): Promise<Pr> {
   const unasked = [...new Set(pr.notes.map(n => n.author))].filter(a => a !== '' && !botByLogin.has(a))
   if (unasked.length > 0) {
-    const ran = await $.process.run(viaGh(botsArgv(pr.number)), { timeoutMs: 30_000 }).catch(() => null)
+    const ran = await $.process.run(viaGh(botsArgv(pr.number, repo)), { timeoutMs: 30_000 }).catch(() => null)
     if (ran !== null && ran.exitCode === 0) {
       const bots = new Set(parseBots(ran.stdout))
       for (const a of unasked) botByLogin.set(a, bots.has(a))
@@ -390,19 +512,20 @@ async function pollGithub($: EngineInterface, g: Git): Promise<void> {
     const asked = await $.clock.now()
     const who = await $.process.run(viaGh(GITHUB.whoArgv(null)), { timeoutMs: WHO_TIMEOUT_MS }).catch(() => null)
     if (who === null && (await $.clock.now()) - asked >= WHO_TIMEOUT_MS / 2) return retryHost($, 'gh did not answer in time')
-    if (who === null) return (await toAzure($, g)) ? pollAzure($, g) : turnOffHost($, 'gh not found')
+    if (who === null) return turnOffHost($, 'gh not found')
     if (who.exitCode !== 0 && ghFailure(who.stderr) !== 'auth') return retryHost($, `gh api user: ${firstLine(who.stderr)}`)
-    if (who.exitCode !== 0) return (await toAzure($, g)) ? pollAzure($, g) : turnOffHost($, 'gh not signed in')
+    if (who.exitCode !== 0) return turnOffHost($, 'gh not signed in')
     self = who.stdout.trim()
     hostChecked()
   }
+  if (!folderReady(g)) return
   const ran = await $.process.run(viaGh(GITHUB.prArgv(null, branch)), { timeoutMs: 30_000 })
   let pr: Pr | null = null
   if (ran.exitCode === 0) pr = parsePr(ran.stdout)
   else {
     const why = ghFailure(ran.stderr)
     if (why === 'not-github') {
-      if (await toAzure($, g)) return pollAzure($, g)
+      invalidate()
       notGithub = true
       remote = null
       log($, me, 'not a GitHub repo; git only')
@@ -419,7 +542,7 @@ async function pollGithub($: EngineInterface, g: Git): Promise<void> {
   if (pr === null) {
     const r = await $.process.run(viaGh(GITHUB.runsArgv(null, branch, oid)), { timeoutMs: 30_000 })
     if (r.exitCode === 0) runs = parseRuns(r.stdout).filter(x => x.headSha === oid)
-    else log($, me, `gh run list: ${r.stderr.trim().slice(0, 200)}`)
+    else return log($, me, `gh run list: ${r.stderr.trim().slice(0, 200)}`)
   }
   await absorb($, { branch, oid, pr, runs })
 }
@@ -476,18 +599,25 @@ async function pollAzure($: EngineInterface, g: Git): Promise<void> {
     if (azSelf === null) log($, me, 'az: could not read who is signed in (connectionData); own comments may count as news')
     hostChecked()
   }
+  if (!folderReady(g)) return
+  const next = await readAzure($, r, branch, oid)
+  if (next) await absorb($, next)
+}
+
+async function readAzure($: EngineInterface, r: AzRepo, branch: string, oid: string, w?: Watch): Promise<Remote | null | void> {
   const ran = await runAz($, AZURE.prArgv(r, branch))
   if (ran === null) return log($, me, 'az repos pr list did not start or timed out')
   if (ran.exitCode !== 0) return azFailed($, 'az repos pr list', ran.stderr, r)
-  azPrListRaw = ran.stdout
+  if (!w) azPrListRaw = ran.stdout
   let base: AzPr | null = parseAzPrList(ran.stdout, r)
-  if (base === null && azLastPr !== null && azLastPr.branch === branch) {
+  const last = w ? w.snapshot?.pr?.number : azLastPr?.branch === branch ? azLastPr.id : undefined
+  if (base === null && last !== undefined) {
     // The PR radar watched left the active list: completed (merged) or abandoned.
-    const shown = await runAz($, azPrShowArgv(r, azLastPr.id))
+    const shown = await runAz($, azPrShowArgv(r, last))
     const p = shown !== null && shown.exitCode === 0 ? parseAzPrShow(shown.stdout, r) : null
     if (p !== null && p.status !== 'active') base = p
   }
-  if (base !== null) azLastPr = { branch, id: base.id }
+  if (!w && base !== null) azLastPr = { branch, id: base.id }
   let pr: Pr | null = null
   let runs: Run[] = []
   if (base !== null && base.status === 'active') {
@@ -496,8 +626,8 @@ async function pollAzure($: EngineInterface, g: Git): Promise<void> {
     const [pol, thr] = await Promise.all([runAz($, AZURE.checksArgv(r, ids)), runAz($, AZURE.notesArgv(r, ids))])
     if (pol === null) return log($, me, 'az repos pr policy list did not start or timed out')
     if (pol.exitCode !== 0) return azFailed($, 'az repos pr policy list', pol.stderr, r)
-    azPolicyRaw = pol.stdout
-    let notes = notesBefore(base.id)
+    if (!w) azPolicyRaw = pol.stdout
+    let notes = w ? (w.snapshot?.pr?.number === base.id ? w.snapshot.pr.notes : []) : notesBefore(base.id)
     if (thr !== null && thr.exitCode === 0) {
       try {
         notes = parseAzThreads(thr.stdout, azSelf)
@@ -509,13 +639,14 @@ async function pollAzure($: EngineInterface, g: Git): Promise<void> {
   } else if (base !== null) {
     pr = azPrToPr(base, { checks: [], review: 'none' }, [])
   } else {
+    if (w && !oid) return null
     const rr = await runAz($, AZURE.runsArgv(r, branch, oid))
     if (rr !== null && rr.exitCode === 0) {
-      azRunsRaw = rr.stdout
+      if (!w) azRunsRaw = rr.stdout
       runs = parseAzRuns(rr.stdout, r).filter(x => x.headSha === oid)
-    } else log($, me, `az pipelines runs list: ${rr === null ? 'did not start' : rr.stderr.trim().slice(0, 200)}`)
+    } else return log($, me, `az pipelines runs list: ${rr === null ? 'did not start' : rr.stderr.trim().slice(0, 200)}`)
   }
-  await absorb($, { branch, oid, pr, runs })
+  return { branch, oid, pr, runs }
 }
 
 async function pollHosted($: EngineInterface): Promise<void> {
@@ -523,17 +654,23 @@ async function pollHosted($: EngineInterface): Promise<void> {
   hostBusy = true
   try {
     const g = git
-    if (prov === 'azure') {
-      if (azRepo === null) {
-        azRepo = await azureRemote($, g)
-        if (azRepo === null) return turnOffHost($, 'the remote is not Azure DevOps')
+    const now = await $.clock.now()
+    if (!remoteLooked) {
+      const repo = await repoFor($, remoteNameOf(g.upstream))
+      remoteLooked = true
+      if (cfg.provider !== 'github' && repo?.azure) {
+        azRepo = repo.azure
+        prov = 'azure'
       }
-      return await pollAzure($, g)
     }
-    await pollGithub($, g)
-    const branch = await stakedBranch($)
-    if (branch === null) staked = null
-    else if (prov === 'github' && host === 'on' && !notGithub) await pollStakedGithub($, branch)
+    if (host !== 'off' && !notGithub) {
+      if (prov === 'azure') {
+        if (azRepo === null) turnOffHost($, 'the remote is not Azure DevOps')
+        else await pollAzure($, g)
+      } else await pollGithub($, g)
+    }
+    if (host === 'on' || prov === 'azure') await pollLanes($, now)
+    if (!hostReady()) await showStatus($)
   } finally {
     hostBusy = false
   }
@@ -574,16 +711,21 @@ async function wake($: EngineInterface, now: number): Promise<void> {
 async function tick($: EngineInterface): Promise<void> {
   if (ended) return
   const now = await $.clock.now()
-  const sleepy = !busy && now - userActivity > SLEEPY_MS && !isPending(remote) && !isPending(staked)
+  if (watches.size && !stakeLive(stake, now)) {
+    invalidate()
+    await showStatus($)
+  }
+  const sleepy = !busy && now - userActivity > SLEEPY_MS && !pending(now)
   if (now >= nextGit) {
     nextGit = now + (busy ? cfg.gitSeconds : sleepy ? 300 : cfg.gitSeconds * 2) * 1000
     await pollGit($)
   }
   if (hostReady() && now >= nextHost && now >= hostRetryAt) {
-    nextHost = now + hostSeconds() * 1000
+    const scheduled = now + hostSeconds() * 1000
+    nextHost = scheduled
     await pollHosted($)
     // The next read follows what this one found: soon while something runs, slower when all is quiet.
-    if (!isPending(remote) && !isPending(staked)) nextHost = now + (sleepy ? 600 : hostSeconds() * 3) * 1000
+    if (!pending(now) && nextHost === scheduled) nextHost = now + (sleepy ? SLEEPY_HOST_MS : hostSeconds() * 3 * 1000)
   }
   // The other worktrees, read in the background: a slow git never holds the tick.
   if (cfg.overlap && git !== null && overlapDue(now)) void guard($, me, 'overlap', () => refreshOverlap($, cfg.overlapBase))
@@ -596,7 +738,8 @@ async function tick($: EngineInterface): Promise<void> {
  */
 async function takeLines($: EngineInterface): Promise<string[]> {
   const lines: string[] = []
-  if (noteDue && stakeLive(await read($, stakeAtom), await $.clock.now())) {
+  const now = await $.clock.now()
+  if (noteDue && stakeLive(stake, now)) {
     noteDue = false
     await update($, toldAtom, t => ({ ...t, noted: true }))
     lines.push(noteText1(remote, cfg.gitSeconds, hostSeconds(), cfg.wake, providerOf(prov)))
@@ -606,7 +749,7 @@ async function takeLines($: EngineInterface): Promise<string[]> {
     queue = []
     stakeQueuedAt = 0
   }
-  if (lines.length > 0) await update($, toldAtom, t => ({ ...t, remoteKey: remoteKey(remote) }))
+  if (lines.length > 0) await update($, toldAtom, t => ({ ...t, remoteKey: newsKey(now) }))
   return lines
 }
 
@@ -619,7 +762,7 @@ async function promptLines($: EngineInterface): Promise<string[]> {
   if (now - gitAt > 10_000) await pollGit($)
   const told = await read($, toldAtom)
   const hadEvents = queue.length > 0
-  const remoteMoved = remoteKey(remote) !== told.remoteKey && !hadEvents
+  const remoteMoved = newsKey(now) !== told.remoteKey && !hadEvents
   const lines = await takeLines($)
   if (git === null) return lines
   const gitMoved = baselineGit !== '' && gitKey(git) !== baselineGit
@@ -628,8 +771,8 @@ async function promptLines($: EngineInterface): Promise<string[]> {
     const why = [gitMoved ? 'the work tree changed since your last turn' : '', remoteMoved ? 'the PR or CI changed' : '']
       .filter(Boolean)
       .join('; ')
-    lines.push(`radar, repo now: ${statusText(git, remote, now) ?? ''}${why === '' ? '' : ` (${why})`}.`)
-    await update($, toldAtom, t => ({ ...t, remoteKey: remoteKey(remote) }))
+    lines.push(`radar, repo now: ${summary(now) ?? ''}${why === '' ? '' : ` (${why})`}.`)
+    await update($, toldAtom, t => ({ ...t, remoteKey: newsKey(now) }))
   }
   baselineGit = gitKey(git)
   return lines
@@ -712,6 +855,7 @@ async function answerAsk($: EngineInterface, ask: Ask | AzAsk) {
 async function start($: EngineInterface): Promise<void> {
   ended = false
   userActivity = await $.clock.now()
+  stake = await read($, stakeAtom)
   resetOverlap(userActivity + OVERLAP_FIRST_MS)
   const override = (await $.env.get('RADAR_GH'))?.trim() ?? ''
   ghCmd = override === '' ? ['gh'] : override.split(/\s+/)
@@ -767,7 +911,7 @@ const notYet = (): string => (hostWhy === '' ? 'not checked yet' : `not reached 
 /** `/radar`'s word on the stake: what it holds and when it lapses, or that there is none and what that means. */
 const stakeLine = (s: Stake, now: number): string => {
   if (!stakeLive(s, now)) return 'No stake: radar starts no turn here and sends no notification; news waits for the next prompt. /radar watch stakes the current branch.'
-  const what = [s.branch === '' ? '' : s.branch, ...s.prs.map(p => `PR #${p}`), s.oids.length === 0 ? '' : `${s.oids.length} commit${s.oids.length === 1 ? '' : 's'}`]
+  const what = [...lanesOf(s).flatMap(l => [l.branch, l.pr ? `PR #${l.pr}` : '']), s.oids.length === 0 ? '' : `${s.oids.length} commit${s.oids.length === 1 ? '' : 's'}`]
     .filter(Boolean)
     .join(', ')
   return `Stake: ${what} (${s.why}); lapses in ${duration(now, s.until)}.`
@@ -777,12 +921,14 @@ const stakeLine = (s: Stake, now: number): string => {
 async function runWatch($: EngineInterface, off: boolean): Promise<string> {
   const now = await $.clock.now()
   if (off) {
+    invalidate()
     await update($, stakeAtom, () => NO_STAKE)
+    await showStatus($)
     return 'Stake dropped: radar starts no turn here; news waits for the next prompt.'
   }
   const branch = git?.branch ?? null
   if (branch === null) return 'No branch to watch (not a git repo, or HEAD is detached).'
-  const s = await update($, stakeAtom, x => gainStake(x, { branch }, now + stakeMs(), '/radar watch', now))
+  const s = await changeStake($, x => gainStake(x, { branch }, now + stakeMs(), '/radar watch', now), now)
   return `Watching ${branch}: CI and reviews on it start a turn here while the session is idle; lapses in ${duration(now, s.until)}.`
 }
 
@@ -798,11 +944,11 @@ async function report($: EngineInterface): Promise<string> {
   const stake = await read($, stakeAtom)
   return [
     git === null ? 'Not in a git repo (checked every 5 minutes).' : `${statusText(git, remote, now) ?? ''}`,
-    git === null ? '' : `git read ${age(gitAt, now)}${remote === null ? '' : `, PR/CI read ${age(remoteAt, now)}`}${git.upstream === null ? '' : `; ${ghLine}`}.`,
-    git !== null && git.upstream === null ? 'No upstream: nothing remote to watch until the branch is pushed.' : '',
+    git === null ? '' : `git read ${age(gitAt, now)}${remote === null ? '' : `, PR/CI read ${age(remoteAt, now)}`}${git.upstream === null && !watches.size ? '' : `; ${ghLine}`}.`,
+    git !== null && git.upstream === null ? 'No upstream for this checkout.' : '',
     queue.length > 0 ? `Waiting to tell the model: ${queue.map(q => q.text).join(' ')}` : '',
     stakeLine(stake, now),
-    staked === null ? '' : `Staked branch ${staked.branch} (not checked out here): ${remoteText(staked, now) || 'no PR or CI run on it yet'}; read ${age(stakedAt, now)}.`,
+    ...snapshots(now).map(({ r, at }) => `Staked branch ${r.branch} (not checked out here): ${remoteText(r, now) || 'no PR or CI run on it yet'}; read ${age(at, now)}.`),
     `Wake-ups ${cfg.wake ? 'on' : 'off'}; in-place answers ${cfg.answer ? 'on' : 'off'}.`,
     cfg.overlap ? overlapReport(from => age(from, now)) : '',
   ]
@@ -813,7 +959,7 @@ async function report($: EngineInterface): Promise<string> {
 /** The engine's classification of what a shell command did in git and gh (a Bash result's `gitOperation`). */
 type GitOp = {
   commit?: { sha: string; kind: string; branch?: string }
-  push?: { branch: string }
+  push?: { branch: string; remote?: string }
   pr?: { number: number; url?: string; action: string }
 }
 
@@ -830,22 +976,29 @@ async function stakeFrom($: EngineInterface, op: GitOp | undefined, azCreate: bo
   const here = git?.branch ?? null
   if (op?.push !== undefined) {
     const branch = op.push.branch !== '' ? op.push.branch : here
-    await update($, stakeAtom, s => gainStake(s, { branch }, until, `pushed ${branch ?? 'HEAD'}`, now))
+    const target = pushTarget(command, op.push.remote)
+    if (branch && validBranch(branch) && target) {
+      await changeStake($, s => gainStake(s, { branch, ...target }, until, `pushed ${branch}`, now), now)
+    }
   }
   const pr = op?.pr
   if (pr !== undefined && STAKING_PR.includes(pr.action)) {
-    const head = prHeadBranch(command, op?.push?.branch ?? null, here)
-    await update($, stakeAtom, s => gainStake(s, { branch: head, pr: pr.number }, until, `${pr.action === 'created' ? 'opened' : pr.action === 'ready' ? 'marked ready' : 'reopened'} PR #${pr.number}`, now))
+    const branch = prHeadBranch(command, op?.push?.branch ?? null, null)
+    const owner = headOwner(command)
+    const repo = githubRepo(pr.url?.split('/pull/')[0] ?? '')
+    const why = `${pr.action === 'created' ? 'opened' : pr.action === 'ready' ? 'marked ready' : 'reopened'} PR #${pr.number}`
+    await changeStake($, s => gainStake(s, { branch, pr: pr.number, owner, repo }, until, why, now), now)
   }
-  if (azCreate) await update($, stakeAtom, s => gainStake(s, { branch: here }, until, `opened a PR from ${here ?? 'HEAD'}`, now))
+  if (azCreate) await changeStake($, s => gainStake(s, { branch: here }, until, `opened a PR from ${here ?? 'HEAD'}`, now), now)
   if (op?.commit !== undefined && op.commit.sha !== '') {
     const sha = op.commit.sha
-    await update($, stakeAtom, s => gainStake(s, { oid: sha }, until, `committed ${sha.slice(0, 7)}`, now))
+    await changeStake($, s => gainStake(s, { oid: sha }, until, `committed ${sha.slice(0, 7)}`, now), now)
   }
   if (pr !== undefined && ENDING_PR.includes(pr.action)) {
     if (!selfEnded.includes(pr.number)) selfEnded = [...selfEnded, pr.number]
-    const branch = remote?.pr?.number === pr.number ? remote.branch : null
-    await update($, stakeAtom, s => endStake(s, pr.number, branch))
+    const branch = remote?.pr?.number === pr.number ? remote.branch : snapshots(now).find(x => x.r.pr?.number === pr.number)?.r.branch ?? null
+    await changeStake($, s => endStake(s, pr.number, branch), now)
+    await showStatus($)
     queue = queue.filter(q => !(q.kind === 'pr' && q.pr === pr.number))
     if (queue.length === 0) stakeQueuedAt = 0
   }
@@ -857,6 +1010,8 @@ async function stakeFrom($: EngineInterface, op: GitOp | undefined, azCreate: bo
  * was told, so the new one gets the repo line beside its first prompt (and the note once it gains a stake).
  */
 async function cleared($: EngineInterface): Promise<void> {
+  invalidate()
+  await showStatus($)
   await update($, stakeAtom, () => NO_STAKE)
   await update($, toldAtom, () => ({ noted: false, remoteKey: '' }))
   if (cfg.overlap) await forgetOverlapTold($)
@@ -871,6 +1026,9 @@ async function cleared($: EngineInterface): Promise<void> {
 
 // A load (and a reload) starts the watch over: the first reads after it are baselines, not news.
 const reset = (): void => {
+  invalidate()
+  repos.clear()
+  ghSelf = ''
   ended = false
   git = null
   gitRaw = ''
@@ -931,7 +1089,10 @@ export const register: Feature = (on, options, ctx) => {
 
   on('session.end', {}, async ($, e, next) => {
     if (e.reason === 'clear') await guard($, me, 'clear', () => cleared($))
-    else ended = true
+    else {
+      ended = true
+      invalidate()
+    }
     return next(e)
   })
 

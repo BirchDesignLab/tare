@@ -1,7 +1,10 @@
 // radar's pure side: parse what git and gh print, sum it up, find what finished, and answer a model's own poll.
 // Nothing here touches `$`; index.ts runs the commands and feeds the text in.
 
-import type { Stake } from './state'
+import type { Stake as SavedStake } from './state'
+
+export type Lane = { branch: string; remote?: string; pr?: number; owner?: string; repo?: string }
+export type Stake = SavedStake & { lanes?: Lane[] }
 
 export type Git = {
   /** HEAD's commit, null before the first commit. */
@@ -148,30 +151,68 @@ export const renderV2 = (raw: string, withBranch: boolean): string =>
 
 // ---- gh ----
 
-const PR_JQ =
-  '{number,title,url,state,isDraft,headRefOid,reviewDecision,' +
+const PR_FIELDS = 'number,title,url,state,isDraft,headRefOid,reviewDecision,statusCheckRollup,comments,reviews'
+const prJq = (extra = ''): string =>
+  `{${extra}number,title,url,state,isDraft,headRefOid,reviewDecision,` +
   'checks:[.statusCheckRollup[]|{n:(.name // .context // ""),w:(.workflowName // ""),s:(.status // ""),' +
   'c:(.conclusion // .state // ""),a:(.startedAt // ""),z:(.completedAt // ""),l:(.detailsUrl // .targetUrl // "")}],' +
   'notes:([.comments[]|{a:(.author.login // ""),t:.createdAt,k:"comment"}]+[.reviews[]|{a:(.author.login // ""),t:(.submittedAt // ""),k:.state}])}'
 
-/**
- * `gh pr view` for a named branch: the stake's branch when another worktree holds it. gh resolves a branch name
- * against the repository's PRs, whichever worktree has it checked out.
- */
-export const prArgvFor = (branch: string): string[] => ['gh', 'pr', 'view', branch, ...PR_ARGV.slice(3)]
+export const validBranch = (b: string): boolean =>
+  b !== '' && !/^-|[\s\x00-\x1f\x7f~^:?*\[\\]|\.\.|@\{|\/\/|(^|\/)\.|\.lock(\/|$)|[./]$/.test(b)
 
-/** The head of a local branch, from any worktree of the repo (branches are shared); prints nothing for none. */
-export const headArgv = (branch: string): string[] => ['git', '--no-optional-locks', 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]
+/** One read for all the lanes, including their push destinations and last pushed commits. */
+export const headsArgv = (branches: string[]): string[] => [
+  'git', '--no-optional-locks', 'for-each-ref', '--format=%(refname) %(objectname) %(push:remotename) %(upstream:remotename)',
+  ...branches.flatMap(b => [`refs/heads/${b}`, `refs/remotes/*/${b}`]),
+]
+
+export const parseHeads = (out: string) => {
+  const refs = new Map<string, { oid: string; remote: string }>()
+  for (const line of out.split(/\r?\n/)) {
+    const [name, oid, push, upstream] = line.split(' ')
+    if (name && oid) refs.set(name, { oid, remote: push || upstream || 'origin' })
+  }
+  return refs
+}
+
+/** Keep only a name or GitHub coordinates, never credentials from a URL. Skip unknown explicit destinations. */
+export const pushTarget = (command: string, remote?: string): Pick<Lane, 'remote' | 'repo'> | null => {
+  const name = remote || /(?:^|\s)push\s+(?:(?!--repo[=\s])-\S+\s+)*(?:--repo[=\s])?["']?((?!-)[^\s"';&|]+)/.exec(command)?.[1]
+  if (!name) return {}
+  if (validBranch(name)) return { remote: name }
+  const repo = githubRepo(name)
+  return repo ? { repo } : null
+}
+
+export const githubRepo = (url: string): string | undefined =>
+  /^(?:(?:https?|ssh|git):\/\/)?(?:[^@/]+@)?github\.com(?::\d+)?[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url.trim())?.[1]
 
 export const PR_ARGV = [
   'gh',
   'pr',
   'view',
   '--json',
-  'number,title,url,state,isDraft,headRefOid,reviewDecision,statusCheckRollup,comments,reviews',
+  PR_FIELDS,
   '--jq',
-  PR_JQ,
+  prJq(),
 ] as const
+
+/** --head accepts a branch only. Match the fork owner separately, and never interpret a numeric ref as a PR id. */
+export const prArgvFor = (branch: string): string[] => [
+  'gh', 'pr', 'list', '--head', branch, '--state', 'all', '--limit', '5',
+  '--json', `${PR_FIELDS},headRefName,headRepositoryOwner`,
+  '--jq', `map(${prJq('headRefName,headRepositoryOwner,')})`,
+]
+
+export const parseBranchPr = (out: string, lane: Lane, oid: string): Pr | null => {
+  const rows = JSON.parse(out) as { headRefName: string; headRepositoryOwner?: { login: string }; number: number; state: string; headRefOid: string }[]
+  const matches = rows.filter(p => p.headRefName === lane.branch && (!lane.owner || p.headRepositoryOwner?.login.toLowerCase() === lane.owner.toLowerCase())
+    && (lane.pr === undefined || p.number === lane.pr))
+  const pr = matches.find(p => p.state === 'OPEN') ??
+    matches.find(p => (p.state === 'CLOSED' || p.state === 'MERGED') && oid !== '' && p.headRefOid === oid)
+  return pr ? prFrom(pr) : null
+}
 
 export const runsArgv = (branch: string, oid: string): string[] => [
   'gh',
@@ -204,8 +245,9 @@ export const bucketOf = (status: string, conclusion: string): Bucket => {
 type RawCheck = { n?: string; w?: string; s?: string; c?: string; a?: string; z?: string; l?: string }
 type RawNote = { a?: string; t?: string; k?: string }
 
-export const parsePr = (out: string): Pr => {
-  const j = JSON.parse(out) as Record<string, unknown>
+export const parsePr = (out: string): Pr => prFrom(JSON.parse(out))
+
+const prFrom = (j: Record<string, unknown>): Pr => {
   const checks = (Array.isArray(j.checks) ? (j.checks as RawCheck[]) : []).map(c => ({
     name: c.n ?? '',
     workflow: c.w ?? '',
@@ -355,14 +397,14 @@ const BOTS_QUERY =
  * names a bot by its bare login (`github-actions`) with nothing to tell it from a person (gh 2.96.0); the author's
  * GraphQL type does. gh fills `{owner}` and `{repo}` from the folder's repository.
  */
-export const botsArgv = (number: number): string[] => [
+export const botsArgv = (number: number, repo?: string): string[] => [
   'gh',
   'api',
   'graphql',
   '-F',
-  'owner={owner}',
+  `owner=${repo?.split('/')[0] ?? '{owner}'}`,
   '-F',
-  'name={repo}',
+  `name=${repo?.split('/')[1] ?? '{repo}'}`,
   '-F',
   `number=${number}`,
   '-f',
@@ -446,11 +488,23 @@ export const eventsBetween = (prev: Remote | null, next: Remote, self: string): 
 
 export const NO_STAKE: Stake = { branch: '', prs: [], oids: [], until: 0, why: '' }
 
+export const lanesOf = (s: Stake): Lane[] => s.lanes ?? [
+  ...(s.branch ? [{ branch: s.branch }] : []),
+  ...s.prs.map(pr => ({ branch: '', pr })),
+]
+
+const MAX_LANES = 4
+
+/** Keep the single-branch fields readable across a plugin reload or downgrade. */
+const withLanes = (s: Stake, lanes: Lane[]): Stake => ({
+  ...s, lanes, branch: lanes.at(-1)?.branch ?? '', prs: lanes.flatMap(l => l.pr ? [l.pr] : []),
+})
+
 /** Commits kept per stake: the newest win. */
 const MAX_OIDS = 20
 
 /** True while the session has a stake: something named, and `until` not yet reached. */
-export const stakeLive = (s: Stake, now: number): boolean => now < s.until && (s.branch !== '' || s.prs.length > 0 || s.oids.length > 0)
+export const stakeLive = (s: Stake, now: number): boolean => now < s.until && (lanesOf(s).length > 0 || s.oids.length > 0)
 
 /**
  * True when an event may start a turn of its own in a session with this stake: checks, runs or notes (never a PR
@@ -460,7 +514,7 @@ export const stakeMatches = (e: RadarEvent, s: Stake, now: number): boolean =>
   e.kind !== 'pr' &&
   e.kind !== 'bots' &&
   now < s.until &&
-  ((e.branch !== '' && e.branch === s.branch) || (e.pr !== null && s.prs.includes(e.pr)) || s.oids.some(o => sameCommit(o, e.oid)))
+  (lanesOf(s).some(l => (e.branch !== '' && e.branch === l.branch) || e.pr === l.pr) || s.oids.some(o => sameCommit(o, e.oid)))
 
 /** Shas that name one commit: equal, or one a prefix of the other, both at least 7 characters (git's short form). */
 const sameCommit = (a: string, b: string): boolean => {
@@ -471,21 +525,26 @@ const sameCommit = (a: string, b: string): boolean => {
 }
 
 /**
- * A stake gained: a branch (a push, a PR, `/radar watch`) replaces the branch, a PR or a commit is added, and the stake
- * runs to at least `until`. A lapsed stake starts over rather than carry yesterday's PRs.
+ * Refresh a lane at the newest end. A lapsed stake starts over.
  */
 export const gainStake = (
   s: Stake,
-  add: { branch?: string | null; pr?: number | null; oid?: string | null },
+  add: Omit<Lane, 'branch'> & { branch?: string | null; oid?: string },
   until: number,
   why: string,
   now: number,
 ): Stake => {
   const base = stakeLive(s, now) ? s : NO_STAKE
-  const branch = add.branch !== undefined && add.branch !== null && add.branch !== '' ? add.branch : base.branch
-  const prs = add.pr !== undefined && add.pr !== null && !base.prs.includes(add.pr) ? [...base.prs, add.pr] : base.prs
-  const oids = add.oid !== undefined && add.oid !== null && add.oid !== '' && !base.oids.includes(add.oid) ? [...base.oids, add.oid].slice(-MAX_OIDS) : base.oids
-  return { branch, prs, oids, until: Math.max(base.until, until), why }
+  let lanes = lanesOf(base)
+  const { branch, oid, ...info } = add
+  if (branch || info.pr !== undefined) {
+    const old = lanes.find(l => branch && l.branch === branch)
+    lanes = lanes.filter(l => l !== old && (info.pr === undefined || l.pr !== info.pr))
+    const moved = (info.remote && info.remote !== old?.remote) || (info.repo && info.repo !== old?.repo && !info.pr)
+    lanes = [...lanes, { ...(moved ? {} : old), ...info, branch: branch ?? '' }].slice(-MAX_LANES)
+  }
+  const oids = oid && !base.oids.includes(oid) ? [...base.oids, oid].slice(-MAX_OIDS) : base.oids
+  return withLanes({ ...base, oids, until: Math.max(base.until, until), why }, lanes)
 }
 
 /** Branches a PR is never opened from: staking one would wake the session on every CI run there. */
@@ -497,9 +556,12 @@ const DEFAULT_BRANCHES: readonly string[] = ['main', 'master']
  * master: `gh pr create --head feat/y` run on master named master as "the current branch", so master's CI woke the
  * session for hours. Null: stake the PR alone.
  */
+const namedHead = (command: string): string | undefined => /(?:^|\s)(?:--head|-H)(?:=|\s+)(["']?)([^\s"']+)\1/.exec(command)?.[2]
+
+export const headOwner = (command: string): string | undefined => /^([^:]+):/.exec(namedHead(command) ?? '')?.[1]
+
 export const prHeadBranch = (command: string, pushed: string | null, here: string | null): string | null => {
-  const m = /(?:^|\s)(?:--head|-H)(?:=|\s+)(["']?)([^\s"']+)\1/.exec(command)
-  const named = m?.[2]?.replace(/^[^:]+:/, '')
+  const named = namedHead(command)?.replace(/^[^:]+:/, '')
   const branch = named !== undefined && named !== '' ? named : pushed !== null && pushed !== '' ? pushed : here
   return branch === null || branch === '' || DEFAULT_BRANCHES.includes(branch) ? null : branch
 }
@@ -509,11 +571,10 @@ export const prHeadBranch = (command: string, pushed: string | null, here: strin
  * A PR or branch the stake does not hold changes nothing.
  */
 export const endStake = (s: Stake, pr: number | null, branch: string | null): Stake => {
-  const hasPr = pr !== null && s.prs.includes(pr)
-  const hasBranch = branch !== null && branch !== '' && branch === s.branch
-  if (!hasPr && !hasBranch) return s
-  const next: Stake = { ...s, prs: hasPr ? s.prs.filter(p => p !== pr) : s.prs, branch: hasBranch ? '' : s.branch, oids: hasBranch ? [] : s.oids }
-  return next.branch === '' && next.prs.length === 0 ? NO_STAKE : next
+  const before = lanesOf(s)
+  const lanes = before.filter(l => l.pr !== pr && (!branch || l.branch !== branch))
+  if (lanes.length === before.length) return s
+  return lanes.length === 0 ? NO_STAKE : withLanes({ ...s, oids: [], why: 'remaining stake' }, lanes)
 }
 
 // ---- answering the model's own poll ----
