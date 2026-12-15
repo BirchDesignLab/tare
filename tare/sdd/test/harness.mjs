@@ -601,6 +601,16 @@ scenario('timeoutMin: the implementer, continue and fixer prompts say the seat\'
   for (const bad of [0, 1441, 2.5, '45']) await assert.rejects(() => run(task, baseArgs({ timeoutMin: bad }), responder(new Git())), /timeoutMin must be a whole number/)
 })
 
+scenario('timeoutMin: branch-review\'s fixer is told the time limit; the reviewer is not; a bad one throws', async () => {
+  const r = await mod('branch-review.js')
+  const { find } = await run(r, reviewArgs({ timeoutMin: 40 }), responder(atHead(), { reviewer: fixesWith(bfinding('Q1')) }))
+  assert.ok(find('fixer').prompt.includes('your seat has 40 minutes in all'))
+  assert.ok(!find('reviewer').prompt.includes('minutes in all'))
+  const plain = await run(r, reviewArgs(), responder(atHead(), { reviewer: fixesWith(bfinding('Q1')) }))
+  assert.ok(!plain.find('fixer').prompt.includes('minutes in all'))
+  await assert.rejects(() => run(r, reviewArgs({ timeoutMin: 0 }), responder(atHead())), /timeoutMin must be a whole number/)
+})
+
 scenario('timeoutMin: build --timeout-min writes it per task and as the wave default; the wave hands it to each task', async () => {
   const kitDir = path.join(TMP, 'kit-timeout')
   const inst = install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
