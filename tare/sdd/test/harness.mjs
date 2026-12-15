@@ -21,9 +21,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appendText, findLedgerLines, freshLines } from '../scripts/append-ledger.mjs'
-import { install, userInstall } from '../scripts/install.mjs'
+import { DISPATCH_FILE, install, userInstall } from '../scripts/install.mjs'
 import { PRESETS, PROFILE_MARKER, checkProfile, kitVersion, loadProfile, repoProfile, stamp } from '../scripts/lib/profile.mjs'
 import { costOf, runAgents } from '../scripts/run-cost.mjs'
 import { briefTitle, build, extractBrief, runsKey } from '../scripts/sdd-args.mjs'
@@ -46,9 +46,18 @@ const gitRepo = (dir) => {
 }
 
 // ---------- loading ----------
+// Each workflow module's name and the profile and kit stamped into it (null when unstamped).
+const LOADED_AS = new WeakMap()
+const stampedLine = (src, name, mark) => {
+  const m = new RegExp(`^const ${name} = (.*) // sdd-kit:${mark}$`, 'm').exec(src)
+  return m ? JSON.parse(m[1]) : null
+}
 async function loadText(src) {
   assert.ok(!src.includes('\r'), 'workflow text holds a CR (Workflow({ scriptPath }) refuses CRLF)')
-  return import(`data:text/javascript;base64,${Buffer.from(wrapScript(src)).toString('base64')}`)
+  const m = await import(`data:text/javascript;base64,${Buffer.from(wrapScript(src)).toString('base64')}`)
+  const name = (/\bname: '(sdd-task|sdd-wave|branch-review)'/.exec(src) || [])[1]
+  if (name) LOADED_AS.set(m, { name, profile: stampedLine(src, 'STAMPED_PROFILE', 'profile'), kit: stampedLine(src, 'KIT', 'kit') })
+  return m
 }
 const wfText = (f) => fs.readFileSync(path.join(WF_DIR, f), 'utf8')
 const task = await loadText(wfText('sdd-task.js'))
@@ -129,8 +138,17 @@ const bfinding = (id, extra = {}) => Object.assign({ id, severity: 'important', 
 // ---------- the runner ----------
 const NO_REMOTE = 'the controller and the developer own the remote'
 const READONLY = 'read-only on this checkout'
+// Every run of a kit workflow, for the dispatch.mjs check: its name, stamps, args and agent calls.
+const JOURNAL = []
 async function run(mod, args, respond, o = {}) {
   const calls = [], logs = [], violations = []
+  if (LOADED_AS.has(mod)) {
+    let a = null
+    try {
+      a = structuredClone(args)
+    } catch {}
+    if (a) JOURNAL.push(Object.assign({ args: a, calls }, LOADED_AS.get(mod)))
+  }
   const seenCalls = new Map()
   const agent = async (prompt, opts) => {
     try {
@@ -564,6 +582,54 @@ scenario('a clean tree is no content change and no untracked file, not an empty 
   const b = await run(r, reviewArgs(), responder(atHead()))
   const p = b.find('reviewer').prompt
   assert.ok(p.includes('git diff --quiet HEAD') && !p.includes('git status --porcelain'))
+})
+
+scenario('timeoutMin: the implementer, continue and fixer prompts say the seat\'s time limit; no limit, no line; a bad one throws', async () => {
+  const { find } = await run(task, baseArgs({ timeoutMin: 45 }), responder(new Git(), { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }) }))
+  for (const l of ['implementer', 'fixer-r1']) {
+    const p = find(l).prompt
+    assert.ok(p.includes('your seat has 45 minutes in all') && /commit and write your report with at least a tenth/.test(p), `${l} lacks the time line`)
+  }
+  for (const l of ['review', 'gate-0', 'progress-r1']) assert.ok(!find(l).prompt.includes('minutes in all'), `${l} is not a build or fix seat`)
+  const c = await run(task, baseArgs({ timeoutMin: 30, commit: 'controller' }), responder(new Git(), {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }),
+    committer: (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
+  }))
+  assert.ok(/30 minutes in all.*left in the tree and reported/.test(c.find('implementer').prompt))
+  const none = await run(task, baseArgs(), responder(new Git()))
+  assert.ok(!none.find('implementer').prompt.includes('minutes in all'))
+  for (const bad of [0, 1441, 2.5, '45']) await assert.rejects(() => run(task, baseArgs({ timeoutMin: bad }), responder(new Git())), /timeoutMin must be a whole number/)
+})
+
+scenario('timeoutMin: branch-review\'s fixer is told the time limit; the reviewer is not; a bad one throws', async () => {
+  const r = await mod('branch-review.js')
+  const { find } = await run(r, reviewArgs({ timeoutMin: 40 }), responder(atHead(), { reviewer: fixesWith(bfinding('Q1')) }))
+  assert.ok(find('fixer').prompt.includes('your seat has 40 minutes in all'))
+  assert.ok(!find('reviewer').prompt.includes('minutes in all'))
+  const plain = await run(r, reviewArgs(), responder(atHead(), { reviewer: fixesWith(bfinding('Q1')) }))
+  assert.ok(!plain.find('fixer').prompt.includes('minutes in all'))
+  await assert.rejects(() => run(r, reviewArgs({ timeoutMin: 0 }), responder(atHead())), /timeoutMin must be a whole number/)
+})
+
+scenario('timeoutMin: build --timeout-min writes it per task and as the wave default; the wave hands it to each task', async () => {
+  const kitDir = path.join(TMP, 'kit-timeout')
+  const inst = install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const plan = path.join(TMP, 'timeout-plan.md')
+  fs.writeFileSync(plan, PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/t', 'rev-parse HEAD': sha(8) })[a.join(' ')]
+  const one = build({ kit: kitDir, plan, task: '1', repo: path.join(TMP, 'repo-t'), workDir: path.join(TMP, 'work-t1'), timeoutMin: '45' }, fakeGit)
+  assert.equal(JSON.parse(fs.readFileSync(one.tasks[0].argsFile, 'utf8')).timeoutMin, 45)
+  const wv = build({ kit: kitDir, plan, task: '1,2', repo: path.join(TMP, 'repo-t'), workDir: path.join(TMP, 'work-t2'), wave: 'tw', timeoutMin: '20' }, fakeGit)
+  const a = JSON.parse(fs.readFileSync(wv.wave.argsFile, 'utf8'))
+  assert.equal(a.timeoutMin, 20)
+  assert.throws(() => build({ kit: kitDir, plan, task: '1', repo: path.join(TMP, 'repo-t'), workDir: path.join(TMP, 'work-t3'), timeoutMin: 'soon' }, fakeGit), /--timeout-min must be/)
+  const w = await loadText(fs.readFileSync(path.join(kitDir, 'sdd-wave.js'), 'utf8'))
+  const git = new Git()
+  git.head = sha(8)
+  const seen = []
+  a.tasks[1].timeoutMin = 60
+  await run(w, a, responder(git), { workflow: nest({ [inst.scriptPaths['sdd-task']]: stub }, seen) })
+  assert.deepEqual(seen.map((s) => s.args.timeoutMin), [20, 60])
 })
 
 const COUPLING = [/pnpm/, /vitest/i, /biome/i, /\btsc\b/, /CJIS/, /\bFR-/, /master plan/, /#\d/]
@@ -1697,6 +1763,100 @@ scenario('user install: sdd-args build launches by name and carries the repo pro
   fs.mkdirSync(path.join(bare, 'profiles'), { recursive: true })
   fs.writeFileSync(path.join(bare, 'profiles', 'store2.json'), JSON.stringify(TS))
   assert.throws(() => build({ plan, task: '1', repo: gitRepo(path.join(TMP, 'repos', 'store2')), sddHome: bare }, fakeGit), /no sdd install: run \/sdd install/)
+})
+
+// ---------- dispatch.mjs: what the kit says it calls, held against what its workflows called ----------
+const DISPATCH_SRC = fs.readFileSync(path.join(KIT, 'scripts', 'dispatch.mjs'), 'utf8')
+const dispatchMods = new Map()
+async function dispatchOf(profile, kit) {
+  const key = JSON.stringify([profile, kit])
+  if (!dispatchMods.has(key)) dispatchMods.set(key, await import(`data:text/javascript;base64,${Buffer.from(stamp(DISPATCH_SRC, profile, kit)).toString('base64')}`))
+  return dispatchMods.get(key).dispatch
+}
+// The shape onetool's engine accepts (dispatchedOf in engine/src/kit.ts).
+function dispatchedShape(v) {
+  assert.ok(Array.isArray(v) && v.length, 'dispatch returns a non-empty list')
+  for (const part of v) {
+    assert.ok(isObj(part) && typeof part.who === 'string' && part.who.trim() && Array.isArray(part.roles), `part ${JSON.stringify(part)}`)
+    if (part.unknown !== undefined) assert.ok(typeof part.unknown === 'string' && part.unknown.trim() && !part.roles.length)
+    for (const r of part.roles) {
+      assert.ok(typeof r.role === 'string' && r.role && Array.isArray(r.labels) && r.labels.length && r.labels.every((l) => typeof l === 'string' && l.trim()), `role ${JSON.stringify(r)}`)
+      assert.ok(typeof r.model === 'string' && ['haiku', 'sonnet', 'opus'].includes(r.model), `role ${r.role} model`)
+      if (r.model === 'haiku') assert.ok(!('effort' in r), `role ${r.role}: no effort on haiku`)
+      else assert.ok(typeof r.effort === 'string' && r.effort, `role ${r.role} effort`)
+    }
+  }
+}
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+scenario('dispatch.mjs: every agent call of every workflow run above is a label dispatch() lists, on the model and effort it says', async () => {
+  if (ONLY) return
+  // four rounds with a finding never addressed: fixer-r3 escalates on the repeat, fixer-r4 always
+  await run(task, baseArgs({ maxRounds: 4, maxAgents: 60 }), responder(new Git(), {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    're-review*': (p) => ({ verdicts: itemIds(p).map((id) => ({ id, verdict: 'NOT ADDRESSED', evidence: 'a.ts:1' })), newFindings: [], outOfScope: [] }),
+  }))
+  // commit controller with an implementer concern ruled fix: fixer-pre's work goes to committer-pre
+  await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [{ kind: 'correctness', text: 'unsure' }], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }),
+    'fixer-pre': (p, g) => ({ status: 'DONE', commits: [], head: g.head, testSummary: 'x', concerns: [], questions: [], declined: [], files: ['src/a.ts'], commitMessage: 'fix: x' }),
+    'committer*': (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
+  }))
+  const misses = []
+  const seen = new Set()
+  let checked = 0
+  for (const e of JOURNAL) {
+    if (!e.calls.length) continue
+    const parts = (await dispatchOf(e.profile, e.kit))(e.name, e.args)
+    dispatchedShape(parts)
+    if (parts.some((p) => p.unknown)) continue
+    const roles = parts.flatMap((p) => p.roles)
+    for (const c of e.calls) {
+      checked++
+      seen.add(c.label)
+      const ok = roles.some((r) => r.labels.includes(c.label) && r.model === c.model && (r.effort || undefined) === (c.effort || undefined))
+      if (!ok) {
+        const named = roles.filter((r) => r.labels.includes(c.label)).map((r) => `${r.role} ${r.model}/${r.effort || '-'}`)
+        misses.push(`${e.name} ${c.label} ${c.model}/${c.effort || '-'}: dispatch says ${named.join(', ') || 'no role with this label'}`)
+      }
+    }
+  }
+  assert.deepEqual([...new Set(misses)].slice(0, 20), [])
+  assert.ok(checked > 300, `only ${checked} calls checked`)
+  for (const l of ['implementer', 'implementer-continue', 'review', 'ruler-concerns', 'ruler-r1', 'checker', 'fixer-pre', 'fixer-r1', 'fixer-r3', 'progress-r1', 're-review-r1', 'gate-0', 'gate-r1', 'verify-head-impl', 'committer', 'committer-check', 'committer-pre', 'committer-r1', 'verify-head-t1', 'reviewer', 'ruler', 'fixer', 're-reviewer', 'verify-head-review', 'verify-head-fix', 'reviewer-gate', 'reviewer-critical']) {
+    assert.ok(seen.has(l), `no run above called ${l}, so the check does not cover it`)
+  }
+})
+
+scenario('dispatch.mjs: install writes it beside the workflows, stamped; a wave groups tasks; a foreign task script is unknown', async () => {
+  const repo = gitRepo(path.join(TMP, 'repo-dispatch'))
+  const profile = Object.assign({}, TS, { name: 'disp', roles: { implementer: { model: 'opus', effort: 'high' } } })
+  const r = install({ profile: JSON.stringify(profile), forRepo: repo })
+  const file = path.join(r.dir, DISPATCH_FILE)
+  assert.ok(r.files.includes(fwdp(file)) && fs.existsSync(file))
+  const src = fs.readFileSync(file, 'utf8')
+  assert.ok(!/^\s*import\b/m.test(src) && !src.includes('\r'), 'no imports, LF only')
+  const { dispatch } = await import(`${pathToFileURL(file).href}?t=${Date.now()}`)
+  const t = dispatch('sdd-task', { task: 1, commit: 'controller' })
+  dispatchedShape(t)
+  const impl = t[0].roles.find((x) => x.role === 'implementer')
+  assert.deepEqual([impl.model, impl.effort], ['opus', 'high'], 'the stamped profile decides')
+  assert.ok(t[0].roles.find((x) => x.role === 'committer').labels.includes('committer-check'))
+  assert.ok(!dispatch('sdd-task', { task: 1 })[0].roles.some((x) => x.role === 'committer'))
+  assert.equal(dispatch('nope', {}), null)
+  const w = dispatch('sdd-wave', { tasks: [{ task: 3 }, { task: 4 }, { task: 5, budget: 'strict', maxRounds: 3 }] })
+  dispatchedShape(w)
+  assert.deepEqual(w.map((p) => p.who), ['the wave', 'tasks 3, 4 (sdd-task)', 'task 5 (sdd-task)'])
+  assert.deepEqual(w[0].roles[0].labels, ['verify-head-t3', 'verify-head-t4'])
+  assert.ok(w[2].roles.some((x) => x.role === 'escalatedFixer'))
+  const own = dispatch('sdd-wave', { tasks: [{ task: 1 }], sddTaskPath: `${r.dir}/sdd-task.js` })
+  assert.ok(!own.some((p) => p.unknown))
+  const foreign = dispatch('sdd-wave', { tasks: [{ task: 1 }], sddTaskPath: 'C:/elsewhere/sdd-task.js' })
+  assert.ok(foreign.some((p) => p.unknown && !p.roles.length))
+  dispatchedShape(dispatch('branch-review', { slices: [{ tier: 'gate', files: ['a.ts'] }] }))
+  // --repo and --user write into a workflows folder the runtime scans: no dispatch.mjs there
+  const r2 = install({ profile: JSON.stringify(profile), repo: gitRepo(path.join(TMP, 'repo-dispatch2')), dryRun: true })
+  assert.ok(!r2.files.some((f) => f.endsWith(DISPATCH_FILE)))
 })
 // ---------- run ----------
 let failed = 0

@@ -4,6 +4,30 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.6] 2026-12-14: an sdd seat is told its time limit
+
+### Added
+
+- sdd-args `build --timeout-min <minutes>` (args `timeoutMin`, 1 to 1440, per task or as the wave's default): the implementer, its continuation and the fixers (branch-review's too, with `timeoutMin` in its args) are told the seat's time limit and to commit and report with time to spare. A fixer that spent its whole 45 minutes proving fixes in a real browser timed out and stopped a wave. onetool's `wave --timeout-min` passes it through.
+
+## [1.7.5] 2026-12-14: turf names a peer only in the work tree the command runs in
+
+### Fixed
+
+- turf: a git command in a worktree nested under the main checkout's folder (`cd sandbox/wt/orch && git switch ...`, or `git -C` there) was checked against the main checkout's peers, because the folder lies inside it by path; it is now checked against the nested worktree's own peers, and so is an Edit or Write to a file there (not recorded under this tree's presence). The session's work tree also follows the folder it runs in now instead of the one it started in.
+
+## [1.7.4] 2026-12-14: radar reads a staked branch that lives in another worktree
+
+### Fixed
+
+- radar: a stake on a branch that is not checked out in the session's folder (a manager on `main` pushing a lane's branch from its worktree) was never read: radar only read the folder's own branch, so the PR's CI never reached the session. The staked branch is now read by name on GitHub (`gh pr view <branch>`, runs at its head), its news wakes the session as news on its own branch would, and `/radar` names it. Azure DevOps still reads the folder's branch only.
+
+## [1.7.3] 2026-12-14: the sdd kit says which roles it calls
+
+### Added
+
+- sdd `install.mjs` (repo and `--to` installs) writes `dispatch.mjs` beside the stamped workflows: `dispatch(name, args)` returns each workflow's roles, every label it may pass `agent()`, and the model and effort it resolves from the stamped profile and the args; a wave is one part for its own calls and a part per group of tasks with the same roles. onetool's engine believes it over its own per-version table, so a new kit version shows every seat without an engine change. The harness checks every agent call of its mock runs against it.
+
 ## [1.7.2] 2026-12-14: sdd fixes from real waves: named tasks, nothing to commit, ignored paths, line-ending restats
 
 ### Fixed

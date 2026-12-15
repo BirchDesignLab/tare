@@ -10,7 +10,7 @@
 //       --repo <repoDir> [--wave <name>] [--work-dir <dir>] [--label <prefix>] [--branch <b>] [--base <sha>]
 //       [--budget lean|standard|strict] [--tier <name>] [--ui] [--ticket <ref>] [--ids <ids>]
 //       [--spec-refs <text>] [--global-constraints <text|@file>] [--carries <text|@file>]
-//       [--trailer <text>] [--profile <json|file>] [--profile-name <name>] [--commit implementer|none|controller] [--force] [--sdd-home <dir>]
+//       [--trailer <text>] [--profile <json|file>] [--profile-name <name>] [--commit implementer|none|controller] [--timeout-min <minutes>] [--force] [--sdd-home <dir>]
 //     For each task: extracts the brief to <workDir>/<label>-t<N>-brief.md and writes
 //     <workDir>/<label>-t<N>-args.json (report: <label>-t<N>-report.md), then prints the launch line
 //     with the absolute scriptPath. Every work file carries the label, so another --label is a
@@ -20,6 +20,8 @@
 //     --commit: who commits (default the implementer). A brief line "Commit: none" (the task changes no
 //     tracked file; HEAD at the base is a finish) or "Commit: controller" (the implementer's seat cannot write
 //     git; a committer agent commits its files) sets it per task; --commit overrides every task.
+//     --timeout-min <minutes>: each build and fix seat's time limit (1 to 1440), as timeoutMin in the args; the
+//     implementer and fixer prompts say it, so a seat plans its proofs and commits before it is stopped.
 //     --profile-name <name>: look up <sddHome>/profiles/<name>.json instead of the main checkout's folder
 //     name (a linked worktree takes its main checkout's name, then its own folder name).
 //     --kit omitted: the kit install.mjs put in <repo>/.claude/sdd-kit for the repo's own profile,
@@ -201,6 +203,8 @@ export function build(o, git = gitDefault) {
   const budget = o.budget || (o.tier && view.tiers && view.tiers[o.tier] && view.tiers[o.tier].budget) || view.budget || 'standard'
   if (!PRESETS[budget]) throw usage(`build: --budget must be one of ${Object.keys(PRESETS).join(', ')}`)
   if (o.tier && o.tier !== 'ordinary' && !(view.tiers && view.tiers[o.tier])) throw usage(`build: tier "${o.tier}" is not in the profile's tiers (${Object.keys(view.tiers || {}).join(', ') || 'none'})`)
+  const timeoutMin = o.timeoutMin === undefined ? undefined : Number(o.timeoutMin)
+  if (timeoutMin !== undefined && !(Number.isInteger(timeoutMin) && timeoutMin > 0 && timeoutMin <= 1440)) throw usage(`build: --timeout-min must be a whole number of minutes from 1 to 1440, got ${o.timeoutMin}`)
   if (o.commit !== undefined && !COMMIT_MODES.includes(o.commit)) throw usage(`build: --commit must be one of ${COMMIT_MODES.join(', ')}`)
   const globalConstraints = textArg(o.globalConstraints)
   if (!globalConstraints && !view.globalConstraints) throw usage('build: no global constraints: pass --global-constraints <text|@file> or set profile.globalConstraints')
@@ -271,7 +275,7 @@ export function build(o, git = gitDefault) {
       continue
     }
     const args = { task: taskValue(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')), runLabel }
-    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, globalConstraints, trailer: o.trailer, profile: runProfile }
+    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, timeoutMin, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     const argsFile = path.join(workDir, `${runLabel}-args.json`)
     const status = writeArgs(argsFile, `${JSON.stringify(args, null, 2)}\n`, o, label)
@@ -280,7 +284,7 @@ export function build(o, git = gitDefault) {
   const out = { scriptPath, name, budget, preset: PRESETS[budget], tasks, warnings }
   if (wave) {
     const args = { wave, repoDir: fwd(repo), branch, base, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')) }
-    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, globalConstraints, trailer: o.trailer, profile: runProfile }
+    const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, timeoutMin, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     args.tasks = tasks.map((t) => t.args)
     const argsFile = path.join(workDir, `${label}-${wave}-wave-args.json`)
@@ -291,7 +295,7 @@ export function build(o, git = gitDefault) {
 
 function parse(argv) {
   const o = {}
-  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome', '--commit': 'commit', '--profile-name': 'profileName' }
+  const names = { '--kit': 'kit', '--plan': 'plan', '--task': 'task', '--repo': 'repo', '--work-dir': 'workDir', '--label': 'label', '--branch': 'branch', '--base': 'base', '--budget': 'budget', '--tier': 'tier', '--ticket': 'ticket', '--ids': 'ids', '--spec-refs': 'specRefs', '--global-constraints': 'globalConstraints', '--carries': 'carries', '--trailer': 'trailer', '--profile': 'profile', '--title': 'title', '--wave': 'wave', '--sdd-home': 'sddHome', '--commit': 'commit', '--profile-name': 'profileName', '--timeout-min': 'timeoutMin' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--ui') o.ui = true
