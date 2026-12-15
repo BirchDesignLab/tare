@@ -314,6 +314,9 @@ if (A.implemented !== undefined && A.implemented !== null) {
 const COMMIT_MODES = ['implementer', 'none', 'controller']
 const COMMIT_MODE = A.commit === undefined || A.commit === null ? 'implementer' : A.commit
 if (!COMMIT_MODES.includes(COMMIT_MODE)) throw new Error(`sdd-task: commit must be one of ${COMMIT_MODES.join(', ')}, got ${JSON.stringify(A.commit)}`)
+if (A.timeoutMin !== undefined && A.timeoutMin !== null && !(Number.isInteger(A.timeoutMin) && A.timeoutMin > 0 && A.timeoutMin <= 1440)) {
+  throw new Error(`sdd-task: timeoutMin must be a whole number of minutes from 1 to 1440, got ${JSON.stringify(A.timeoutMin)}`)
+}
 if (IMPLEMENTED && COMMIT_MODE !== 'implementer') throw new Error('sdd-task: implemented skips the implementer, so commit "none" or "controller" cannot apply; drop one')
 
 // ---------- roles ----------
@@ -607,7 +610,12 @@ const FIX_COMMIT_LINE = (roundTag) => (COMMIT_MODE === 'controller'
   ? `Do not run git add or git commit: your sandbox cannot write git metadata, and the controller commits for you. Leave the fixes in the working tree. Report files (every repo-relative path you changed or added for these fixes; none if you declined every finding) and commitMessage (${FIX_MSG(roundTag)}, without the trailer), and commits [] with head = git rev-parse HEAD.`
   : `Commit only the files these fixes touch (git add <paths>, never git add -A) with a message ${FIX_MSG(roundTag)}. ${TRAILER}`)
 const COMMIT_MSG = `the brief's commit message (if it gives none: "feat(task-${N}): ${A.title}")`
-const SELF_CHECK = `Before each commit run ${CMDS}, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red. Report the commands and their results.`
+// timeoutMin: the seat's time limit, set by whoever runs it (onetool's engine passes --timeout-min). A fixer that spent
+// its whole 45 minutes proving each fix in a real browser timed out and stopped the wave (12-14-26).
+const TIME_LINE = A.timeoutMin === undefined || A.timeoutMin === null
+  ? ''
+  : `\nTime: your seat has ${A.timeoutMin} minutes in all and is stopped when they run out; what is not ${COMMIT_MODE === 'controller' ? 'left in the tree and reported' : 'committed'} by then is lost. Plan for it: keep slow proofs (a real browser, a full suite run more than once) to what the brief asks, ${COMMIT_MODE === 'controller' ? 'leave the work in the tree and write your report' : 'commit and write your report'} with at least a tenth of the time to spare, and if the work will not fit, stop with what is done and report the rest as a concern rather than run out.`
+const SELF_CHECK = `Before each commit run ${CMDS}, in that order${nonEmpty(PROFILE.formatFix) ? ` (fix formatting on the changed files only with ${PROFILE.formatFix})` : ''}. Do not commit on red. Report the commands and their results.${TIME_LINE}`
 const postGateCheck = (expected) => `Before you reply, run git rev-parse HEAD, git diff --name-only HEAD and git ls-files --others --exclude-standard in ${REPO}. git rev-parse HEAD must equal ${expected}. Report head (full sha), treeClean (true only when ${CLEAN}) and dirtyFiles (${DIRTY_FILES}). You must leave both exactly as you found them.`
 // Returns '' when res left the repository as gate-0 saw it, else what changed.
 function postGateProblem(res, expected) {

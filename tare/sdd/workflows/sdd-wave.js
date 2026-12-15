@@ -153,8 +153,8 @@ function flowText(lines) {
 
 // Only defined values reach sdd-task, so an unset option stays unset there (the profile decides).
 const WAVE_KEYS = ['repoDir', 'branch', 'workDir', 'scratchRoot', 'ledgerPath', 'globalConstraints', 'trailer', 'requirementsDoc', 'profile']
-const TASK_KEYS = ['task', 'title', 'ticket', 'ids', 'specRefs', 'briefPath', 'budget', 'tier', 'ui', 'criticFocus', 'maxAgents', 'maxRounds', 'implemented', 'commit']
-const DEFAULT_KEYS = ['budget', 'tier', 'ui', 'maxAgents', 'maxRounds', 'commit']
+const TASK_KEYS = ['task', 'title', 'ticket', 'ids', 'specRefs', 'briefPath', 'budget', 'tier', 'ui', 'criticFocus', 'maxAgents', 'maxRounds', 'implemented', 'commit', 'timeoutMin']
+const DEFAULT_KEYS = ['budget', 'tier', 'ui', 'maxAgents', 'maxRounds', 'commit', 'timeoutMin']
 function childArgs(t, base, flow) {
   const out = {}
   const put = (k, v) => {

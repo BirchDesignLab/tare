@@ -584,6 +584,44 @@ scenario('a clean tree is no content change and no untracked file, not an empty 
   assert.ok(p.includes('git diff --quiet HEAD') && !p.includes('git status --porcelain'))
 })
 
+scenario('timeoutMin: the implementer, continue and fixer prompts say the seat\'s time limit; no limit, no line; a bad one throws', async () => {
+  const { find } = await run(task, baseArgs({ timeoutMin: 45 }), responder(new Git(), { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }) }))
+  for (const l of ['implementer', 'fixer-r1']) {
+    const p = find(l).prompt
+    assert.ok(p.includes('your seat has 45 minutes in all') && /commit and write your report with at least a tenth/.test(p), `${l} lacks the time line`)
+  }
+  for (const l of ['review', 'gate-0', 'progress-r1']) assert.ok(!find(l).prompt.includes('minutes in all'), `${l} is not a build or fix seat`)
+  const c = await run(task, baseArgs({ timeoutMin: 30, commit: 'controller' }), responder(new Git(), {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }),
+    committer: (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
+  }))
+  assert.ok(/30 minutes in all.*left in the tree and reported/.test(c.find('implementer').prompt))
+  const none = await run(task, baseArgs(), responder(new Git()))
+  assert.ok(!none.find('implementer').prompt.includes('minutes in all'))
+  for (const bad of [0, 1441, 2.5, '45']) await assert.rejects(() => run(task, baseArgs({ timeoutMin: bad }), responder(new Git())), /timeoutMin must be a whole number/)
+})
+
+scenario('timeoutMin: build --timeout-min writes it per task and as the wave default; the wave hands it to each task', async () => {
+  const kitDir = path.join(TMP, 'kit-timeout')
+  const inst = install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const plan = path.join(TMP, 'timeout-plan.md')
+  fs.writeFileSync(plan, PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/t', 'rev-parse HEAD': sha(8) })[a.join(' ')]
+  const one = build({ kit: kitDir, plan, task: '1', repo: path.join(TMP, 'repo-t'), workDir: path.join(TMP, 'work-t1'), timeoutMin: '45' }, fakeGit)
+  assert.equal(JSON.parse(fs.readFileSync(one.tasks[0].argsFile, 'utf8')).timeoutMin, 45)
+  const wv = build({ kit: kitDir, plan, task: '1,2', repo: path.join(TMP, 'repo-t'), workDir: path.join(TMP, 'work-t2'), wave: 'tw', timeoutMin: '20' }, fakeGit)
+  const a = JSON.parse(fs.readFileSync(wv.wave.argsFile, 'utf8'))
+  assert.equal(a.timeoutMin, 20)
+  assert.throws(() => build({ kit: kitDir, plan, task: '1', repo: path.join(TMP, 'repo-t'), workDir: path.join(TMP, 'work-t3'), timeoutMin: 'soon' }, fakeGit), /--timeout-min must be/)
+  const w = await loadText(fs.readFileSync(path.join(kitDir, 'sdd-wave.js'), 'utf8'))
+  const git = new Git()
+  git.head = sha(8)
+  const seen = []
+  a.tasks[1].timeoutMin = 60
+  await run(w, a, responder(git), { workflow: nest({ [inst.scriptPaths['sdd-task']]: stub }, seen) })
+  assert.deepEqual(seen.map((s) => s.args.timeoutMin), [20, 60])
+})
+
 const COUPLING = [/pnpm/, /vitest/i, /biome/i, /\btsc\b/, /CJIS/, /\bFR-/, /master plan/, /#\d/]
 scenario('dotnet profile on PowerShell: no TypeScript-profile coupling in any prompt, every stage', async () => {
   const git = new Git()

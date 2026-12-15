@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.6] 2026-12-14: an sdd seat is told its time limit
+
+### Added
+
+- sdd-args `build --timeout-min <minutes>` (args `timeoutMin`, 1 to 1440, per task or as the wave's default): the implementer, its continuation and the fixers are told the seat's time limit and to commit and report with time to spare. A fixer that spent its whole 45 minutes proving fixes in a real browser timed out and stopped a wave. onetool's `wave --timeout-min` passes it through.
+
 ## [1.7.5] 2026-12-14: turf names a peer only in the work tree the command runs in
 
 ### Fixed
