@@ -84,7 +84,7 @@ const A = args || {}
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Objects merge, arrays and scalars replace, null removes the key (the same rule as sdd-task).
 function merge(base, over) {
-  const out = Object.assign({}, isObj(base) ? base : {})
+  const out = Object.assign(Object.create(null), isObj(base) ? base : {})
   for (const [k, v] of Object.entries(isObj(over) ? over : {})) {
     if (v === null) delete out[k]
     else out[k] = isObj(v) && isObj(out[k]) ? merge(out[k], v) : v
@@ -139,7 +139,7 @@ const SPEC = nonEmpty(A.specPath) ? A.specPath : ''
 const DATA_POLICY = nonEmpty(PROFILE.dataPolicy) ? PROFILE.dataPolicy.trim() : ''
 const NO_REMOTE_CMDS = PROFILE.noRemote === undefined ? ['git push', 'gh pr (any subcommand)', 'gh api writes', 'glab mr', 'az repos pr'] : strList(PROFILE.noRemote, 'profile.noRemote')
 const REVIEW_CFG = isObj(PROFILE.review) ? PROFILE.review : {}
-const TIERS = isObj(PROFILE.tiers) ? PROFILE.tiers : {}
+const TIERS = Object.assign(Object.create(null), isObj(PROFILE.tiers) ? PROFILE.tiers : {})
 const MAX_LISTED_FILES = 200
 
 // ---------- tier, slices and budget ----------
@@ -178,7 +178,7 @@ const REVIEW_PRESETS = {
   },
 }
 const checkBudget = (b, what) => {
-  if (!REVIEW_PRESETS[b]) fail(`${what} must be one of ${PRESET_ORDER.join(', ')}, got ${JSON.stringify(b)}`)
+  if (!Object.hasOwn(REVIEW_PRESETS, b)) fail(`${what} must be one of ${PRESET_ORDER.join(', ')}, got ${JSON.stringify(b)}`)
   return b
 }
 let SLICES = []
@@ -251,7 +251,7 @@ if (A.answers !== undefined && A.answers !== null) {
   const entries = list.map((e, i) => {
     const at = String((e && e.at) || '')
     const pre = PRECONDITION_AT.exec(at)
-    if (!pre && !(at in STOP_POS)) fail(`answers[${i}].at "${at}" is not a stop point; use the returned stopped value: ${STOP_POINTS}`)
+    if (!pre && !Object.hasOwn(STOP_POS, at)) fail(`answers[${i}].at "${at}" is not a stop point; use the returned stopped value: ${STOP_POINTS}`)
     const text = typeof e.text === 'string' ? e.text.trim() : ''
     const decisions = Array.isArray(e.decisions) ? e.decisions : []
     if (!text && !decisions.length) fail(`answers[${i}] needs text or decisions (or both)`)

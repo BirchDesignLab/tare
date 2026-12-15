@@ -992,7 +992,8 @@ async function stakeFrom($: EngineInterface, op: GitOp | undefined, azCreate: bo
   if (azCreate) await changeStake($, s => gainStake(s, { branch: here }, until, `opened a PR from ${here ?? 'HEAD'}`, now), now)
   if (op?.commit !== undefined && op.commit.sha !== '') {
     const sha = op.commit.sha
-    await changeStake($, s => gainStake(s, { oid: sha }, until, `committed ${sha.slice(0, 7)}`, now), now)
+    const oidBranch = op.commit.branch || op.push?.branch || here
+    await changeStake($, s => gainStake(s, { oid: sha, oidBranch }, until, `committed ${sha.slice(0, 7)}`, now), now)
   }
   if (pr !== undefined && ENDING_PR.includes(pr.action)) {
     if (!selfEnded.includes(pr.number)) selfEnded = [...selfEnded, pr.number]

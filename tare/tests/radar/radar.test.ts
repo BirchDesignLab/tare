@@ -178,6 +178,21 @@ describe('watch', () => {
     expect(endStake(s, 99, 'elsewhere')).toBe(s)
   })
 
+  test('ending a lane keeps only the other lane’s commits across a reload', solo('radar'), () => {
+    const a = gainStake(NO_STAKE, { branch: 'a', pr: 1, oid: OID }, T0 + 1, 'a', T0)
+    const b = gainStake(a, { branch: 'b', pr: 2, oid: OTHER_OID }, T0 + 1, 'b', T0)
+    const saved = JSON.parse(JSON.stringify(b))
+    const ci = { kind: 'runs', branch: 'elsewhere', pr: null, text: '', oid: OID } as const
+    const rest = endStake(saved, 1, null)
+    expect(stakeMatches({ ...ci, oid: OTHER_OID }, rest, T0)).toBe(true)
+    expect(stakeMatches(ci, rest, T0)).toBe(false)
+    expect(endStake(rest, null, 'b')).toEqual(NO_STAKE)
+
+    const old = { branch: 'a', prs: [1], oids: [OID], until: T0 + 1, why: 'old' }
+    expect(stakeMatches(ci, old, T0)).toBe(true)
+    expect(endStake(old, 1, 'a')).toEqual(NO_STAKE)
+  })
+
   test('a commit stake matches a short sha either way, at 7 characters or more', solo('radar'), () => {
     const [ci] = eventsBetween(remote(pr({ checks: [check('test', 'pending')] })), remote(pr({ checks: [check('test', 'pass')] })), 'me')
     const on = (oids: string[]) => ({ ...NO_STAKE, until: T0 + 1, oids })
@@ -533,6 +548,20 @@ test('a PR merged ends the stake without a wake-up; runs then finishing on the d
   expect(w.submits).toEqual([])
   // The merge still reaches the model, beside the next prompt.
   expect((await $.prompt.submit(PROMPT)).context?.join(' ')).toContain('PR #41 was merged.')
+})
+
+test('a commit made before pushing another lane survives a merge here', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr())
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  await userTurn($, w, 't2', { commit: { sha: OTHER_OID, kind: 'committed', branch: 'lane' } })
+  expect((await $.command.run(radarCmd(''))).text).toContain('Stake: feat/x, 1 commit')
+  await userTurn($, w, 't3', { push: { branch: 'lane' } })
+  await userTurn($, w, 't4', { pr: { number: 41, action: 'merged' } })
+  expect((await $.command.run(radarCmd(''))).text).toContain('Stake: lane, 1 commit')
 })
 
 test('a PR this session merged: the stake ends and its "was merged" news is dropped', solo('radar'), async ($, on) => {
