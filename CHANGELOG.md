@@ -4,6 +4,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.8] 2026-12-15: leftovers from the 1.7.7 review
+
+### Fixed
+
+- radar: ending one staked lane no longer forgets the commits staked for the lanes that remain; each staked commit now records the branch it was made on (a saved stake from before loads as it did, its commits tied to no lane).
+- sdd: an answer's `at` of `constructor`, `toString` or `__proto__` is no longer taken for a stop point when sdd-task or branch-review is launched directly, and a profile's `tiers` and `budget` lookups no longer read inherited object keys.
+
+### Added
+
+- sdd harness: one scenario decides the same list of stop points through sdd-task and through sdd-wave and fails if they disagree (the wave keeps its own copy of the grammar).
+
 ## [1.7.7] 2026-12-14: fixes from an adversarial review of 1.7.2–1.7.6
 
 ### Fixed

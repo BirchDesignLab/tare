@@ -98,7 +98,7 @@ const A = args || {}
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Objects merge, arrays and scalars replace, null removes the key.
 function merge(base, over) {
-  const out = Object.assign({}, isObj(base) ? base : {})
+  const out = Object.assign(Object.create(null), isObj(base) ? base : {})
   for (const [k, v] of Object.entries(isObj(over) ? over : {})) {
     if (v === null) delete out[k]
     else out[k] = isObj(v) && isObj(out[k]) ? merge(out[k], v) : v
@@ -156,7 +156,7 @@ const SPEC = nonEmpty(A.specRefs) ? A.specRefs : ''
 const SPEC_TEXT = SPEC ? `the spec sections ${SPEC}` : 'the brief (no spec sections given)'
 
 // ---------- tier and budget ----------
-const TIERS = isObj(PROFILE.tiers) ? PROFILE.tiers : {}
+const TIERS = Object.assign(Object.create(null), isObj(PROFILE.tiers) ? PROFILE.tiers : {})
 if (A.tier !== undefined && A.tier !== null && A.tier !== 'ordinary' && !isObj(TIERS[A.tier])) {
   throw new Error(`sdd-task: tier ${JSON.stringify(A.tier)} is not in profile.tiers (${Object.keys(TIERS).join(', ') || 'none'}); omit it for an ordinary task`)
 }
@@ -183,7 +183,7 @@ const PRESETS = {
   },
 }
 const BUDGET = A.budget || TIER_CFG.budget || PROFILE.budget || 'standard'
-if (!PRESETS[BUDGET]) throw new Error(`sdd-task: budget must be one of ${Object.keys(PRESETS).join(', ')}, got ${JSON.stringify(BUDGET)}`)
+if (!Object.hasOwn(PRESETS, BUDGET)) throw new Error(`sdd-task: budget must be one of ${Object.keys(PRESETS).join(', ')}, got ${JSON.stringify(BUDGET)}`)
 const PRESET = PRESETS[BUDGET]
 // GUARDED: the guarded ruler rule and the script's rule (c) apply (a strict budget or any named tier,
 // unless the tier sets guarded: false).
@@ -225,7 +225,7 @@ let MAX_AGENTS = capArg('maxAgents', A.maxAgents, DEFAULT_MAX_AGENTS, 1, 1000)
 const STOP_POINTS = 'implementer, committer, precondition (or precondition:<label> from stopPoint), ruler-concerns, fixer-pre, review, ruler-review, fixer-r<r>, gate-0, gate-r<r>, budget'
 function stopPos(at) {
   const fixed = { implementer: 0, committer: 0.5, 'ruler-concerns': 1, 'fixer-pre': 2, review: 3, 'ruler-review': 4 }
-  if (at in fixed) return fixed[at]
+  if (Object.hasOwn(fixed, at)) return fixed[at]
   let m = /^fixer-r([1-9]\d*)$/.exec(at)
   if (m) return 10 + 2 * Number(m[1])
   if (at === 'gate-0') return 11

@@ -55,7 +55,7 @@ const A = args || {}
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Objects merge, arrays and scalars replace, null removes the key (the same rule as sdd-task).
 function merge(base, over) {
-  const out = Object.assign({}, isObj(base) ? base : {})
+  const out = Object.assign(Object.create(null), isObj(base) ? base : {})
   for (const [k, v] of Object.entries(isObj(over) ? over : {})) {
     if (v === null) delete out[k]
     else out[k] = isObj(v) && isObj(out[k]) ? merge(out[k], v) : v
@@ -67,6 +67,7 @@ const fail = (m) => {
 }
 if (A.profile !== undefined && A.profile !== null && !isObj(A.profile)) fail('profile must be an object when given')
 const PROFILE = merge(STAMPED_PROFILE, A.profile)
+const TIERS = Object.assign(Object.create(null), isObj(PROFILE.tiers) ? PROFILE.tiers : {})
 const blank = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
 const fwd = (p) => String(p).replace(/\\/g, '/')
 for (const k of ['wave', 'repoDir', 'branch', 'base', 'workDir', 'scratchRoot']) {
@@ -189,7 +190,7 @@ function checkOverrides(o, where) {
   const { timeoutMin, budget, tier, commit, roles } = o
   if (timeoutMin != null && !(Number.isInteger(timeoutMin) && timeoutMin >= 1 && timeoutMin <= 1440)) fail(`${where}.timeoutMin must be a whole number of minutes from 1 to 1440`)
   if (budget != null && !['lean', 'standard', 'strict'].includes(budget)) fail(`${where}.budget must be lean, standard or strict`)
-  if (tier != null && tier !== 'ordinary' && !isObj(PROFILE.tiers?.[tier])) fail(`${where}.tier "${tier}" is not in profile.tiers`)
+  if (tier != null && tier !== 'ordinary' && !isObj(TIERS[tier])) fail(`${where}.tier "${tier}" is not in profile.tiers`)
   if (commit != null && !['implementer', 'none', 'controller'].includes(commit)) fail(`${where}.commit must be implementer, none or controller`)
   if (roles != null && !isObj(roles)) fail(`${where}.roles must be an object`)
   for (const [name, r] of Object.entries(roles || {})) {
@@ -229,7 +230,7 @@ A.tasks.forEach((t, i) => {
     if (c.commit && c.commit !== 'implementer') fail(`${where}.implemented cannot apply with commit "${c.commit}"`)
   }
   // Only verifyHead has no default effort in the child.
-  const verify = Object.assign({}, PROFILE.roles?.verifyHead, PROFILE.tiers?.[c.tier]?.roles?.verifyHead, c.roles?.verifyHead)
+  const verify = Object.assign({}, PROFILE.roles?.verifyHead, TIERS[c.tier]?.roles?.verifyHead, c.roles?.verifyHead)
   if (verify.model && verify.model !== 'haiku' && !verify.effort) fail(`${where}.roles.verifyHead needs an effort`)
   if (c.answers != null) checkAnswers(c)
 })

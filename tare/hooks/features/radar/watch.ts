@@ -4,7 +4,8 @@
 import type { Stake as SavedStake } from './state'
 
 export type Lane = { branch: string; remote?: string; pr?: number; owner?: string; repo?: string }
-export type Stake = SavedStake & { lanes?: Lane[] }
+type Commit = { oid: string; branch: string }
+export type Stake = SavedStake & { lanes?: Lane[]; commits?: Commit[] }
 
 export type Git = {
   /** HEAD's commit, null before the first commit. */
@@ -503,6 +504,9 @@ const withLanes = (s: Stake, lanes: Lane[]): Stake => ({
 /** Commits kept per stake: the newest win. */
 const MAX_OIDS = 20
 
+/** Keep the flat list for older readers. Old commits have no known lane. */
+const withCommits = (s: Stake, commits: Commit[]): Stake => ({ ...s, commits, oids: commits.map(c => c.oid) })
+
 /** True while the session has a stake: something named, and `until` not yet reached. */
 export const stakeLive = (s: Stake, now: number): boolean => now < s.until && (lanesOf(s).length > 0 || s.oids.length > 0)
 
@@ -529,22 +533,24 @@ const sameCommit = (a: string, b: string): boolean => {
  */
 export const gainStake = (
   s: Stake,
-  add: Omit<Lane, 'branch'> & { branch?: string | null; oid?: string },
+  add: Omit<Lane, 'branch'> & { branch?: string | null; oid?: string; oidBranch?: string | null },
   until: number,
   why: string,
   now: number,
 ): Stake => {
   const base = stakeLive(s, now) ? s : NO_STAKE
   let lanes = lanesOf(base)
-  const { branch, oid, ...info } = add
+  const { branch, oid, oidBranch = branch, ...info } = add
   if (branch || info.pr !== undefined) {
     const old = lanes.find(l => branch && l.branch === branch)
     lanes = lanes.filter(l => l !== old && (info.pr === undefined || l.pr !== info.pr))
     const moved = (info.remote && info.remote !== old?.remote) || (info.repo && info.repo !== old?.repo && !info.pr)
     lanes = [...lanes, { ...(moved ? {} : old), ...info, branch: branch ?? '' }].slice(-MAX_LANES)
   }
-  const oids = oid && !base.oids.includes(oid) ? [...base.oids, oid].slice(-MAX_OIDS) : base.oids
-  return withLanes({ ...base, oids, until: Math.max(base.until, until), why }, lanes)
+  const next = withLanes({ ...base, until: Math.max(base.until, until), why }, lanes)
+  if (!oid || base.oids.includes(oid)) return next
+  const commits = base.commits ?? base.oids.map(oid => ({ oid, branch: '' }))
+  return withCommits(next, [...commits, { oid, branch: oidBranch ?? '' }].slice(-MAX_OIDS))
 }
 
 /** Branches a PR is never opened from: staking one would wake the session on every CI run there. */
@@ -574,7 +580,9 @@ export const endStake = (s: Stake, pr: number | null, branch: string | null): St
   const before = lanesOf(s)
   const lanes = before.filter(l => l.pr !== pr && (!branch || l.branch !== branch))
   if (lanes.length === before.length) return s
-  return lanes.length === 0 ? NO_STAKE : withLanes({ ...s, oids: [], why: 'remaining stake' }, lanes)
+  if (!lanes.length) return NO_STAKE
+  const commits = (s.commits ?? []).filter(c => c.branch && lanes.some(l => l.branch === c.branch))
+  return withCommits(withLanes({ ...s, why: 'remaining stake' }, lanes), commits)
 }
 
 // ---- answering the model's own poll ----

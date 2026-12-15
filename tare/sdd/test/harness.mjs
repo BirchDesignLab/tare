@@ -1187,6 +1187,54 @@ function nest(map, seen = []) {
 const KITDIR = 'C:/kits/ts-pnpm/workflows'
 const none = () => responder(new Git())
 
+const inherited = ['constructor', 'toString', '__proto__', 'hasOwnProperty']
+scenario('task and review: inherited names are not stop points', async () => {
+  const r = await mod('branch-review.js')
+  for (const at of inherited) {
+    const answers = [{ at, text: 'retry' }]
+    await assert.rejects(run(task, baseArgs({ answers }), none()), /is not a stop point/, at)
+    await assert.rejects(run(r, reviewArgs({ answers }), none()), /is not a stop point/, at)
+  }
+})
+
+scenario('inherited profile keys cannot supply budgets, tiers or defaults', async () => {
+  const r = await mod('branch-review.js')
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const profile = { ...TS, ['__proto__']: { noRemote: 'bad' } }
+  for (const [m, args] of [[task, baseArgs], [r, reviewArgs]]) {
+    await assert.rejects(run(m, args({ budget: 'constructor' }), none()), /budget must be one of/)
+    await assert.rejects(run(m, args({ tier: '__proto__' }), none()), /is not in profile.tiers/)
+    await run(m, args({ profile }), responder(atHead()))
+  }
+  await assert.rejects(run(w, waveArgs({ tier: '__proto__' }), none()), /is not in profile.tiers/)
+  await run(w, waveArgs({ profile, tasks: waveArgs().tasks.slice(0, 1) }), none(), { workflow: nest({ [`${KITDIR}/sdd-task.js`]: stub }) })
+})
+
+scenario('stop point parity: direct task and one-task wave', async () => {
+  const w = await mod('sdd-wave.js')
+  const sddTaskPath = 'C:/k/sdd-task.js'
+  const tasks = waveArgs().tasks.slice(0, 1)
+  const valid = [
+    'implementer', 'committer', 'ruler-concerns', 'fixer-pre', 'review', 'ruler-review', 'fixer-r1', 'fixer-r12',
+    'gate-0', 'gate-r1', 'gate-r12', 'budget', 'precondition', 'precondition:implementer', 'precondition:checker',
+    'precondition:ruler-review', 'precondition:verifyHead', 'precondition:gate-0', 'precondition:gate-r1', 'precondition:gate-r12',
+  ]
+  const invalid = ['fixer-r0', 'fixer-r01', 'gate-r0', 'gate-r01', 'precondition:gate-r0', 'precondition:review', 'precondition:committer', '', ...inherited, 'unknown']
+  async function check(at, commit, error) {
+    const answers = [{ at, text: 'retry' }]
+    const resp = responder(new Git(), { implementer: () => seatWork([]), 'committer-check': () => ({ head: BASE, treeClean: true, dirtyFiles: [] }) })
+    const results = await Promise.allSettled([
+      run(task, baseArgs({ answers, commit }), resp),
+      run(w, waveArgs({ tasks, sddTaskPath, answers: { 1: answers }, commit }), none(), { workflow: nest({ [sddTaskPath]: stub }) }),
+    ])
+    assert.deepEqual(results.map((r) => r.status), error ? ['rejected', 'rejected'] : ['fulfilled', 'fulfilled'], JSON.stringify({ at, commit }))
+    if (error) for (const r of results) assert.match(r.reason.message, error, at)
+  }
+  for (const at of valid) await check(at, 'controller')
+  for (const at of invalid) await check(at, 'controller', /is not a stop point/)
+  await check('committer', 'implementer', /needs commit "controller"/)
+})
+
 scenario('wave: inherited answer names are task ids', async () => {
   const w = await stampedMod('sdd-wave.js', TS, KITDIR)
   const t = await stampedMod('sdd-task.js', TS, KITDIR)
@@ -2097,10 +2145,13 @@ async function probeTask(m, a, journal) {
   if (a.maxAgents === 5) await play({ review: () => ({ ...review(), findings: [finding('P', { planMandated: true })] }) })
   const retry = {}
   if (answered(a, 'implementer')) retry.implementer = (p, g) => blocked(g)
-  if (answered(a, 'checker')) retry.checker = () => null
+  if (answered(a, 'checker')) retry.checker = (p, g) => ({ results: [], head: g.head, treeClean: false, dirtyFiles: ['a'] })
   if (answered(a, 'ruler-review')) retry['ruler-review'] = (p, g) => ({ rulings: [], head: g.head, treeClean: false, dirtyFiles: ['a'] })
   if (answered(a, 'gate-0')) retry['gate-0'] = (p, g) => ({ ok: false, head: g.head, problems: [], preconditionFailed: 'dirty' })
-  await play({ ...retry, review: () => ({ verdict: 'fail', findings: [finding('P', { planMandated: true })], cannotVerify: [{ item: 'x', check: 'y', kind: 'spec' }] }) })
+  // A plain precondition answer covers only the first failure in a run.
+  const plain = [a.answers || []].flat().some((e) => e.at === 'precondition')
+  const retries = plain ? Object.entries(retry).map(([k, v]) => ({ [k]: v })) : [retry]
+  for (const over of retries) await play({ ...over, review: () => ({ verdict: 'fail', findings: [finding('P', { planMandated: true })], cannotVerify: [{ item: 'x', check: 'y', kind: 'spec' }] }) })
   // A declined item goes back to the ruler in each round. A repeated item steps up on round three.
   await play({ review, 'fixer-r*': (p, g) => ({ ...work(p, g), declined: [{ id: 'quality:P', kind: 'noChangeNeeded', reason: 'already done' }] }) })
   const repeat = await play({ review, 're-review*': () => null })
