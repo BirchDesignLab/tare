@@ -8,7 +8,7 @@ import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code
 
 import type { Ctx, Feature } from '../../shared/feature'
 import { guard, log } from '../../shared/guard'
-import { publish, publishNow, readPeers } from '../../shared/peers'
+import { publish, publishNow, readPeers, samePath } from '../../shared/peers'
 import { slash } from '../../shared/slash'
 import { status } from '../../shared/status'
 import { isReadOnlyCommand } from '../shadow-undo/classify'
@@ -33,7 +33,8 @@ const FRESH_MS = 1_000
 let cfg: Config = P.configOf({})
 let who: Ctx | string = 'turf'
 let cwd: string | undefined
-let tree: Promise<string | null> | undefined
+/** Work trees by folder: git's top level of each folder a check looked at, read once a session. */
+const trees = new Map<string, Promise<string | null>>()
 let touched: Record<string, number> = {}
 let hits = 0
 let saidInert = false
@@ -44,26 +45,41 @@ const passed = new Set<string>()
 
 const share = (): void => publish('turf', { touched: { ...touched }, hits })
 
-/** This session's work tree (git's top level, else the folder), read once a session. */
-async function treeOf($: Engine): Promise<string | null> {
-  tree ??= (async () => {
-    const dir = cwd ?? slash(await $.session.cwd())
-    try {
+/** git's top level of a folder (its work tree; a worktree nested in another checkout's folder is its own), null when none. */
+function treeAt($: Engine, dir: string): Promise<string | null> {
+  const key = dir.toLowerCase()
+  let t = trees.get(key)
+  if (t === undefined) {
+    t = (async () => {
       const ran = await $.process.run(['git', '-C', dir, 'rev-parse', '--show-toplevel'], { timeoutMs: 5_000 })
       const top = ran.exitCode === 0 ? (ran.stdout.split(/\r?\n/)[0] ?? '').trim() : ''
-      return top === '' ? dir : slash(top)
-    } catch {
-      return dir
-    }
-  })().catch(() => null)
-  return tree
+      return top === '' ? null : slash(top)
+    })().catch(() => null)
+    trees.set(key, t)
+  }
+  return t
 }
 
-/** The live peers in this tree; the status segment follows their count. Read at most a second old: it runs only
- * before a write or a risky git command, and the shared 20 s cache let a peer's edit go unseen (#35). */
-async function peersHere($: Engine, t: string): Promise<ReturnType<typeof P.treePeers>> {
+/** The folder the session runs in now (a cd moves it), else the one it started in. */
+async function hereDir($: Engine): Promise<string | null> {
+  try {
+    return slash(await $.session.cwd())
+  } catch {
+    return cwd ?? null
+  }
+}
+
+/** This session's work tree: git's top level of the folder it runs in now, else that folder. */
+async function treeOf($: Engine): Promise<string | null> {
+  const dir = await hereDir($)
+  return dir === null ? null : ((await treeAt($, dir)) ?? dir)
+}
+
+/** The live peers in a work tree; for the session's own, the status segment follows their count. Read at most a second
+ * old: it runs only before a write or a risky git command, and the shared 20 s cache let a peer's edit go unseen (#35). */
+async function peersHere($: Engine, t: string, own = true): Promise<ReturnType<typeof P.treePeers>> {
   const here = P.treePeers(await readPeers($, { maxAgeMs: FRESH_MS }), t, await $.clock.now())
-  if (typeof who !== 'string') status($, who, P.hereText(here.length))
+  if (own && typeof who !== 'string') status($, who, P.hereText(here.length))
   return here
 }
 
@@ -135,12 +151,14 @@ async function check($: Engine, e: ToolCallInput): Promise<Decision> {
   }
   const command = commandOf(e)
   if (OK_MARK.test(command)) return NONE
-  // A command that cds to (or git -C's) a folder outside this tree works on another repository's peers.
-  const dir = P.shellDir(command, cwd ?? t)
+  // A command that cds to (or git -C's) a folder outside this tree works on another repository's peers. A folder inside
+  // it may be a worktree of its own (nested under the main checkout): its peers are that tree's, never this one's.
+  const dir = P.shellDir(command, (await hereDir($)) ?? t)
   if (dir !== null && !P.inTree(t, dir)) return NONE
   const g = cfg.git === 'off' ? null : classifyGit(command)
   if (g === null && (cfg.edits === 'off' || isReadOnlyCommand(command))) return NONE
-  const here = await peersHere($, t)
+  const at = dir === null ? t : ((await treeAt($, dir)) ?? t)
+  const here = await peersHere($, at, samePath(at, t))
   if (here.length === 0) return NONE
   if (g !== null) return decideGit($, g, here)
   if (cfg.edits === 'off') return NONE
@@ -163,7 +181,7 @@ export const register: Feature = (on, options, ctx) => {
   cfg = P.configOf(options)
   who = ctx
   cwd = undefined
-  tree = undefined
+  trees.clear()
   touched = {}
   hits = 0
   told.clear()
@@ -187,7 +205,7 @@ export const register: Feature = (on, options, ctx) => {
   on('session.start', {}, async ($, e, next) => {
     const started = await next(e)
     cwd = typeof e.cwd === 'string' && e.cwd !== '' ? slash(e.cwd) : undefined
-    tree = undefined
+    trees.clear()
     told.clear()
     passed.clear()
     return started

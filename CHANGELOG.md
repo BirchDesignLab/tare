@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.5] 2026-12-14: turf names a peer only in the work tree the command runs in
+
+### Fixed
+
+- turf: a git command in a worktree nested under the main checkout's folder (`cd sandbox/wt/orch && git switch ...`, or `git -C` there) was checked against the main checkout's peers, because the folder lies inside it by path; it is now checked against the nested worktree's own peers. The session's work tree also follows the folder it runs in now instead of the one it started in.
+
 ## [1.7.4] 2026-12-14: radar reads a staked branch that lives in another worktree
 
 ### Fixed
