@@ -95,7 +95,7 @@ function taskRoles(args) {
   const out = [
     ['implementer', implemented ? [] : ['implementer', 'implementer-retry', 'implementer-continue']],
     ['reviewer', ['review']],
-    ['ruler', withRetry(['ruler-concerns', 'ruler-review', ...rounds.map((r) => `ruler-r${r}`)])],
+    ['ruler', ['ruler-concerns', 'ruler-review', 'ruler-review-retry', ...rounds.map((r) => `ruler-r${r}`)]],
     ['checker', preset.checkerIsRuler ? [] : ['checker', 'checker-retry']],
     // From the third round the fixer may step up, under the same label; from the fourth it always does.
     ['fixer', ['fixer-pre', ...range(1, Math.min(R, 3)).map((r) => `fixer-r${r}`)]],
@@ -156,7 +156,8 @@ function reviewRoles(args) {
 // ---------- sdd-wave ----------
 // The keys sdd-wave hands each task's sdd-task run that decide its roles.
 const WAVE_KEYS = ['profile']
-const TASK_KEYS = ['budget', 'tier', 'maxRounds', 'implemented', 'commit']
+const DEFAULT_KEYS = ['budget', 'tier', 'ui', 'maxAgents', 'maxRounds', 'commit', 'timeoutMin']
+const TASK_KEYS = [...DEFAULT_KEYS, 'implemented']
 const fwd = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '')
 function waveParts(args) {
   const a = obj(args)
@@ -176,7 +177,7 @@ function waveParts(args) {
     const ca = {}
     for (const k of WAVE_KEYS) if (given(a[k])) ca[k] = a[k]
     for (const k of TASK_KEYS) if (given(t[k])) ca[k] = t[k]
-    for (const k of TASK_KEYS) if (!(k in ca) && given(a[k])) ca[k] = a[k]
+    for (const k of DEFAULT_KEYS) if (!(k in ca) && given(a[k])) ca[k] = a[k]
     if (a.roles || t.roles) {
       const roles = {}
       for (const src of [obj(a.roles), obj(t.roles)]) for (const [k, v] of Object.entries(src)) roles[k] = Object.assign({}, roles[k], obj(v))

@@ -1641,7 +1641,8 @@ while (!gatePassed) {
     const next = []
     log(mechanical ? `fix: round ${r} is mechanical (gate and progress findings only); re-reviewer skipped` : `fix: round ${r} has review findings; re-reviewer runs`)
     const gateOpen = open.filter(isGateProblem)
-    const reviewed = open.filter((f) => !isGateProblem(f) && !declinedIds.has(f.id))
+    // Count each unresolved id once per round, even if the reviewer repeated it.
+    const reviewed = [...new Map(open.filter((f) => !isGateProblem(f) && !declinedIds.has(f.id)).map((f) => [f.id, f])).values()]
     if (declined.length) {
       const items = declined.map((d) => {
         const f = open.find((o) => o.id === d.id)

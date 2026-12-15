@@ -38,7 +38,7 @@
 //     An existing args file with different content is refused without --force: a resume needs the
 //     same args, and a changed file silently re-runs every agent from the first changed prompt.
 //     Exit codes: 0 written, 2 usage, a bad kit or a missing field, 3 task not found.
-// Brief rules: the section starts at the heading "Task N" (followed by ":" or any non-digit) and
+// Brief rules: the section starts at the heading "Task N" (the whole task id) and
 // ends before the next heading of the same or a higher level. Headings inside fenced code blocks
 // (``` or ~~~, any length, any info string) are ignored; a fence closes only on a bare run of the
 // same character at least as long as the one that opened it (CommonMark).
@@ -57,22 +57,17 @@ const usage = (msg) => Object.assign(new Error(msg), { exitCode: 2 })
 const TASK_ID = /^(?!0)[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/
 export function checkTaskId(n) {
   if (!TASK_ID.test(String(n))) throw usage(`task id must be a positive integer or a name of letters, digits, dot, dash and underscore that starts and ends with a letter or digit, at most 40 characters: ${n}`)
+  if (/^\d+$/.test(n) && !Number.isSafeInteger(Number(n))) throw usage(`numeric task id must be a safe integer: ${n}`)
   return String(n)
 }
-// The id as it follows "Task" in a heading. A number ends at a non-digit ("Task 1" is not "Task 12");
-// a name ends where no letter or digit follows, alone or after one dot, dash or underscore ("Task SW1" is
-// neither "Task SW10" nor "Task SW1.2").
-function idPattern(n) {
-  const id = checkTaskId(n)
-  if (/^\d+$/.test(id)) return `${id}([^0-9]|$)`
-  return `${id.replace(/[.]/g, '\\.')}(?![A-Za-z0-9]|[._-][A-Za-z0-9])`
-}
+// A dot inside the id belongs to it; a final dot may punctuate the heading.
+const HEADING = /^#+[ \t]+Task[ \t]+([^\s:),\u2014]+?)(?=[\s:),\u2014]|\.(?:\s|$)|$)[ \t]*[:.),\u2014-]?[ \t]*(.*)$/
 // The id as written in the args: a number stays a number, a name a string.
 export const taskValue = (n) => (/^\d+$/.test(String(n)) ? Number(n) : String(n))
 
 // Returns the section text (LF, trailing newline) or null when there is no "Task N" heading.
 export function extractBrief(planText, n) {
-  const head = new RegExp(`^#+[ \\t]+Task[ \\t]+${idPattern(n)}`)
+  const id = checkTaskId(n)
   const out = []
   let inFence = false, fchar = '', flen = 0, inTask = false, tlevel = 0
   for (const raw of planText.split('\n')) {
@@ -93,7 +88,7 @@ export function extractBrief(planText, n) {
     const hm = /^(#+)[ \t]/.exec(line)
     if (hm) {
       if (inTask && hm[1].length <= tlevel) break
-      if (!inTask && head.test(line)) {
+      if (!inTask && HEADING.exec(line)?.[1] === id) {
         inTask = true
         tlevel = hm[1].length
       }
@@ -114,10 +109,9 @@ const COMMIT_MODES = ['implementer', 'none', 'controller']
 
 // The title from a brief's heading: "### Task 7: SiteConfig schema" -> "SiteConfig schema".
 export function briefTitle(brief, n) {
-  const first = brief.split('\n')[0]
-  const id = checkTaskId(n).replace(/[.]/g, '\\.')
-  const m = new RegExp(`^#+[ \\t]+Task[ \\t]+${id}[ \\t]*[:.)\\u2014-]?[ \\t]*(.*)$`).exec(first)
-  return m && m[1].trim() ? m[1].trim() : `Task ${n}`
+  const id = checkTaskId(n)
+  const m = HEADING.exec(brief.split(/\r?\n/)[0])
+  return m && m[1] === id && m[2].trim() ? m[2].trim() : `Task ${id}`
 }
 
 const textArg = (v) => (v !== undefined && v.startsWith('@') ? readText(path.resolve(v.slice(1))).replace(/\r\n?/g, '\n').trim() : v)
@@ -245,7 +239,7 @@ export function build(o, git = gitDefault) {
   const label = o.label || slug
   const nums = String(o.task).split(',').map((s) => s.trim()).filter(Boolean)
   for (const n of nums) checkTaskId(n)
-  if (new Set(nums).size !== nums.length) throw usage(`build: --task repeats a task id (${nums.join(',')})`)
+  if (new Set(nums.map((n) => n.toLowerCase())).size !== nums.length) throw usage(`build: --task repeats a task id (${nums.join(',')})`)
   if (wave) {
     for (const [flag, v] of [['--title', o.title], ['--ids', o.ids], ['--spec-refs', o.specRefs]]) {
       if (v !== undefined && nums.length > 1) throw usage(`build: ${flag} names one task; with --wave and several tasks, edit the wave args file instead`)

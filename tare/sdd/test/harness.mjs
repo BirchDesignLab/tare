@@ -142,15 +142,9 @@ const READONLY = 'read-only on this checkout'
 const JOURNAL = []
 async function run(mod, args, respond, o = {}) {
   const calls = [], logs = [], violations = []
-  if (LOADED_AS.has(mod)) {
-    let a = null
-    try {
-      a = structuredClone(args)
-    } catch {}
-    if (a) JOURNAL.push(Object.assign({ args: a, calls }, LOADED_AS.get(mod)))
-  }
+  const entry = { ...LOADED_AS.get(mod), mod, args: structuredClone(args), calls: [], children: [] }
   const seenCalls = new Map()
-  const agent = async (prompt, opts) => {
+  const agent = async (prompt, opts, owner = entry) => {
     try {
       assert.deepEqual(lintCall(prompt, opts, { allowHot: o.allowHot }), [], `fleet lint on ${opts.label}`)
       assert.ok(!/undefined|\[object Object\]/.test(prompt), `prompt of ${opts.label} has undefined or [object Object]`)
@@ -165,6 +159,7 @@ async function run(mod, args, respond, o = {}) {
     }
     const call = { label: opts.label, model: opts.model, effort: opts.effort, prompt, opts, cached: false }
     calls.push(call)
+    owner.calls.push({ label: call.label, role: calledRole(call.label, logs), model: call.model, effort: call.effort })
     // The nth call with this label and prompt in this run: identical calls (the verifyHead read of
     // each task in a wave) replay in order, as the runtime replays a resumed run's calls.
     const same = `${opts.label}\u0000${prompt}`
@@ -186,9 +181,12 @@ async function run(mod, args, respond, o = {}) {
   // o.workflow(ref, args, { agent, parallel, log }) plays nested runs with this run's agent stub.
   const workflow = async (ref, a) => {
     if (!o.workflow) throw new Error('this workflow must not nest')
-    return o.workflow(ref, a, { agent, parallel, log: (m) => logs.push(m) })
+    const child = { args: structuredClone(a), calls: [] }
+    entry.children.push(child)
+    return o.workflow(ref, a, { agent: (p, opts) => agent(p, opts, child), parallel, log: (m) => logs.push(m) })
   }
   const res = await mod.default(agent, parallel, () => {}, (m) => logs.push(m), args, workflow)
+  if (entry.name) (o.journal || JOURNAL).push(entry)
   assert.deepEqual(violations, [], 'agent stub violations')
   const labels = calls.map((c) => c.label)
   return { res, calls, logs, labels, find: (l) => calls.find((c) => c.label === l) }
@@ -232,6 +230,17 @@ scenario('standard fix round: fixer, progress checker, verify-head, re-reviewer,
   assert.ok(find('progress-r1').prompt.includes('biome-ignore'))
   assert.ok(find('fixer-r1').prompt.includes('biome.json') && find('fixer-r1').prompt.includes('tsconfig*.json'))
   assert.ok(!find('gate-r1').prompt.includes('fix-round checks'))
+})
+
+scenario('fixer: duplicate ids count once per round', async () => {
+  for (const reply of [null, { verdicts: [{ id: 'quality:Q1', verdict: 'NOT ADDRESSED', evidence: 'a:1' }], newFindings: [], outOfScope: [] }]) {
+    const { find } = await run(task, baseArgs({ maxRounds: 3, maxAgents: 40 }), responder(new Git(), {
+      review: () => ({ verdict: 'fail', findings: [finding('Q1'), finding('Q1')], cannotVerify: [] }),
+      're-review*': () => reply,
+    }))
+    assert.equal(find('fixer-r2').effort, 'medium')
+    assert.equal(find('fixer-r3').effort, 'high')
+  }
 })
 
 scenario('lean fix round: no progress agent; the gate runs the fix-round checks', async () => {
@@ -799,6 +808,37 @@ scenario('brief: fences, nested headings, CRLF, Task 1 is not Task 12, not found
   assert.throws(() => extractBrief(PLAN, 'x!'), /positive integer/)
 })
 
+scenario('brief: match the whole heading id', () => {
+  const plan = '### Task 1B: Wrong\n### Task 1: One\n## Task SW1--B: Wrong\n## Task SW1 - Right'
+  assert.equal(extractBrief(plan, 1), '### Task 1: One\n')
+  assert.equal(extractBrief(plan, 'SW1'), '## Task SW1 - Right\n')
+  assert.equal(briefTitle(plan, 1), 'Task 1')
+  assert.equal(briefTitle('## Task SW1--B: Wrong', 'SW1'), 'Task SW1')
+  for (const longer of ['1.2', '1-B', '1__B', '1..2', '1!']) assert.equal(extractBrief(`### Task ${longer}`, 1), null)
+  for (const [suffix, title] of [['', 'Task 7'], ['.', 'Task 7'], [') Seven', 'Seven'], [': Seven', 'Seven'], [' Seven', 'Seven'], [' - Seven', 'Seven'], ['\u2014Seven', 'Seven'], [', Seven', 'Seven']]) {
+    const heading = `### Task 7${suffix}`
+    assert.equal(extractBrief(heading, 7), heading + NL)
+    assert.equal(briefTitle(heading, 7), title)
+  }
+})
+
+scenario('build: reject case aliases before writing briefs', () => {
+  const kit = path.join(TMP, 'kit-case')
+  install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kit })
+  const plan = path.join(TMP, 'case.md')
+  fs.writeFileSync(plan, '### Task SW1: First\n### Task sw1: Second\n')
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/a', 'rev-parse HEAD': sha(7) })[a.join(' ')]
+  const workDir = path.join(TMP, 'work-case')
+  assert.throws(() => build({ kit, plan, task: 'SW1,sw1', repo: TMP, workDir, force: true }, fakeGit), /repeats a task id/)
+  assert.ok(!fs.existsSync(workDir))
+})
+
+scenario('brief: reject unsafe numeric ids', () => {
+  const max = Number.MAX_SAFE_INTEGER
+  assert.equal(extractBrief(`## Task ${max}`, max), `## Task ${max}\n`)
+  for (const id of ['9007199254740992', '9007199254740993']) assert.throws(() => extractBrief(`## Task ${id}`, id), /safe integer/)
+})
+
 const ALNUM_PLAN = ['# Plan', '### Task SW1: Sweep one', 'one', '### Task SW10: Sweep ten', 'ten', '### Task SW1.2: Sub', 'sub', '### Task 3 - Three', 'three', ''].join('\n')
 scenario('brief and build: alphanumeric task ids ("Task SW1"), never a longer id; numbers stay numbers', async () => {
   assert.equal(extractBrief(ALNUM_PLAN, 'SW1'), '### Task SW1: Sweep one\none\n')
@@ -1008,6 +1048,44 @@ function nest(map, seen = []) {
 }
 const KITDIR = 'C:/kits/ts-pnpm/workflows'
 const none = () => responder(new Git())
+
+scenario('wave: inherited answer names are task ids', async () => {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const a = waveArgs()
+  a.tasks[0].task = 'constructor'
+  a.tasks[1].task = 'toString'
+  const seen = []
+  const { res } = await run(w, a, none(), { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }, seen) })
+  assert.equal(res.status, 'complete', res.stop?.problem)
+  assert.deepEqual(seen.map((s) => s.args.answers), [undefined, undefined])
+  a.answers = { constructor: [{ at: 'implementer', text: 'use table B' }] }
+  await run(w, a, none(), { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }, seen) })
+  assert.deepEqual(seen[2].args.answers, a.answers.constructor)
+})
+
+scenario('wave: validate overrides before task one', async () => {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const seen = []
+  const nested = { workflow: nest({ [`${KITDIR}/sdd-task.js`]: stub }, seen) }
+  for (const timeoutMin of [0, 1441, 1.5, '20']) {
+    const a = waveArgs({ timeoutMin })
+    for (const t of a.tasks) t.timeoutMin = 1
+    await assert.rejects(run(w, a, none(), nested), /wave.timeoutMin/)
+    a.timeoutMin = 1440
+    a.tasks[1].timeoutMin = timeoutMin
+    await assert.rejects(run(w, a, none(), nested), /tasks\[1\]\.timeoutMin/)
+  }
+  for (const over of [{ commit: 'other' }, { tier: 'unknown' }, { budget: 'cheap' }, { criticFocus: ' ' }, { implemented: {} }, { implemented: { head: BASE }, commit: 'none' }, { roles: { gate: { model: 'bad' } } }, { roles: { reviewer: { effort: 'bad' } } }, { roles: { verifyHead: { model: 'opus' } } }]) {
+    const a = waveArgs()
+    Object.assign(a.tasks[1], over)
+    await assert.rejects(run(w, a, none(), nested), /tasks\[1\]/)
+  }
+  for (const answers of [[], [{ at: 'bad', text: 'x' }], [{ at: 'review' }], [{ at: 'review', decisions: [{}] }]]) {
+    await assert.rejects(run(w, waveArgs({ answers: { 2: answers } }), none(), nested), /answers\["2"\]/)
+  }
+  assert.equal(seen.length, 0)
+})
 
 scenario('wave: tasks run in order through the stamped absolute sdd-task path; bases from git; the flow reaches task 2', async () => {
   const w = await stampedMod('sdd-wave.js', TS, KITDIR)
@@ -1789,43 +1867,243 @@ function dispatchedShape(v) {
 }
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
-scenario('dispatch.mjs: every agent call of every workflow run above is a label dispatch() lists, on the model and effort it says', async () => {
-  if (ONLY) return
-  // four rounds with a finding never addressed: fixer-r3 escalates on the repeat, fixer-r4 always
-  await run(task, baseArgs({ maxRounds: 4, maxAgents: 60 }), responder(new Git(), {
-    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
-    're-review*': (p) => ({ verdicts: itemIds(p).map((id) => ({ id, verdict: 'NOT ADDRESSED', evidence: 'a.ts:1' })), newFindings: [], outOfScope: [] }),
-  }))
-  // commit controller with an implementer concern ruled fix: fixer-pre's work goes to committer-pre
-  await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
-    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [{ kind: 'correctness', text: 'unsure' }], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }),
-    'fixer-pre': (p, g) => ({ status: 'DONE', commits: [], head: g.head, testSummary: 'x', concerns: [], questions: [], declined: [], files: ['src/a.ts'], commitMessage: 'fix: x' }),
-    'committer*': (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
-  }))
-  const misses = []
-  const seen = new Set()
-  let checked = 0
-  for (const e of JOURNAL) {
-    if (!e.calls.length) continue
-    const parts = (await dispatchOf(e.profile, e.kit))(e.name, e.args)
-    dispatchedShape(parts)
-    if (parts.some((p) => p.unknown)) continue
-    const roles = parts.flatMap((p) => p.roles)
-    for (const c of e.calls) {
-      checked++
-      seen.add(c.label)
-      const ok = roles.some((r) => r.labels.includes(c.label) && r.model === c.model && (r.effort || undefined) === (c.effort || undefined))
-      if (!ok) {
-        const named = roles.filter((r) => r.labels.includes(c.label)).map((r) => `${r.role} ${r.model}/${r.effort || '-'}`)
-        misses.push(`${e.name} ${c.label} ${c.model}/${c.effort || '-'}: dispatch says ${named.join(', ') || 'no role with this label'}`)
-      }
+scenario('dispatch.mjs: implemented is task-only', async () => {
+  const dispatch = await dispatchOf(TS, { dir: KITDIR })
+  const a = waveArgs({ implemented: { head: BASE }, commit: 'controller' })
+  Object.assign(a.tasks[1], { implemented: { head: BASE }, commit: 'implementer' })
+  const parts = dispatch('sdd-wave', a)
+  assert.deepEqual(parts[1].roles.filter((r) => ['implementer', 'committer'].includes(r.role)).map((r) => r.role), ['implementer', 'committer'])
+  assert.ok(!parts[2].roles.some((r) => ['implementer', 'committer'].includes(r.role)))
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  await assert.rejects(run(w, a, none()), /implemented.*task/)
+})
+
+scenario('dispatch.mjs: only ruler-review retries', async () => {
+  const dispatch = await dispatchOf(TS, { dir: KITDIR })
+  const ruler = dispatch('sdd-task', { maxRounds: 3 })[0].roles.find((r) => r.role === 'ruler')
+  assert.deepEqual(ruler.labels.filter((l) => l.endsWith('-retry')), ['ruler-review-retry'])
+})
+
+// The same fixer label can mean either role. The task logs the choice just before the call.
+function calledRole(label, logs) {
+  const l = label.replace(/-retry$/, '')
+  if (l.startsWith('fixer-r') && logs.at(-1).includes('escalated for')) return 'escalatedFixer'
+  if (l === 'review') return 'reviewer'
+  if (l.startsWith('reviewer-')) return l
+  if (l.startsWith('verify-head')) return 'verifyHead'
+  if (l.startsWith('re-review')) return 'reReviewer'
+  if (l.startsWith('progress')) return 'progressChecker'
+  return l.split('-')[0]
+}
+
+const preAnswers = (...labels) => labels.map((l) => ({ at: `precondition:${l}`, text: 'tree clean' }))
+const answered = (a, label) => [a.answers || []].flat().some((e) => e.at === `precondition:${label}` || e.at === 'precondition')
+const blocked = (g) => ({ status: 'BLOCKED', commits: [], head: g.head, testSummary: '', concerns: [], questions: [], preconditionFailed: 'dirty' })
+
+// Exercise alternate paths without changing the recorded args, profile or kit.
+async function probeReview(m, a, journal) {
+  const reviewers = ['reviewer', ...(a.slices || []).map((s) => `reviewer-${s.tier}`)]
+  for (const retry of [null, ...(answered(a, 'reviewer') ? reviewers : []), ...(answered(a, 'verifyHead') ? ['verify-head-review', 'verify-head-fix'] : [])]) {
+    const over = { 'reviewer*': fixesWith(bfinding('P', { planMandated: true })) }
+    if (retry?.startsWith('verify-head')) over[retry] = () => null
+    else if (retry) over[retry] = (p, g) => ({ ...fixesWith()(p, g), preconditionFailed: 'dirty' })
+    if (answered(a, 'fixer')) over.fixer = (p, g) => blocked(g)
+    await run(m, a, responder(atHead(), over), { allowHot: true, journal })
+  }
+}
+
+async function probeTask(m, a, journal) {
+  const controller = a.commit === 'controller'
+  const work = (p, g) => ({ status: 'DONE', commits: controller ? [] : [g.commit()], head: g.head, testSummary: 'ok', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'fix: x' })
+  const play = (over) => {
+    const git = new Git()
+    git.n = 100 // a wave child's base may already be sha(1)
+    git.head = a.implemented?.head || a.base
+    return run(m, a, responder(git, {
+      'implementer*': work,
+      'committer*': (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
+      ...over,
+      'fixer*': work,
+    }), { allowHot: true, journal })
+  }
+  const concern = { implementer: (p, g) => ({ ...work(p, g), concerns: [{ kind: 'correctness', text: 'unsure' }] }) }
+  await play(concern)
+  if (controller) await play({ implementer: (p, g) => ({ ...work(p, g), files: [] }), 'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }) })
+  if ([a.answers || []].flat().some((e) => e.at === 'implementer')) await play({ implementer: (p, g) => ({ ...blocked(g), preconditionFailed: '' }) })
+  const review = () => ({ verdict: 'fail', findings: [finding('P')], cannotVerify: [] })
+  if (a.maxAgents === 5) await play({ review: () => ({ ...review(), findings: [finding('P', { planMandated: true })] }) })
+  const retry = {}
+  if (answered(a, 'implementer')) retry.implementer = (p, g) => blocked(g)
+  if (answered(a, 'checker')) retry.checker = () => null
+  if (answered(a, 'ruler-review')) retry['ruler-review'] = (p, g) => ({ rulings: [], head: g.head, treeClean: false, dirtyFiles: ['a'] })
+  if (answered(a, 'gate-0')) retry['gate-0'] = (p, g) => ({ ok: false, head: g.head, problems: [], preconditionFailed: 'dirty' })
+  await play({ ...retry, review: () => ({ verdict: 'fail', findings: [finding('P', { planMandated: true })], cannotVerify: [{ item: 'x', check: 'y', kind: 'spec' }] }) })
+  // A declined item goes back to the ruler in each round. A repeated item steps up on round three.
+  await play({ review, 'fixer-r*': (p, g) => ({ ...work(p, g), declined: [{ id: 'quality:P', kind: 'noChangeNeeded', reason: 'already done' }] }) })
+  const repeat = await play({ review, 're-review*': () => null })
+  const rounds = repeat.res.rounds
+  if (answered(a, 'verifyHead')) {
+    for (const stage of ['impl', 'pre', ...Array.from({ length: rounds }, (_, i) => `r${i + 1}`)]) {
+      await play({ ...(stage === 'pre' ? concern : {}), review, 're-review*': () => null, [`verify-head-${stage}`]: () => null })
     }
   }
-  assert.deepEqual([...new Set(misses)].slice(0, 20), [])
-  assert.ok(checked > 300, `only ${checked} calls checked`)
-  for (const l of ['implementer', 'implementer-continue', 'review', 'ruler-concerns', 'ruler-r1', 'checker', 'fixer-pre', 'fixer-r1', 'fixer-r3', 'progress-r1', 're-review-r1', 'gate-0', 'gate-r1', 'verify-head-impl', 'committer', 'committer-check', 'committer-pre', 'committer-r1', 'verify-head-t1', 'reviewer', 'ruler', 'fixer', 're-reviewer', 'verify-head-review', 'verify-head-fix', 'reviewer-gate', 'reviewer-critical']) {
-    assert.ok(seen.has(l), `no run above called ${l}, so the check does not cover it`)
+  // Fresh findings keep the ordinary fixer through round three. Close on each possible gate.
+  for (let r = 1; r <= rounds; r++) {
+    const gate = `gate-r${r}`
+    const over = { review }
+    for (let i = 1; i < r; i++) over[`re-review-r${i}`] = (p) => ({ verdicts: itemIds(p).map((id) => ({ id, verdict: 'ADDRESSED', evidence: 'a:1' })), newFindings: [finding('P')], outOfScope: [] })
+    if (answered(a, gate)) over[gate] = (p, g) => ({ ok: false, head: g.head, problems: [], preconditionFailed: 'dirty' })
+    await play(over)
   }
+}
+
+// Only labels unreachable with these exact args may go uncalled.
+function unreachable(a, r, label) {
+  // Retries and continuation require an answer at the corresponding stop.
+  if (label === 'implementer-continue') return r.labels.includes('implementer') && ![a.answers || []].flat().some((e) => e.at === 'implementer' && e.text)
+  if (label.endsWith('-retry')) {
+    const l = label.slice(0, -6)
+    if (!r.labels.includes(l)) return false
+    if (['implementer', 'checker', 'ruler-review', 'gate-0', 'gate-r1', 'gate-r2', 'gate-r3', 'gate-r4', 'fixer'].includes(l)) return !answered(a, l)
+    if (l === 'reviewer' || a.slices?.some((s) => l === `reviewer-${s.tier}`)) return !answered(a, 'reviewer')
+    if (/^verify-head-(impl|pre|r[1-4]|review|fix)$/.test(l)) return !answered(a, 'verifyHead')
+  }
+  // The four- and five-seat budget-stop fixtures cannot get past the first fix or the pre-review check.
+  if (a.maxAgents <= 5 && !a.answers) {
+    if (['verify-head-pre', 'progress-r1', 'verify-head-r1', 'ruler-r1', 're-review-r1', 'gate-r1'].includes(label)) return true
+    if (a.maxAgents === 4 && ['checker', 'ruler-review', 'fixer-r1', 'progress-pre'].includes(label)) return true
+  }
+  return false
+}
+
+const seat = ({ role, model, effort }, label) => `${role} ${label} ${model}/${effort || '-'}`
+function compareSeats(name, args, roles, calls) {
+  const declared = roles.flatMap((r) => r.labels.map((l) => seat(r, l)))
+  const actual = new Set(calls.map((c) => seat(c, c.label)))
+  assert.equal(new Set(declared).size, declared.length, `${name}: duplicate declaration`)
+  for (const c of actual) assert.ok(declared.includes(c), `${name}: undeclared call ${c}`)
+  for (const r of roles) for (const l of r.labels) {
+    assert.ok(actual.has(seat(r, l)) || unreachable(args, r, l), `${name}: uncalled declaration ${seat(r, l)}`)
+  }
+}
+
+// Compare each child with its own wave group, including groups shared by several task ids.
+function waveGroups(e, parts) {
+  const groups = new Map()
+  const ids = e.args.tasks.map((t) => String(t.task))
+  const foreign = e.args.sddTaskPath && fwdp(e.args.sddTaskPath).toLowerCase() !== `${e.kit?.dir}/sdd-task.js`.toLowerCase()
+  for (const p of parts) {
+    if (p.who === 'the wave') continue
+    const m = /^tasks? (.+) \((sdd-task|task script not known)\)$/.exec(p.who)
+    assert.ok(m && !!p.unknown === !!foreign && !!p.unknown === (m[2] !== 'sdd-task'), `unexpected dispatch part ${p.who}`)
+    for (const id of m[1].split(', ')) {
+      assert.ok(ids.includes(id) && !groups.has(id), `unexpected task group ${id}`)
+      groups.set(id, p)
+    }
+  }
+  assert.equal(groups.size, ids.length, 'missing wave task group')
+  return groups
+}
+
+async function checkDispatch(entries, getDispatch = dispatchOf) {
+  const runs = new Map()
+  function record(e) {
+    const key = JSON.stringify([e.name, e.profile, e.kit, e.args])
+    if (!runs.has(key)) runs.set(key, { ...e, calls: [] })
+    runs.get(key).calls.push(...e.calls)
+  }
+  // A stopped wave may not have reached every child or between-task read.
+  for (const e of entries.slice()) {
+    if (e.name !== 'sdd-wave' || e.children.length === e.args.tasks.length) continue
+    await run(e.mod, e.args, none(), { journal: entries, workflow: async (ref, a) => ({ task: a.task, head: BASE, status: 'complete' }) })
+  }
+  for (const e of entries) {
+    record(e)
+    if (e.name !== 'sdd-wave') continue
+    const dispatch = await getDispatch(e.profile, e.kit)
+    const parts = dispatch(e.name, e.args)
+    dispatchedShape(parts)
+    const groups = waveGroups(e, parts)
+    for (const child of e.children) {
+      const part = groups.get(String(child.args.task))
+      if (part.unknown) {
+        // Only foreign, zero-agent stubs lack a kit declaration. Still check the wave's own calls.
+        assert.equal(child.calls.length, 0, `unknown child called an agent: ${part.who}`)
+        continue
+      }
+      assert.deepEqual(part.roles, dispatch('sdd-task', child.args)[0].roles, `wrong roles for task ${child.args.task}`)
+      const m = await loadText(stamp(wfText('sdd-task.js'), e.profile, e.kit))
+      record({ ...child, mod: m, ...LOADED_AS.get(m) })
+    }
+  }
+  for (const e of runs.values()) {
+    const dispatch = await getDispatch(e.profile, e.kit)
+    const parts = dispatch(e.name, e.args)
+    dispatchedShape(parts)
+    const wave = e.name === 'sdd-wave'
+    const own = wave ? parts.filter((p) => p.who === 'the wave') : parts
+    assert.equal(own.length, wave && e.args.tasks.length === 1 ? 0 : 1)
+    assert.ok(!own.some((p) => p.unknown), `unknown ${e.name}`)
+    const probes = []
+    if (e.name === 'sdd-task') await probeTask(e.mod, e.args, probes)
+    if (e.name === 'branch-review') await probeReview(e.mod, e.args, probes)
+    for (const probe of probes) record(probe)
+    compareSeats(e.name, e.args, own[0]?.roles || [], e.calls)
+  }
+  return [...runs.values()].flatMap((e) => e.calls)
+}
+
+async function mixedWave() {
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const a = waveArgs()
+  a.tasks[1].budget = 'strict'
+  const { res } = await run(w, a, none(), { workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }) })
+  assert.equal(res.status, 'complete')
+  return JOURNAL.at(-1)
+}
+
+async function dispatchCoverage() {
+  await mixedWave()
+  // Answer every precondition so the probes can reach both sides of each retry.
+  const answers = preAnswers('implementer', 'gate-0', 'checker', 'ruler-review', 'verifyHead', 'gate-r1', 'gate-r2', 'gate-r3', 'gate-r4')
+  await run(task, baseArgs({ commit: 'controller', maxRounds: 4, maxAgents: 60, answers }), responder(new Git(), {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: [] }),
+    'committer-check': () => ({ head: BASE, treeClean: true, dirtyFiles: [] }),
+  }))
+  const r = await mod('branch-review.js')
+  for (const slices of [undefined, [{ tier: 'gate', files: ['a.ts'] }, { tier: 'critical', files: ['b.ts'] }]]) {
+    await run(r, reviewArgs({ slices, answers: preAnswers('reviewer', 'fixer', 'verifyHead') }), responder(atHead()))
+  }
+  const calls = await checkDispatch(JOURNAL.slice())
+  assert.ok(calls.length > 300, `only ${calls.length} calls checked`)
+  const seen = new Set(calls.map((c) => c.label))
+  for (const l of ['verify-head-t1', 'implementer-retry', 'checker-retry', 'ruler-review-retry', 'gate-0-retry', 'gate-r4-retry', 'reviewer-retry', 'reviewer-critical-retry', 'fixer-retry', 'committer-pre', 'committer-r4']) {
+    assert.ok(seen.has(l), `no mock reached ${l}`)
+  }
+  for (const role of ['fixer', 'escalatedFixer']) assert.ok(calls.some((c) => c.role === role && c.label === 'fixer-r3'), role)
+}
+scenario('dispatch.mjs: every agent call and declaration agrees per child and role', dispatchCoverage)
+
+scenario('dispatch.mjs: rejects swapped children, wrong roles, unknown parts and surplus labels', async () => {
+  const e = await mixedWave()
+  await checkDispatch([e])
+  const dispatch = await dispatchOf(e.profile, e.kit)
+  const broken = (change) => () => (name, args) => {
+    const parts = dispatch(name, args)
+    if (name === 'sdd-wave') change(parts)
+    return parts
+  }
+  await assert.rejects(checkDispatch([e], broken(([, one, two]) => {
+    [one.roles, two.roles] = [two.roles, one.roles]
+  })), /wrong roles for task 1/)
+  const swapped = structuredClone(e.children)
+  const [one, two] = swapped.map((c) => c.calls.find((x) => x.label === 'implementer'))
+  one.model = two.model
+  await assert.rejects(checkDispatch([{ ...e, children: swapped }]), /undeclared call/)
+  await assert.rejects(checkDispatch([e], broken(([wave]) => { wave.roles[0].role = 'checker' })), /undeclared call/)
+  await assert.rejects(checkDispatch([e], broken((parts) => { parts.push({ who: 'extra', unknown: 'missing', roles: [] }) })), /unexpected dispatch part/)
+  await assert.rejects(checkDispatch([e], broken(([wave]) => { wave.roles[0].labels.push('never-called') })), /uncalled declaration/)
 })
 
 scenario('dispatch.mjs: install writes it beside the workflows, stamped; a wave groups tasks; a foreign task script is unknown', async () => {
@@ -1861,7 +2139,7 @@ scenario('dispatch.mjs: install writes it beside the workflows, stamped; a wave 
 // ---------- run ----------
 let failed = 0
 for (const s of scenarios) {
-  if (ONLY && !s.name.includes(ONLY)) continue
+  if (ONLY && !s.name.includes(ONLY) && !(JOURNAL.length && s.fn === dispatchCoverage)) continue
   try {
     await s.fn()
     console.log(`ok   ${s.name}`)
