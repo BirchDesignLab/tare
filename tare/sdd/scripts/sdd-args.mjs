@@ -115,7 +115,22 @@ export function briefTitle(brief, n) {
 }
 
 const textArg = (v) => (v !== undefined && v.startsWith('@') ? readText(path.resolve(v.slice(1))).replace(/\r\n?/g, '\n').trim() : v)
-const gitDefault = (repo, gitArgs) => execFileSync('git', ['-C', repo, ...gitArgs], { encoding: 'utf8' }).trim()
+const gitDefault = (repo, gitArgs) => {
+  const out = execFileSync('git', ['-C', repo, ...gitArgs], { encoding: 'utf8' })
+  return gitArgs.includes('-z') ? out : out.trim()
+}
+function dirtyTree(repo, git) {
+  // A stat refresh only; another git holding index.lock must not fail the build.
+  try { git(repo, ['update-index', '-q', '--refresh']) } catch {}
+  try {
+    git(repo, ['diff', '--quiet', '--ignore-submodules=none', 'HEAD'])
+    git(repo, ['diff', '--cached', '--quiet', '--ignore-submodules=none'])
+  } catch (e) {
+    if (e.status === 1) return true
+    throw e
+  }
+  return git(repo, ['ls-files', '-u', '-z']) || git(repo, ['ls-files', '--others', '--exclude-standard', '-z'])
+}
 
 // The installed kit folder: --kit, else the kit of the repo's own profile
 // (<sddHome>/profiles/<repo folder>.json; the kit install.mjs put in <repo>/.claude/sdd-kit).
@@ -215,8 +230,7 @@ export function build(o, git = gitDefault) {
   if (o.branch && current !== o.branch) warnings.push(`branch ${o.branch} is not checked out (current: ${current || 'detached'}); the implementer's precondition will fail`)
   const base = o.base || git(repo, ['rev-parse', 'HEAD'])
   if (!/^[0-9a-f]{40}$/.test(base)) throw usage(`build: base must be a full 40-hex sha, got ${base}`)
-  // content changes and untracked files, not git status lines: core.autocrlf lists files with no change
-  if (git(repo, ['diff', '--name-only', 'HEAD']) || git(repo, ['ls-files', '--others', '--exclude-standard'])) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
+  if (dirtyTree(repo, git)) warnings.push('the working tree is not clean; the implementer\'s precondition will fail')
   const slug = path.basename(plan).replace(/\.md$/i, '')
   const sddHome = o.sddHome ? path.resolve(o.sddHome) : defaultSddHome()
   // a linked worktree runs the engine, which wants every folder a run writes to inside the repo: default there

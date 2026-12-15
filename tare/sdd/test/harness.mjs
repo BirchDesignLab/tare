@@ -449,6 +449,17 @@ scenario('commit none: a task that commits nothing completes when git HEAD stays
   assert.equal(d.res.stopped, 'implementer')
   await assert.rejects(() => run(task, baseArgs({ commit: 'sometimes' }), responder(new Git())), /commit must be one of/)
 })
+scenario('no-file results and ledgers say review and gate skipped', async () => {
+  for (const commit of ['none', 'controller']) {
+    const { res } = await run(task, baseArgs({ commit }), responder(new Git(), {
+      implementer: () => seatWork([]),
+      'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }),
+    }))
+    assert.match(res.ledgerLines.at(-1), /review and gate skipped .*nothing to review/)
+    assert.ok(res.ledgerLines.at(-1).includes(res.skipped))
+    assert.doesNotMatch(res.ledgerLines.at(-1), /review clean|gate green/)
+  }
+})
 
 scenario('commit none: a task that moved HEAD anyway goes on to review', async () => {
   const git = new Git()
@@ -457,14 +468,49 @@ scenario('commit none: a task that moved HEAD anyway goes on to review', async (
   assert.ok(labels.includes('review') && labels.includes('gate-0'))
 })
 
+const seatWork = (files, extra = {}) => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files, commitMessage: 'feat: x', ...extra })
+const committed = (g, committedFiles, extra = {}) => ({ committed: true, ...g.commit(), committedFiles, ignored: [], failed: [], problem: '', ...extra })
+
+scenario('controller unions continuation files and reconciles the tree', async () => {
+  const r = await run(task, baseArgs({ commit: 'controller', answers: { at: 'implementer', text: 'finish B' } }), responder(new Git(), {
+    implementer: () => seatWork(['a.ts', 'shared.ts'], { status: 'BLOCKED' }),
+    'implementer-continue': () => seatWork(['shared.ts', 'b.ts']),
+    committer: (p, g) => committed(g, ['a.ts', 'shared.ts', 'b.ts', 'extra.ts']),
+  }))
+  assert.equal(r.res.status, 'complete')
+  const p = r.find('committer').prompt
+  assert.ok(p.includes('a.ts') && p.includes('b.ts') && p.split('shared.ts').length === 2)
+  assert.match(p, /every dirty path.*even if unreported/)
+})
+
+scenario('controller stops on failed or unaccounted paths after a partial commit', async () => {
+  for (const failed of [['b.ts'], [], ['extra.ts']]) {
+    const git = new Git()
+    const r = await run(task, baseArgs({ commit: 'controller' }), responder(git, {
+      implementer: () => seatWork(['a.ts', 'b.ts']),
+      committer: (p, g) => committed(g, ['a.ts'], { failed, problem: 'refused' }),
+    }))
+    assert.equal(r.res.status, 'stopped')
+    assert.equal(r.res.stopped, 'committer')
+    assert.equal(r.res.head, git.head)
+    assert.ok(!r.labels.includes('review'))
+    for (const f of ['b.ts', ...failed]) assert.ok(r.res.questions.some((q) => q.includes(f)))
+  }
+})
+
+scenario('controller matches committed paths spelled another way (./, backslashes)', async () => {
+  const r = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
+    implementer: () => seatWork(['src/a.ts', 'src/b.ts']),
+    committer: (p, g) => committed(g, ['./src/a.ts', 'src\\b.ts']),
+  }))
+  assert.equal(r.res.status, 'complete')
+})
+
 scenario('commit controller: the implementer leaves the work in the tree, a committer commits it, verify-head reads the result', async () => {
   const git = new Git()
   const resp = responder(git, {
     implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: '3/3 passing', concerns: [], questions: [], files: ['src/a.ts', 'src/a.test.ts'], commitMessage: 'feat(task-7): add the widget' }),
-    committer: (p, g) => {
-      const c = g.commit()
-      return { committed: true, sha: c.sha, subject: 'feat(task-7): add the widget', problem: '' }
-    },
+    committer: (p, g) => committed(g, ['src/a.ts', 'src/a.test.ts'], { subject: 'feat(task-7): add the widget' }),
   })
   const { res, labels, find } = await run(task, baseArgs({ commit: 'controller' }), resp)
   assert.equal(res.status, 'complete')
@@ -474,7 +520,7 @@ scenario('commit controller: the implementer leaves the work in the tree, a comm
   const ip = find('implementer').prompt
   assert.ok(/do not run git add or git commit/i.test(ip) && !/Commit only this task's files/.test(ip))
   const cp = find('committer').prompt
-  assert.ok(cp.includes('src/a.ts') && cp.includes('feat(task-7): add the widget') && /git add --/.test(cp))
+  assert.ok(cp.includes('src/a.ts') && cp.includes('feat(task-7): add the widget') && /--literal-pathspecs add --/.test(cp))
   assert.equal(find('committer').model, 'sonnet')
 })
 
@@ -484,10 +530,7 @@ scenario('commit controller: a fixer round also leaves its work in the tree and 
     review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
     implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat(task-7): add the widget' }),
     'fixer-r1': () => ({ status: 'DONE', commits: [], head: git.head, testSummary: 'x', concerns: [], questions: [], declined: [], files: ['src/a.ts', 'src/a.test.ts'], commitMessage: 'fix(task-7): round 1 review findings\n\nQ1' }),
-    'committer*': (p, g) => {
-      const c = g.commit()
-      return { committed: true, sha: c.sha, subject: 'x', problem: '' }
-    },
+    'committer*': (p, g) => committed(g, p.includes('src/a.test.ts') ? ['src/a.ts', 'src/a.test.ts'] : ['src/a.ts']),
   })
   const { res, labels, find } = await run(task, baseArgs({ commit: 'controller' }), resp)
   assert.equal(res.status, 'complete')
@@ -503,12 +546,12 @@ scenario('commit controller: a fixer round also leaves its work in the tree and 
 })
 
 scenario('commit controller: a fixer that declined everything and changed no file gets no committer; a failed fixer commit stops at fixer-r1', async () => {
-  const base = { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }), implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }), 'committer': (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }) }
+  const base = { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }), implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }), 'committer': (p, g) => committed(g, ['src/a.ts']) }
   const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), Object.assign({}, base, { 'fixer-r1': (p, g) => ({ status: 'DONE', commits: [], head: g.head, testSummary: 'x', concerns: [], questions: [], declined: [{ id: 'quality:Q1', kind: 'noChangeNeeded', reason: 'false alarm' }], files: [] }) })))
   assert.ok(!a.labels.includes('committer-r1'))
   const b = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), Object.assign({}, base, {
     'fixer-r1': (p, g) => ({ status: 'DONE', commits: [], head: g.head, testSummary: 'x', concerns: [], questions: [], declined: [], files: ['src/a.ts'], commitMessage: 'fix: x' }),
-    'committer-r1': () => ({ committed: false, sha: '', subject: '', problem: 'index.lock denied' }),
+    'committer-r1': () => ({ committed: false, committedFiles: [], ignored: [], failed: [], sha: '', subject: '', problem: 'index.lock denied' }),
   })))
   assert.equal(b.res.status, 'stopped')
   assert.equal(b.res.stopped, 'fixer-r1')
@@ -525,26 +568,50 @@ scenario('every agent is told a "warning:" line on stderr is not a dirty file', 
   assert.ok(calls.some((c) => c.label === 'gate-0') && calls.some((c) => c.label === 'progress-r1'))
 })
 
-scenario('commit controller: a committer that cannot commit stops at implementer', async () => {
+scenario('commit controller: a committer that cannot commit stops at committer', async () => {
   const work = { status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }
-  const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, committer: () => ({ committed: false, sha: '', subject: '', problem: 'index.lock denied' }) }))
-  assert.equal(a.res.stopped, 'implementer')
+  const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, committer: () => ({ committed: false, committedFiles: [], ignored: [], failed: [], sha: '', subject: '', problem: 'index.lock denied' }) }))
+  assert.equal(a.res.stopped, 'committer')
   assert.ok(a.res.questions.some((q) => /index\.lock denied/.test(q)))
 })
 
-scenario('commit controller: no file to commit and a clean tree completes with no review; a dirty one stops and names "Commit: none"', async () => {
+scenario('controller verifies the dirty head and resumes at committer', async () => {
+  const git = new Git()
+  const cache = new Map()
+  const resp = responder(git, {
+    implementer: () => seatWork([]),
+    'committer-check': (p, g) => {
+      if (p.includes('removed left.ts')) return { head: g.commit().sha, treeClean: true, dirtyFiles: [] }
+      g.commit()
+      return { head: g.head, treeClean: false, dirtyFiles: ['src/left.ts'] }
+    },
+  })
+  const a = waveArgs({ commit: 'controller', tasks: waveArgs().tasks.slice(0, 1) })
+  const w = await stampedMod('sdd-wave.js', TS, KITDIR)
+  const t = await stampedMod('sdd-task.js', TS, KITDIR)
+  const opt = { cache, git, workflow: nest({ [`${KITDIR}/sdd-task.js`]: t }) }
+  const dirty = await run(w, a, resp, opt)
+  assert.equal(dirty.res.tasks[0].head, sha(1))
+  assert.ok(dirty.labels.includes('verify-head-impl'))
+  assert.equal(dirty.res.stop.stopPoint, 'committer')
+  assert.ok(dirty.res.stop.questions.some((q) => q.includes('src/left.ts') && !q.includes('Commit: none')))
+  const reply = { at: dirty.res.stop.stopPoint, text: 'removed left.ts' }
+  const b = await run(w, { ...a, answers: { 1: [reply] } }, resp, opt)
+  assert.ok(b.find('implementer').cached && !b.find('committer-check').cached)
+  assert.ok(b.find('committer-check').prompt.includes(reply.text))
+  assert.equal(b.res.status, 'complete')
+  assert.equal(b.res.tasks[0].head, sha(2))
+  assert.ok(b.labels.includes('review') && !b.find('verify-head-impl').cached)
+})
+
+scenario('commit controller: no file to commit and a clean tree completes with no review', async () => {
   const work = { status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: [], commitMessage: '' }
   const clean = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, 'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }) }))
   assert.equal(clean.res.status, 'complete')
   assert.equal(clean.res.head, BASE)
   assert.deepEqual(clean.labels, ['implementer', 'committer-check', 'verify-head-impl'])
-  assert.ok(/git diff --quiet HEAD/.test(clean.find('committer-check').prompt) && /Change nothing/.test(clean.find('committer-check').prompt))
+  assert.ok(/git diff --quiet --ignore-submodules=none HEAD/.test(clean.find('committer-check').prompt) && /Change nothing/.test(clean.find('committer-check').prompt))
   assert.equal(clean.find('committer-check').model, 'sonnet')
-  const dirty = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, 'committer-check': (p, g) => ({ head: g.head, treeClean: false, dirtyFiles: ['src/left.ts'] }) }))
-  assert.equal(dirty.res.status, 'stopped')
-  assert.equal(dirty.res.stopped, 'implementer')
-  assert.ok(dirty.res.questions.some((q) => q.includes('src/left.ts') && q.includes('"Commit: none"')))
-  assert.ok(!dirty.labels.includes('review'))
   // a hard concern on a task with nothing to commit is still a controller decision
   const hard = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => Object.assign({}, work, { concerns: [{ kind: 'correctness', text: 'unsure' }] }), 'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }) }))
   assert.equal(hard.res.stopped, 'implementer')
@@ -553,20 +620,71 @@ scenario('commit controller: no file to commit and a clean tree completes with n
   assert.ok(plain.res.questions.some((q) => q.includes('"Commit: none"')))
 })
 
+scenario('controller checks all-ignored work and retries refused batches individually', async () => {
+  const ignored = ['dist/ignored.js']
+  const r = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
+    implementer: () => seatWork(ignored),
+    committer: () => ({ committed: false, sha: '', subject: '', problem: 'nothing to stage', committedFiles: [], ignored, failed: [] }),
+    'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }),
+  }))
+  assert.equal(r.res.status, 'complete')
+  assert.deepEqual(r.labels, ['implementer', 'committer', 'committer-check', 'verify-head-impl'])
+  assert.ok(r.res.concerns.some((c) => c.text.includes(ignored[0])))
+  assert.match(r.find('committer').prompt, /Retry each path individually/)
+  const failed = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
+    implementer: () => seatWork(ignored),
+    committer: () => ({ committed: false, sha: '', subject: '', problem: 'refused', committedFiles: [], ignored, failed: ['extra.ts'] }),
+  }))
+  assert.ok(failed.res.questions.some((q) => q.includes('extra.ts')))
+  assert.ok(!failed.labels.includes('committer-check'))
+})
+
+scenario('controller uses literal NUL pathspecs and rejects unsafe paths', async () => {
+  const files = ['src/$(echo x)`x`.ts', ':!src/*', 'a "quote".ts']
+  const play = (paths) => run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
+    implementer: () => seatWork(paths), committer: (p, g) => committed(g, paths),
+  }))
+  const r = await play(files)
+  assert.equal(r.res.status, 'complete')
+  const p = r.find('committer').prompt
+  for (const s of [JSON.stringify(files), 'C:/w/scratch/p-t7/committer/paths.nul', 'Prefix each path with ./', 'git check-ignore --stdin -z', '--literal-pathspecs add --pathspec-from-file=<f> --pathspec-file-nul']) assert.ok(p.includes(s), s)
+  for (const bad of ['a\0b', 'a\nb', 'a\rb', 'C:\\repo\\a', '/tmp/a', '\\\\host\\a', '../a', 'src/../../x', '.']) {
+    const b = await play(['a.ts', bad])
+    assert.equal(b.res.status, 'stopped', bad)
+    assert.ok(!b.labels.includes('committer') && b.res.questions.some((q) => q.includes(JSON.stringify(bad))))
+  }
+})
+
+scenario('controller canonicalizes run files before staging', async () => {
+  const args = baseArgs({ commit: 'controller', workDir: 'C:/repo/sandbox/sdd/run', scratchRoot: 'tmp/scratch', reportPath: 'reports/report.md', briefPath: 'C:/repo/brief.md', argsFile: 'args.json' })
+  const files = ['src/../SANDBOX/sdd/run/log.md', '././tmp\\scratch//x', 'src/../reports/report.md', '././BRIEF.md', 'dir/../args.json', 'SRC/a.ts', './src/./a.ts']
+  const r = await run(task, args, responder(new Git(), {
+    implementer: () => seatWork(files), committer: (p, g) => committed(g, ['src/a.ts']),
+  }))
+  assert.equal(r.res.status, 'complete')
+  assert.ok(r.find('committer').prompt.includes('Reported paths (JSON data only): ["src/a.ts"]'))
+  const posix = await run(task, { ...args, repoDir: '/repo', briefPath: '/repo/brief.md' }, responder(new Git(), {
+    implementer: () => seatWork(['brief.md', 'BRIEF.md']), committer: (p, g) => committed(g, ['BRIEF.md']),
+  }))
+  assert.equal(posix.res.status, 'complete')
+  assert.ok(posix.find('committer').prompt.includes('Reported paths (JSON data only): ["BRIEF.md"]'))
+})
+
 scenario('commit controller: the committer never gets the run\'s own files, leaves out what git ignores and commits what it can stage', async () => {
   const args = baseArgs({ commit: 'controller', workDir: 'C:/repo/sandbox/sdd/p-1', scratchRoot: 'C:/repo/sandbox/sdd/p-1/scratch', reportPath: 'C:/repo/sandbox/sdd/p-1/p-t7-report.md' })
-  const files = ['sandbox/sdd/p-1/p-t7-report.md', 'C:\\repo\\sandbox\\sdd\\p-1\\scratch\\x.txt', 'src/a.ts', 'dist/out.js']
+  const files = ['sandbox/sdd/p-1/p-t7-report.md', 'sandbox\\sdd\\p-1\\scratch\\x.txt', 'src/a.ts', 'dist/out.js']
   const git = new Git()
   const r = await run(task, args, responder(git, {
     implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files, commitMessage: 'feat: x' }),
-    committer: (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'feat: x', problem: 'left out dist/out.js (ignored)', ignored: ['dist/out.js'] }),
+    committer: (p, g) => committed(g, ['src/a.ts'], { ignored: ['dist/out.js'] }),
   }))
   assert.equal(r.res.status, 'complete')
   const cp = r.find('committer').prompt
   assert.ok(cp.includes('"src/a.ts"') && cp.includes('"dist/out.js"'))
   assert.ok(!cp.includes('p-t7-report.md') && !cp.includes('x.txt'), 'the run\'s own files are never handed to the committer')
-  assert.ok(/git check-ignore --/.test(cp) && /never git add -f/.test(cp) && /go on with the paths it staged/.test(cp))
+  assert.ok(/git check-ignore --/.test(cp) && /never git add -f/.test(cp))
   assert.ok(r.logs.some((l) => /left out 2 of the run's own file/.test(l)) && r.logs.some((l) => /git ignores dist\/out\.js/.test(l)))
+  assert.ok(r.res.concerns.some((c) => c.text.includes('dist/out.js')))
   assert.ok(/never your report/.test(r.find('implementer').prompt))
   // only the run's own files listed: nothing to commit, the tree check decides
   const only = await run(task, args, responder(new Git(), {
@@ -577,32 +695,43 @@ scenario('commit controller: the committer never gets the run\'s own files, leav
   assert.ok(!only.labels.includes('committer'))
 })
 
-scenario('a clean tree is no content change and no untracked file, not an empty git status, in every check', async () => {
+scenario('clean tree checks the index, worktree, submodules and untracked files', async () => {
   const { calls } = await run(task, baseArgs(), responder(new Git(), {
-    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    review: () => ({ verdict: 'fail', findings: [finding('Q1', { planMandated: true })], cannotVerify: [{ item: 'expiry', check: 'run test', kind: 'spec' }] }),
   }))
-  for (const l of ['implementer', 'gate-0', 'progress-r1', 'gate-r1']) {
-    const c = calls.find((x) => x.label === l)
-    assert.ok(c, `${l} ran`)
-    assert.ok(c.prompt.includes('git diff --quiet HEAD') && c.prompt.includes('git ls-files --others --exclude-standard'), `${l} lacks the content check`)
-    assert.ok(!c.prompt.includes('git status --porcelain'), `${l} still counts git status lines`)
+  const b = await run(await mod('branch-review.js'), reviewArgs(), responder(atHead(), { reviewer: fixesWith(bfinding('Q1')) }))
+  for (const [agents, labels] of [[calls, ['implementer', 'gate-0', 'checker', 'ruler-review', 'progress-r1', 'gate-r1']], [b.calls, ['reviewer', 'fixer', 'progress']]]) {
+    for (const label of labels) {
+      const p = agents.find((c) => c.label === label).prompt
+      for (const cmd of ['git update-index -q --refresh', 'git diff --quiet --ignore-submodules=none HEAD', 'git diff --cached --quiet --ignore-submodules=none', 'git ls-files -u', 'git ls-files --others --exclude-standard', 'git diff --name-only HEAD', 'git diff --cached --name-only', 'line-ending restat']) {
+        assert.ok(p.includes(cmd), `${label} lacks ${cmd}`)
+      }
+      assert.ok(!p.includes('git status --porcelain'))
+    }
   }
-  const r = await mod('branch-review.js')
-  const b = await run(r, reviewArgs(), responder(atHead()))
-  const p = b.find('reviewer').prompt
-  assert.ok(p.includes('git diff --quiet HEAD') && !p.includes('git status --porcelain'))
+})
+
+scenario('timeoutMin: none leaves work in the tree without a commit deadline', async () => {
+  const r = await run(task, baseArgs({ commit: 'none', timeoutMin: 20 }), responder(new Git(), { implementer: () => seatWork([]) }))
+  const p = r.find('implementer').prompt
+  assert.match(p, /20 minutes in all.*Leave the work in the tree.*done.*unfinished/)
+  assert.doesNotMatch(p, /Time:.*commit/i)
 })
 
 scenario('timeoutMin: the implementer, continue and fixer prompts say the seat\'s time limit; no limit, no line; a bad one throws', async () => {
-  const { find } = await run(task, baseArgs({ timeoutMin: 45 }), responder(new Git(), { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }) }))
-  for (const l of ['implementer', 'fixer-r1']) {
+  const { find } = await run(task, baseArgs({ timeoutMin: 45, answers: { at: 'implementer', text: 'continue' } }), responder(new Git(), {
+    implementer: () => seatWork([], { status: 'NEEDS_CONTEXT' }),
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+  }))
+  for (const l of ['implementer', 'implementer-continue', 'fixer-r1']) {
+    assert.ok(find(l), `${l} did not run`)
     const p = find(l).prompt
     assert.ok(p.includes('your seat has 45 minutes in all') && /commit and write your report with at least a tenth/.test(p), `${l} lacks the time line`)
   }
   for (const l of ['review', 'gate-0', 'progress-r1']) assert.ok(!find(l).prompt.includes('minutes in all'), `${l} is not a build or fix seat`)
   const c = await run(task, baseArgs({ timeoutMin: 30, commit: 'controller' }), responder(new Git(), {
     implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }),
-    committer: (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
+    committer: (p, g) => committed(g, ['src/a.ts']),
   }))
   assert.ok(/30 minutes in all.*left in the tree and reported/.test(c.find('implementer').prompt))
   const none = await run(task, baseArgs(), responder(new Git()))
@@ -937,7 +1066,13 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   install({ profile: JSON.stringify(Object.assign({}, DOTNET, { globalConstraints: undefined })), to: kitDir })
   const plan = path.join(TMP, 'plan2.md')
   fs.writeFileSync(plan, PLAN)
-  const dirty = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'diff --name-only HEAD': 'a.cs' })[a.join(' ')]
+  const fakeGit = (change, seen = []) => (repo, a) => {
+    const cmd = a.join(' ')
+    seen.push(cmd)
+    if (cmd === change && a[0] === 'diff') throw Object.assign(new Error('dirty'), { status: 1 })
+    return cmd === change ? ' \0' : ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'status --porcelain': ' M a.cs' })[cmd]
+  }
+  const dirty = fakeGit('diff --quiet --ignore-submodules=none HEAD')
   const o = { kit: kitDir, plan, task: '1,2', repo: TMP, workDir: path.join(TMP, 'work2'), globalConstraints: 'TDD.' }
   assert.throws(() => build(Object.assign({}, o, { kit: TMP }), dirty), /has no sdd-kit.json/)
   assert.throws(() => build(Object.assign({}, o, { globalConstraints: undefined }), dirty), /no global constraints/)
@@ -951,11 +1086,14 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   assert.equal(r.tasks.length, 2)
   assert.ok(r.warnings.some((w) => /not clean/.test(w)) && r.warnings.some((w) => /only task 1 can launch/.test(w)))
   assert.equal(r.budget, 'lean')
-  const untracked = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'ls-files --others --exclude-standard': 'new.cs' })[a.join(' ')]
-  assert.ok(build(Object.assign({}, o, { workDir: path.join(TMP, 'work2u') }), untracked).warnings.some((w) => /not clean/.test(w)))
-  // core.autocrlf: git status lists a file git diff shows no change for; that is not dirty
-  const statOnly = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'status --porcelain': ' M a.cs', 'diff --name-only HEAD': '', 'ls-files --others --exclude-standard': '' })[a.join(' ')]
-  assert.ok(!build(Object.assign({}, o, { workDir: path.join(TMP, 'work2s') }), statOnly).warnings.some((w) => /not clean/.test(w)))
+  const checks = ['update-index -q --refresh', 'diff --quiet --ignore-submodules=none HEAD', 'diff --cached --quiet --ignore-submodules=none', 'ls-files -u -z', 'ls-files --others --exclude-standard -z']
+  for (const cmd of checks.slice(2)) assert.ok(build(o, fakeGit(cmd)).warnings.some((w) => /not clean/.test(w)), cmd)
+  const seen = []
+  assert.ok(!build(o, fakeGit('', seen)).warnings.some((w) => /not clean/.test(w)))
+  assert.deepEqual(seen.filter((c) => checks.includes(c)), checks)
+  // A refresh that fails (another git holds index.lock) does not fail the build.
+  const locked = (r, a) => { if (a[0] === 'update-index') throw Object.assign(new Error('index.lock'), { status: 128 }); return fakeGit('')(r, a) }
+  assert.ok(!build(o, locked).warnings.some((w) => /not clean/.test(w)))
 })
 
 scenario('build: two plans with one file name, two clones with one folder name, and two labels never share work files', () => {
@@ -1313,6 +1451,31 @@ scenario('review: artifact from profile.review.artifactDir: the path comes from 
   await assert.rejects(run(r, reviewArgs({ profile, branch: 'feat/../x' }), none()), /not a plain branch name/)
   await assert.rejects(run(r, reviewArgs({ artifactPath: '../x.md' }), none()), /plain repo-relative path/)
   await assert.rejects(run(r, reviewArgs({ artifactPath: 'C:/x.md' }), none()), /plain repo-relative path/)
+})
+
+scenario('branch-review forwards fixer concerns and blocks unresolved or unfinished work', async () => {
+  const r = await mod('branch-review.js')
+  const play = (concern, resolve = false) => run(r, reviewArgs({ timeoutMin: 40, artifactPath: 'docs/r.md' }), responder(atHead(), {
+    reviewer: fixesWith(bfinding('Q1')),
+    fixer: (p, g) => ({ status: 'DONE_WITH_CONCERNS', commits: [g.commit()], head: g.head, testSummary: 'ok', concerns: [concern], questions: [] }),
+    're-reviewer': (p, g) => ({
+      verdict: 'approve', reviewedSha: g.head, artifactWritten: true, acceptedStands: [], newFindings: [],
+      verdicts: (resolve ? itemIds(p) : ['Q1']).map((id) => ({ id, verdict: 'ADDRESSED', evidence: 'a.ts:1' })),
+    }),
+  }))
+  const doubt = { kind: 'correctness', text: 'race on close', unfinished: false }
+  for (const c of [doubt, { kind: 'observation', text: 'unfinished migration', unfinished: false }, { kind: 'observation', text: 'check B outstanding', unfinished: true }]) {
+    const b = await play(c, c !== doubt)
+    assert.equal(b.res.verdict, 'fixes')
+    assert.ok(!b.res.artifactWritten && b.res.strayArtifact)
+    assert.ok(b.find('re-reviewer').prompt.includes(c.text))
+    assert.deepEqual(b.res.concerns, [c])
+    assert.ok(b.res.residual.some((f) => f.severity === 'important' && f.summary.includes(c.text)))
+  }
+  assert.equal((await play(doubt, true)).res.verdict, 'approve')
+  const note = await play({ kind: 'observation', text: 'minor naming nit', unfinished: false })
+  assert.equal(note.res.verdict, 'approve')
+  assert.ok(note.find('re-reviewer').prompt.includes('minor naming nit'))
 })
 
 scenario('review: one fix pass: fixer, progress, verify-head-fix, re-reviewer; profile commands and guards in the prompts', async () => {
@@ -1921,7 +2084,7 @@ async function probeTask(m, a, journal) {
     git.head = a.implemented?.head || a.base
     return run(m, a, responder(git, {
       'implementer*': work,
-      'committer*': (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'x', problem: '' }),
+      'committer*': (p, g) => committed(g, ['src/a.ts']),
       ...over,
       'fixer*': work,
     }), { allowHot: true, journal })

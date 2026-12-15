@@ -205,8 +205,9 @@ function checkAnswers(c) {
   list.forEach((e, i) => {
     const at = e?.at
     const key = `${where}[${i}]`
-    if (!/^(implementer|ruler-concerns|fixer-pre|review|ruler-review|fixer-r[1-9]\d*|gate-0|gate-r[1-9]\d*|budget|precondition(:(implementer|checker|ruler-review|verifyHead|gate-0|gate-r[1-9]\d*))?)$/.test(at)) fail(`${key}.at is not a stop point`)
+    if (!/^(implementer|committer|ruler-concerns|fixer-pre|review|ruler-review|fixer-r[1-9]\d*|gate-0|gate-r[1-9]\d*|budget|precondition(:(implementer|checker|ruler-review|verifyHead|gate-0|gate-r[1-9]\d*))?)$/.test(at)) fail(`${key}.at is not a stop point`)
     if (c.implemented && ['implementer', 'precondition:implementer'].includes(at)) fail(`${key} cannot apply with implemented`)
+    if (at === 'committer' && c.commit !== 'controller') fail(`${key} needs commit "controller"`)
     const decisions = Array.isArray(e.decisions) ? e.decisions : []
     if (!nonEmpty(e.text) && !decisions.length) fail(`${key} needs text or decisions`)
     if (e.noCode !== undefined && e.noCode !== false && !(e.noCode === true && /^fixer-r/.test(at) && nonEmpty(e.text))) fail(`${key}.noCode needs a fixer round and text`)

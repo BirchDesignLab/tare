@@ -47,7 +47,7 @@ export const meta = {
  * strictest slice budget > profile.review.budget > profile.budget > standard.
  *
  * Returns { verdict: "approve" | "fixes", reviewedSha, artifactWritten, artifactPath, findings,
- * residual, answers, declined, rulings, supersededRulings, fixCommits?, strayArtifact?,
+ * residual, concerns, answers, declined, rulings, supersededRulings, fixCommits?, strayArtifact?,
  * answersUnconsumed?, stopped?, stopPoint?, problem?, escalated?, questions? }.
  * Shas come only from verifyHead (Haiku: git rev-parse and git cat-file), never from a reviewer,
  * fixer or progress checker field; a reported sha that differs is logged.
@@ -397,7 +397,7 @@ const WORK = {
     commits: COMMITS,
     head: { type: 'string' },
     testSummary: { type: 'string' },
-    concerns: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['planVsSpec', 'correctness', 'observation'] }, text: { type: 'string' } }, required: ['kind', 'text'] } },
+    concerns: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['planVsSpec', 'correctness', 'observation'] }, text: { type: 'string' }, unfinished: { type: 'boolean', description: 'true for any unfinished work, including checks left undone' } }, required: ['kind', 'text', 'unfinished'] } },
     questions: { type: 'array', items: { type: 'string' } },
     preconditionFailed: { type: 'string', description: 'set (with what you found) only when the stated precondition does not hold; then change nothing' },
   },
@@ -451,10 +451,8 @@ const HOUSE = [
   '- Commit nothing unless this prompt says to commit.',
   `- ${NO_REMOTE}`,
 ].join('\n')
-// A clean tree is no content change against HEAD and no untracked file, not an empty git status: with
-// core.autocrlf, git status lists files git diff shows nothing for (sdd-task has the same rule).
-const CLEAN = 'git diff --quiet HEAD exits 0 and git ls-files --others --exclude-standard prints nothing (a path git status lists that git diff HEAD shows no change for, such as a line-ending restat, is not dirty)'
-const DIRTY_FILES = 'each path git diff --name-only HEAD or git ls-files --others --exclude-standard prints'
+const CLEAN = 'first run git update-index -q --refresh (stat cache only), then git diff --quiet --ignore-submodules=none HEAD and git diff --cached --quiet --ignore-submodules=none must both exit 0, and git ls-files -u and git ls-files --others --exclude-standard must both print nothing (a path git status lists but these checks show no change for, such as a line-ending restat, is not dirty)'
+const DIRTY_FILES = 'the union of paths from git diff --name-only HEAD --ignore-submodules=none, git diff --cached --name-only --ignore-submodules=none, git ls-files -u (paths only) and git ls-files --others --exclude-standard'
 const READONLY = 'Your review is read-only on this checkout: never change the working tree, the index, HEAD or any branch. For another revision use a separate worktree under your scratch directory. You write only your report file, your scratch directory, and (when this prompt allows it) the artifact.'
 const GUARDED_RULE = nonEmpty(TIER_CFG.rulerRule)
   ? TIER_CFG.rulerRule
@@ -514,7 +512,7 @@ function catFileCommand(rev) {
 }
 
 // ---------- rulings: one in force per item; controller > ruler, later > earlier ----------
-const state = { rulings: new Map(), superseded: [], fixCommits: [], answers: [], declined: [] }
+const state = { rulings: new Map(), superseded: [], fixCommits: [], concerns: [], answers: [], declined: [] }
 const blocking = (f) => f.severity === 'critical' || f.severity === 'important'
 const inForce = () => [...state.rulings.values()]
 function setRuling(rec) {
@@ -597,7 +595,7 @@ async function verifyHead(agentSha, label, rev, own = null) {
   return { head, differs }
 }
 function done(extra) {
-  const out = Object.assign({ artifactPath: ARTIFACT || null, answers: state.answers, declined: state.declined, rulings: inForce(), supersededRulings: state.superseded }, extra)
+  const out = Object.assign({ artifactPath: ARTIFACT || null, answers: state.answers, concerns: state.concerns, declined: state.declined, rulings: inForce(), supersededRulings: state.superseded }, extra)
   if (ANSWERS) {
     const unused = [...CONTROLLER.keys()].filter((k) => !ANSWERS.decisionsUsed.has(k))
     if (unused.length) log(`answers: decision(s) matched no finding and were not applied: ${unused.join(', ')}`)
@@ -890,7 +888,7 @@ if (mustFix.length || minors.length) {
     `Commit only the files you changed (git add <paths>, never git add -A), message "fix: branch review findings for ${prLabel()}", body listing the finding ids. End the message with the attribution trailer your session's system reminder gives; if none, use:\n${trailerText}`,
     GIT,
     HOUSE,
-    'Use BLOCKED or NEEDS_CONTEXT with questions only when you cannot proceed at all.',
+    'Report any unfinished work in concerns with unfinished true regardless of kind. Use correctness for doubts about the fix. Use BLOCKED or NEEDS_CONTEXT with questions only when you cannot proceed at all.',
   ].filter(Boolean).join('\n')
   let fx = await agent(fixPrompt, { label: 'fixer', phase: 'Fix', schema: WORK, ...role('fixer') })
   const fixPre = fx && fx.preconditionFailed ? preconditionAnswers('fixer') : ''
@@ -898,6 +896,7 @@ if (mustFix.length || minors.length) {
     log(`fix: cached precondition failure (${fx.preconditionFailed}); retrying the fixer with the controller answer`)
     fx = await agent(`${fixPrompt}\n\n${fixPre}`, { label: 'fixer-retry', phase: 'Fix', schema: WORK, ...role('fixer') })
   }
+  if (fx) state.concerns = fx.concerns
   if (fx && fx.preconditionFailed) {
     log(`fix: precondition failed: ${fx.preconditionFailed}; stopping, never a finding`)
     return done({ verdict: 'fixes', reviewedSha: review.reviewedSha, artifactWritten: false, stopped: 'precondition', stopPoint: 'precondition:fixer', problem: `fixer: ${fx.preconditionFailed}`, findings: review.findings, residual: toFix, strayArtifact: stray ? ARTIFACT : undefined })
@@ -911,7 +910,7 @@ if (mustFix.length || minors.length) {
       `Check the fix pass on ${prLabel()} in ${REPO}. Fix base: ${review.reviewedSha}. ${GIT}`,
       'Checks (one line per failure in problems; ok only with none):',
       `1. New commits: git log --oneline ${review.reviewedSha}..HEAD is not empty; list them in newCommits (full sha, subject).`,
-      `2. Working tree clean: ${CLEAN}${ARTIFACT ? ' (the artifact, if present and untracked, is allowed; name it)' : ''}.`,
+      `2. Working tree clean: ${CLEAN}${ARTIFACT ? ' (the artifact, if present and untracked, is allowed; name it)' : ''}. If dirty, name ${DIRTY_FILES}.`,
       `3. No ${SKIP_WHAT} added in git diff ${review.reviewedSha}..HEAD.`,
       `4. No ${TEST_FILES} deleted or emptied (git diff --diff-filter=D --name-only and --numstat ${review.reviewedSha}..HEAD).`,
       `5. No change to ${GUARD_WHAT} and no new ${SUPPRESS_WHAT} in git diff ${review.reviewedSha}..HEAD, unless a finding's ruled fix asks for it.`,
@@ -947,12 +946,16 @@ if (mustFix.length || minors.length) {
 // ================= 4. One re-review =================
 phase('Re-review')
 const controllerFinal = new Set(inForce().filter((r) => r.source === 'controller' && r.decision !== 'fix').map((r) => r.item))
+const concernFindings = state.concerns.map((c, i) => {
+  const unfinished = c.unfinished || /\b(unfinished|incomplete|not (?:done|finished|completed)|ran out of time|timed out)\b/i.test(c.text)
+  return { id: `fixer-concern-${i + 1}`, severity: unfinished || c.kind !== 'observation' ? 'important' : 'minor', file: '', line: '', summary: `fixer ${c.kind}${unfinished ? ' (unfinished)' : ''}: ${c.text}`, fix: 'resolve the fixer concern', planMandated: false, contests: '', unfinished }
+})
 const underVerification = review.findings
   .map((f) => {
     const r = state.rulings.get(f.id)
     return Object.assign({}, f, { ruled: r ? `${r.decision}${r.source === 'controller' ? ' by the controller, final' : ''}` : '' })
   })
-  .concat(progressFindings)
+  .concat(progressFindings, concernFindings)
 const rr = await agent(
   [
     `You are the fresh re-reviewer for ${prLabel()}. The first review is ${REVIEW_FILE_REF}; its findings are below with any ruling, followed by progress-check findings. ${fixHead === review.reviewedSha ? 'There was no fix diff: confirm each ruled item and the head.' : `A single fix pass produced ${review.reviewedSha}..${fixHead}; the fix report is ${FIX_REPORT}.`}`,
@@ -960,6 +963,7 @@ const rr = await agent(
     '',
     'Findings (verdict every one, including progress-*):',
     underVerification.map((f) => `- [${f.id}] ${f.severity.toUpperCase()} ${f.file}${f.line ? ':' + f.line : ''}: ${f.summary}${f.ruled ? ` (ruled ${f.ruled})` : ''}`).join('\n'),
+    concernFindings.length ? 'Verdict every fixer-concern-* with file:line evidence. Only ADDRESSED with evidence resolves a correctness or plan concern. Unfinished work always needs controller action: return fixes and write no artifact.' : '',
     rulingsText(),
     answersFor(5),
     '',
@@ -979,15 +983,21 @@ const rr = await agent(
 
 if (!rr) {
   log('re-review: re-reviewer returned null; returning the fixed-but-unreviewed state')
-  return done({ verdict: 'fixes', reviewedSha: fixHead, artifactWritten: false, stopped: 're-review', findings: review.findings, residual: toFix.concat(progressFindings), fixCommits: state.fixCommits, strayArtifact: stray ? ARTIFACT : undefined })
+  return done({ verdict: 'fixes', reviewedSha: fixHead, artifactWritten: false, stopped: 're-review', findings: review.findings, residual: toFix.concat(progressFindings, concernFindings), fixCommits: state.fixCommits, strayArtifact: stray ? ARTIFACT : undefined })
 }
 const vmap = new Map(rr.verdicts.map((v) => [v.id.replace(/^\[|\]$/g, '').trim(), v]))
 const accepted = new Map(rr.acceptedStands.map((a) => [a.id.replace(/^\[|\]$/g, '').trim(), a.rulingId]))
 const standsRuled = new Set(inForce().filter((r) => r.decision === 'stands' || r.decision === 'verified').map((r) => r.item))
 const residual = []
 for (const f of underVerification) {
-  if (controllerFinal.has(f.id)) continue
   const v = vmap.get(f.id)
+  if (concernFindings.includes(f)) {
+    if (f.unfinished || (blocking(f) && !(v && v.verdict === 'ADDRESSED' && v.evidence.trim()))) {
+      residual.push(Object.assign({}, f, { reReview: f.unfinished ? 'unfinished work' : 'unresolved fixer concern' }))
+    }
+    continue
+  }
+  if (controllerFinal.has(f.id)) continue
   if (v && v.verdict === 'ADDRESSED') continue
   if (v && v.verdict === 'STANDS') {
     if (f.severity === 'minor') continue
