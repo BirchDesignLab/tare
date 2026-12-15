@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.3] 2026-12-14: the sdd kit says which roles it calls
+
+### Added
+
+- sdd `install.mjs` (repo and `--to` installs) writes `dispatch.mjs` beside the stamped workflows: `dispatch(name, args)` returns each workflow's roles, every label it may pass `agent()`, and the model and effort it resolves from the stamped profile and the args; a wave is one part for its own calls and a part per group of tasks with the same roles. onetool's engine believes it over its own per-version table, so a new kit version shows every seat without an engine change. The harness checks every agent call of its mock runs against it.
+
 ## [1.7.2] 2026-12-14: sdd fixes from real waves: named tasks, nothing to commit, ignored paths, line-ending restats
 
 ### Fixed

@@ -25,6 +25,10 @@
 // Each target gets the stamped workflows (LF endings, the profile and kit inlined as literals:
 // workflow scripts cannot read files), profile.json (the profile as given) and sdd-kit.json (kit
 // version, profile name, the absolute scriptPath of each workflow). Re-running overwrites them.
+// The default and --to targets also get dispatch.mjs, stamped the same way: dispatch(name, args) says which
+// roles each workflow calls, under which labels, on which model and effort (onetool's engine reads it
+// to show every seat before a paid run). --repo and --user write into a folder the runtime scans for
+// workflows, so they get none.
 // Every workflow is stamped (sdd-task, sdd-wave, branch-review); sdd-wave nests sdd-task by the
 // absolute path KIT.dir/sdd-task.js. --sdd-home moves ~/.claude/sdd (profiles and run folders).
 // Prints the absolute scriptPath to launch. Exit codes: 0 installed, 2 usage or a bad profile.
@@ -35,6 +39,7 @@ import { pathToFileURL } from 'node:url'
 import { KIT_DIR, WORKFLOW_FILES, checkProfile, defaultSddHome, fwd, kitVersion, loadProfile, localKitDir, readText, repoProfile, stamp, userKitFile, userWorkflowsDir } from './lib/profile.mjs'
 
 const GITATTR_LINE = '.claude/workflows/** text eol=lf'
+export const DISPATCH_FILE = 'dispatch.mjs'
 const EXCLUDE_LINES = [['# sdd-kit: the stamped workflows (install.mjs)', '/.claude/sdd-kit/'], ['# sdd-kit: the default work folder of a worktree run (install.mjs)', '/sandbox/sdd/']]
 
 export function targetDir(opts) {
@@ -70,6 +75,7 @@ export function install(opts) {
     const kit = { version, profile: profile.name || 'default', dir: fwd(dir) }
     writes.push([dest, stamp(readText(path.join(KIT_DIR, 'workflows', f)), profile, kit)])
   }
+  if (!opts.repo) writes.push([path.join(dir, DISPATCH_FILE), stamp(readText(path.join(KIT_DIR, 'scripts', DISPATCH_FILE)), profile, { version, profile: profile.name || 'default', dir: fwd(dir) })])
   writes.push([path.join(dir, 'profile.json'), `${JSON.stringify(profile, null, 2)}\n`])
   writes.push([path.join(dir, 'sdd-kit.json'), `${JSON.stringify({ version, profile: profile.name || 'default', scriptPaths }, null, 2)}\n`])
   if (opts.repo) {
