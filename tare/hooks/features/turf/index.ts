@@ -60,6 +60,12 @@ function treeAt($: Engine, dir: string): Promise<string | null> {
   return t
 }
 
+/** The work tree a file inside `t`'s folder belongs to: its folder's top level (a nested worktree), else `t`. */
+async function fileTree($: Engine, t: string, file: string): Promise<string> {
+  const dir = slash(file).replace(/\/[^/]*$/, '')
+  return (await treeAt($, dir)) ?? t
+}
+
 /** The folder the session runs in now (a cd moves it), else the one it started in. */
 async function hereDir($: Engine): Promise<string | null> {
   try {
@@ -101,7 +107,7 @@ function once(key: string, line: string): Decision {
 }
 
 async function decidePath($: Engine, h: Hit, now: number, isShell: boolean): Promise<Decision> {
-  const key = `path:${h.rel.toLowerCase()}`
+  const key = `path:${(h.peer.tree ?? '').toLowerCase()}:${h.rel.toLowerCase()}`
   if (cfg.edits === 'note' || passed.has(key)) return once(key, P.pathNote(h, now))
   const pick = await askPerson($, P.pathQuestion(h, now), [SKIP, ANYWAY])
   if (pick === ANYWAY) {
@@ -144,9 +150,12 @@ async function check($: Engine, e: ToolCallInput): Promise<Decision> {
   const now = await $.clock.now()
   if (EDITS.has(e.tool)) {
     const file = pathOf(e)
-    const rel = cfg.edits === 'off' || file === undefined ? undefined : P.relPath(t, file)
+    if (cfg.edits === 'off' || file === undefined || P.relPath(t, file) === undefined) return NONE
+    // A file inside this tree's folder may sit in a worktree of its own (nested): its peers are that tree's.
+    const at = await fileTree($, t, file)
+    const rel = P.relPath(at, file)
     if (rel === undefined) return NONE
-    const hit = P.findHit(await peersHere($, t), now, cfg.windowMs, r => r.toLowerCase() === rel.toLowerCase())
+    const hit = P.findHit(await peersHere($, at, samePath(at, t)), now, cfg.windowMs, r => r.toLowerCase() === rel.toLowerCase())
     return hit === undefined ? NONE : decidePath($, hit, now, false)
   }
   const command = commandOf(e)
@@ -171,7 +180,9 @@ async function record($: Engine, e: ToolCallInput): Promise<void> {
   const file = pathOf(e)
   const t = file === undefined ? null : await treeOf($)
   const rel = t === null || file === undefined ? undefined : P.relPath(t, file)
-  if (rel === undefined) return
+  if (rel === undefined || t === null || file === undefined) return
+  // Presence names one tree: a file in a nested worktree is not this tree's path, and recorded under it would read as one.
+  if (!samePath(await fileTree($, t, file), t)) return
   touched = P.touch(touched, rel, await $.clock.now())
   // At once: readers cache 20 s, and with the 15 s write delay on top a peer's edit went unseen for about 35 s.
   await publishNow('turf', { touched: { ...touched }, hits })

@@ -338,6 +338,21 @@ test('the session\'s tree follows the folder it runs in now: moved into a nested
   expect(said(await bash($, 'git stash'))).toBe('')
 })
 
+test('an edit in a nested worktree names that tree\'s peer, never this one\'s, and is not recorded as this tree\'s path', turf(), async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = world(on, [toucher(MINUTE, { label: 'kit 1.7.1' }), toucher(MINUTE, { sessionId: 'b', label: 'orch lane', tree: NESTED })])
+  topOf = nestedTop
+  await $.session.start(START)
+  const note = said(await edit($, `${NESTED}/src/a.ts`))
+  expect(note).toContain('orch lane')
+  expect(note).not.toContain('kit 1.7.1')
+  expect(Object.keys((own(w).pub.turf as { touched?: Record<string, number> } | undefined)?.touched ?? {})).toEqual([])
+  // this tree's own file still names this tree's peer
+  const here = said(await edit($))
+  expect(here).toContain('kit 1.7.1')
+  expect(here).not.toContain('orch lane')
+})
+
 test('a peer not seen for longer than the live limit is not named', turf(), async ($, on) => {
   mock.clock(on, { now: NOW })
   world(on, [peer({ sessionId: 'a', label: 'gone quiet', aliveAt: NOW - 6 * MINUTE })])
