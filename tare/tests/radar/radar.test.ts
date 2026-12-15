@@ -41,6 +41,7 @@ const GIT_OUT = [
   '',
 ].join('\n')
 
+const OTHER_OID = '5e1d0c7a9b3f2e4d6c8a0b1c2d3e4f5a6b7c8d9e'
 const T0 = Date.parse('2026-10-23T12:00:00Z')
 const iso = (ms: number): string => new Date(ms).toISOString()
 
@@ -209,6 +210,8 @@ type World = {
   setGit: (out: string) => void
   /** What `gh run list` answers next. */
   setRuns: (runs: Remote['runs']) => void
+  /** What `gh pr view <branch>` answers for a branch named in the call (one checked out elsewhere); null: no PR. */
+  setPrFor: (branch: string, p: Pr | null) => void
   /** The `gitOperation` the next engine tool result carries (a push, a commit, a PR action). */
   setOp: (op: Record<string, unknown>) => void
   /** The context tokens `session.usage` reports; undefined: no handler (the call fails). */
@@ -254,6 +257,7 @@ const world = (
     setPr: () => undefined,
     setGit: () => undefined,
     setRuns: () => undefined,
+    setPrFor: () => undefined,
     setOp: () => undefined,
     setTokens: () => undefined,
     holdGit: () => () => undefined,
@@ -288,6 +292,10 @@ const world = (
   }
   w.setRuns = r => {
     runs = r
+  }
+  const prFor = new Map<string, Pr | null>()
+  w.setPrFor = (b, p) => {
+    prFor.set(b, p)
   }
   w.setOp = o => {
     op = o
@@ -332,6 +340,7 @@ const world = (
     w.argvs.push(argv)
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const fail = (stderr: string) => ({ value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[0] === 'git' && argv.includes('rev-parse')) return ok(`${OTHER_OID}\n`)
     if (argv[0] === 'git') {
       const out = gitOut
       return gate === null ? ok(out) : gate.then(() => ok(out))
@@ -344,6 +353,10 @@ const world = (
     if (gh === 'offline') return fail('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
     if (argv[1] === 'api' && argv[2] === 'graphql') return ok(JSON.stringify(w.bots))
     if (argv[1] === 'api') return gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
+    if (argv[1] === 'pr' && argv[2] === 'view' && argv[3] !== undefined && !argv[3].startsWith('-')) {
+      const p = prFor.get(argv[3]) ?? null
+      return p === null ? fail(`no pull requests found for branch "${argv[3]}"`) : ok(rawPr(p))
+    }
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
     if (argv[1] === 'run') return ok(JSON.stringify(runs.map(r => ({ databaseId: r.id, name: r.name, status: r.status, conclusion: r.conclusion, headSha: r.headSha, url: r.url, createdAt: r.createdAt }))))
     return fail('unexpected')
@@ -445,6 +458,29 @@ test('a stake on another branch does not wake; a commit stakes its sha, and CI o
   await clock.advance(2 * 60_000)
   expect(w.submits).toHaveLength(1)
   expect(w.submits[0]).toContain('finished: 1 failed (test)')
+})
+
+test('a stake on a branch checked out in another worktree is read by name: its CI wakes the session, and /radar names it', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  w.setPrFor('lane', pr({ number: 52, url: 'https://github.com/o/r/pull/52', headOid: OTHER_OID, checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  // pushed from the lane's worktree: this folder stays on feat/x
+  await userTurn($, w, 't1', { push: { branch: 'lane' } })
+  await clock.advance(60_000)
+  expect(w.argvs.some(a => a.join(' ').startsWith('gh pr view lane --json'))).toBe(true)
+  expect(await $.command.run(radarCmd(''))).toMatchObject({ text: expect.stringContaining('Staked branch lane (not checked out here): PR #52') })
+  w.setPrFor('lane', pr({ number: 52, url: 'https://github.com/o/r/pull/52', headOid: OTHER_OID, checks: [check('test', 'fail')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('CI on PR #52 (lane at 5e1d0c7) finished: 1 failed (test)')
+  // the stake on this folder's own branch reads no other branch
+  await userTurn($, w, 't2', PUSH)
+  const before = w.argvs.length
+  await clock.advance(3 * 60_000)
+  expect(w.argvs.slice(before).some(a => a.join(' ').startsWith('gh pr view lane'))).toBe(false)
 })
 
 test('a PR merged ends the stake without a wake-up; runs then finishing on the default branch do not wake', solo('radar'), async ($, on) => {

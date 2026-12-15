@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.4] 2026-12-14: radar reads a staked branch that lives in another worktree
+
+### Fixed
+
+- radar: a stake on a branch that is not checked out in the session's folder (a manager on `main` pushing a lane's branch from its worktree) was never read: radar only read the folder's own branch, so the PR's CI never reached the session. The staked branch is now read by name on GitHub (`gh pr view <branch>`, runs at its head), its news wakes the session as news on its own branch would, and `/radar` names it. Azure DevOps still reads the folder's branch only.
+
 ## [1.7.3] 2026-12-14: the sdd kit says which roles it calls
 
 ### Added

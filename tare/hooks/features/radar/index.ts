@@ -51,6 +51,7 @@ import {
   gainStake,
   ghFailure,
   gitKey,
+  headArgv,
   isPending,
   matchAsk,
   movesCwd,
@@ -61,8 +62,10 @@ import {
   parseBots,
   parsePr,
   parseRuns,
+  prArgvFor,
   prHeadBranch,
   remoteKey,
+  remoteText,
   renderChecks,
   stakeLive,
   stakeMatches,
@@ -130,6 +133,12 @@ let nextGit = 0
 
 let remote: Remote | null = null
 let remoteAt = 0
+/**
+ * The stake's branch read on its own when it is not the branch checked out here: a session on main that pushed a
+ * branch from another worktree. Null when the stake has no such branch.
+ */
+let staked: Remote | null = null
+let stakedAt = 0
 let hostBusy = false
 let nextHost = 0
 /** The hosted side (gh or az, per `prov`): not checked yet, on, or off for this load with `hostWhy`. */
@@ -284,17 +293,54 @@ async function absorb($: EngineInterface, next: Remote): Promise<void> {
   remote = next
   remoteAt = now
   if (first && !(await read($, toldAtom)).noted) noteDue = true
-  if (found.length > 0) {
-    for (const f of found.filter(x => x.kind === 'pr')) await update($, stakeAtom, s => endStake(s, f.pr, f.branch))
-    queue = [...queue, ...found].slice(-MAX_QUEUE)
-    const stake = await read($, stakeAtom)
-    const news = found.filter(f => stakeMatches(f, stake, now))
-    if (news.length > 0) {
-      if (stakeQueuedAt === 0) stakeQueuedAt = now
-      if (isAway(now)) await notifyNews($, news.map(f => f.text).join(' '))
-    }
-  }
+  await queueNews($, found, now)
   await showStatus($)
+}
+
+/** What finished goes in the queue; a PR merged or closed ends the stake for it; news on the stake notifies when away. */
+async function queueNews($: EngineInterface, found: RadarEvent[], now: number): Promise<void> {
+  if (found.length === 0) return
+  for (const f of found.filter(x => x.kind === 'pr')) await update($, stakeAtom, s => endStake(s, f.pr, f.branch))
+  queue = [...queue, ...found].slice(-MAX_QUEUE)
+  const stake = await read($, stakeAtom)
+  const news = found.filter(f => stakeMatches(f, stake, now))
+  if (news.length > 0) {
+    if (stakeQueuedAt === 0) stakeQueuedAt = now
+    if (isAway(now)) await notifyNews($, news.map(f => f.text).join(' '))
+  }
+}
+
+/** The stake's branch, when it is live and not the branch checked out here; null otherwise. */
+async function stakedBranch($: EngineInterface): Promise<string | null> {
+  const s = await read($, stakeAtom)
+  if (!stakeLive(s, await $.clock.now()) || s.branch === '' || git === null || s.branch === git.branch) return null
+  return s.branch
+}
+
+/**
+ * The staked branch's PR and CI on GitHub, read by name: it may be checked out in another worktree, where the read of
+ * this folder's branch never looks. Its news goes in the same queue and wakes the session as news on its own branch.
+ */
+async function pollStakedGithub($: EngineInterface, branch: string): Promise<void> {
+  const head = await $.process.run(headArgv(branch), { timeoutMs: 10_000 }).catch(() => null)
+  const oid = head !== null && head.exitCode === 0 ? head.stdout.trim() : ''
+  const ran = await $.process.run(viaGh(prArgvFor(branch)), { timeoutMs: 30_000 }).catch(() => null)
+  if (ran === null) return log($, me, `gh pr view ${branch}: did not run`)
+  let pr: Pr | null = null
+  if (ran.exitCode === 0) pr = parsePr(ran.stdout)
+  else if (ghFailure(ran.stderr) !== 'no-pr') return log($, me, `gh pr view ${branch}: ${ran.stderr.trim().slice(0, 200)}`)
+  if (pr !== null) pr = await withBots($, pr)
+  let runs: Remote['runs'] = []
+  if (pr === null && oid !== '') {
+    const r = await $.process.run(viaGh(GITHUB.runsArgv(null, branch, oid)), { timeoutMs: 30_000 }).catch(() => null)
+    if (r !== null && r.exitCode === 0) runs = parseRuns(r.stdout).filter(x => x.headSha === oid)
+    else log($, me, `gh run list ${branch}: ${r === null ? 'did not run' : r.stderr.trim().slice(0, 200)}`)
+  }
+  const next: Remote = { branch, oid: pr?.headOid ?? oid, pr, runs }
+  const found = eventsBetween(staked, next, self).filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
+  staked = next
+  stakedAt = await $.clock.now()
+  await queueNews($, found, stakedAt)
 }
 
 /** The Azure DevOps coordinates of the remote the branch tracks, null when it is not there (or git cannot say). */
@@ -484,7 +530,10 @@ async function pollHosted($: EngineInterface): Promise<void> {
       }
       return await pollAzure($, g)
     }
-    return await pollGithub($, g)
+    await pollGithub($, g)
+    const branch = await stakedBranch($)
+    if (branch === null) staked = null
+    else if (prov === 'github' && host === 'on' && !notGithub) await pollStakedGithub($, branch)
   } finally {
     hostBusy = false
   }
@@ -525,7 +574,7 @@ async function wake($: EngineInterface, now: number): Promise<void> {
 async function tick($: EngineInterface): Promise<void> {
   if (ended) return
   const now = await $.clock.now()
-  const sleepy = !busy && now - userActivity > SLEEPY_MS && !isPending(remote)
+  const sleepy = !busy && now - userActivity > SLEEPY_MS && !isPending(remote) && !isPending(staked)
   if (now >= nextGit) {
     nextGit = now + (busy ? cfg.gitSeconds : sleepy ? 300 : cfg.gitSeconds * 2) * 1000
     await pollGit($)
@@ -534,7 +583,7 @@ async function tick($: EngineInterface): Promise<void> {
     nextHost = now + hostSeconds() * 1000
     await pollHosted($)
     // The next read follows what this one found: soon while something runs, slower when all is quiet.
-    if (!isPending(remote)) nextHost = now + (sleepy ? 600 : hostSeconds() * 3) * 1000
+    if (!isPending(remote) && !isPending(staked)) nextHost = now + (sleepy ? 600 : hostSeconds() * 3) * 1000
   }
   // The other worktrees, read in the background: a slow git never holds the tick.
   if (cfg.overlap && git !== null && overlapDue(now)) void guard($, me, 'overlap', () => refreshOverlap($, cfg.overlapBase))
@@ -753,6 +802,7 @@ async function report($: EngineInterface): Promise<string> {
     git !== null && git.upstream === null ? 'No upstream: nothing remote to watch until the branch is pushed.' : '',
     queue.length > 0 ? `Waiting to tell the model: ${queue.map(q => q.text).join(' ')}` : '',
     stakeLine(stake, now),
+    staked === null ? '' : `Staked branch ${staked.branch} (not checked out here): ${remoteText(staked, now) || 'no PR or CI run on it yet'}; read ${age(stakedAt, now)}.`,
     `Wake-ups ${cfg.wake ? 'on' : 'off'}; in-place answers ${cfg.answer ? 'on' : 'off'}.`,
     cfg.overlap ? overlapReport(from => age(from, now)) : '',
   ]
