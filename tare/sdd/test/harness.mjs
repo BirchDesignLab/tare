@@ -1775,7 +1775,7 @@ scenario('dispatch.mjs: every agent call of every workflow run above is a label 
   }
   assert.deepEqual([...new Set(misses)].slice(0, 20), [])
   assert.ok(checked > 300, `only ${checked} calls checked`)
-  for (const l of ['implementer', 'implementer-continue', 'review', 'ruler-concerns', 'ruler-r1', 'checker', 'fixer-pre', 'fixer-r1', 'fixer-r3', 'progress-r1', 're-review-r1', 'gate-0', 'gate-r1', 'verify-head-impl', 'committer', 'committer-check', 'committer-pre', 'committer-r1', 'verify-head-t1', 'reviewer', 'ruler', 'fixer', 're-reviewer', 'verify-head-review', 'verify-head-fix']) {
+  for (const l of ['implementer', 'implementer-continue', 'review', 'ruler-concerns', 'ruler-r1', 'checker', 'fixer-pre', 'fixer-r1', 'fixer-r3', 'progress-r1', 're-review-r1', 'gate-0', 'gate-r1', 'verify-head-impl', 'committer', 'committer-check', 'committer-pre', 'committer-r1', 'verify-head-t1', 'reviewer', 'ruler', 'fixer', 're-reviewer', 'verify-head-review', 'verify-head-fix', 'reviewer-gate', 'reviewer-critical']) {
     assert.ok(seen.has(l), `no run above called ${l}, so the check does not cover it`)
   }
 })
