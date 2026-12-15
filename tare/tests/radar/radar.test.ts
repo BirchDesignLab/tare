@@ -10,9 +10,11 @@ import {
   gainStake,
   matchAsk,
   movesCwd,
+  parseBranchPr,
   parseGit,
   parsePr,
   prHeadBranch,
+  pushTarget,
   remoteKey,
   remoteText,
   renderChecks,
@@ -170,7 +172,7 @@ describe('watch', () => {
     expect(stakeMatches(merged!, on({ branch: 'feat/x', prs: [41] }), T0)).toBe(false)
     // Gained on a lapsed stake: starts over. Ended by a merge on its branch: none left.
     const s = gainStake(on({ branch: 'old', prs: [7] }), { branch: 'feat/x', pr: 41 }, T0 + 10, 'opened PR #41', T0 + 5)
-    expect(s).toEqual({ branch: 'feat/x', prs: [41], oids: [], until: T0 + 10, why: 'opened PR #41' })
+    expect(s).toEqual({ lanes: [{ branch: 'feat/x', pr: 41 }], branch: 'feat/x', prs: [41], oids: [], until: T0 + 10, why: 'opened PR #41' })
     expect(stakeLive(s, T0 + 9)).toBe(true)
     expect(endStake(s, 41, 'feat/x')).toEqual(NO_STAKE)
     expect(endStake(s, 99, 'elsewhere')).toBe(s)
@@ -197,6 +199,12 @@ describe('watch', () => {
 
 type World = {
   argvs: string[][]
+  refs?: string
+  urls: Map<string, string>
+  failRuns: boolean
+  failList: string
+  pause?: Promise<void>
+  head?: string
   /** The accounts GitHub says are bots (GraphQL `__typename: Bot`); `gh pr view` gives their logins bare. */
   bots: string[]
   statuses: (string | undefined)[]
@@ -210,7 +218,7 @@ type World = {
   setGit: (out: string) => void
   /** What `gh run list` answers next. */
   setRuns: (runs: Remote['runs']) => void
-  /** What `gh pr view <branch>` answers for a branch named in the call (one checked out elsewhere); null: no PR. */
+  /** What `gh pr list --head <branch>` answers for a branch named in the call (one checked out elsewhere); null: no PR. */
   setPrFor: (branch: string, p: Pr | null) => void
   /** The `gitOperation` the next engine tool result carries (a push, a commit, a PR action). */
   setOp: (op: Record<string, unknown>) => void
@@ -248,6 +256,9 @@ const world = (
 ): World => {
   const w: World = {
     argvs: [],
+    urls: new Map([['origin', 'https://github.com/o/r.git']]),
+    failRuns: false,
+    failList: '',
     bots: [],
     statuses: [],
     submits: [],
@@ -340,7 +351,12 @@ const world = (
     w.argvs.push(argv)
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const fail = (stderr: string) => ({ value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
-    if (argv[0] === 'git' && argv.includes('rev-parse')) return ok(`${OTHER_OID}\n`)
+    if (argv[0] === 'git' && argv[1] === 'remote') {
+      const name = argv.at(-1) ?? ''
+      return ok((argv.includes('--push') ? w.urls.get(`push:${name}`) : undefined) ?? w.urls.get(name) ?? '')
+    }
+    if (argv.includes('for-each-ref')) return ok(w.refs ?? argv.filter(a => a.startsWith('refs/heads/')).map(a => `${a} ${OTHER_OID}  origin`).join('\n'))
+    if (argv[0] === 'az') return fail('extension missing')
     if (argv[0] === 'git') {
       const out = gitOut
       return gate === null ? ok(out) : gate.then(() => ok(out))
@@ -353,10 +369,16 @@ const world = (
     if (gh === 'offline') return fail('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
     if (argv[1] === 'api' && argv[2] === 'graphql') return ok(JSON.stringify(w.bots))
     if (argv[1] === 'api') return gh === 'signed-out' ? fail('To get started with GitHub CLI, please run:  gh auth login') : ok('me\n')
-    if (argv[1] === 'pr' && argv[2] === 'view' && argv[3] !== undefined && !argv[3].startsWith('-')) {
-      const p = prFor.get(argv[3]) ?? null
-      return p === null ? fail(`no pull requests found for branch "${argv[3]}"`) : ok(rawPr(p))
+    if (gh === 'signed-out') return fail('gh auth login')
+    if (argv[1] === 'pr' && argv[2] === 'list') {
+      const branch = argv[argv.indexOf('--head') + 1] ?? ''
+      if (branch === w.failList) return fail('offline')
+      const p = prFor.get(branch)
+      const out = ok(JSON.stringify(p ? [{ ...JSON.parse(rawPr(p)), headRefName: branch, headRepositoryOwner: { login: 'o' } }] : []))
+      return w.pause ? w.pause.then(() => out) : out
     }
+    if (argv[1] === 'pr' && argv.includes('--')) return ok(JSON.stringify({ headRefName: w.head }))
+    if (argv[1] === 'run' && w.failRuns && argv.includes('lane')) return fail('offline')
     if (argv[1] === 'pr') return current === null ? fail('no pull requests found for branch "feat/x"') : ok(rawPr(current))
     if (argv[1] === 'run') return ok(JSON.stringify(runs.map(r => ({ databaseId: r.id, name: r.name, status: r.status, conclusion: r.conclusion, headSha: r.headSha, url: r.url, createdAt: r.createdAt }))))
     return fail('unexpected')
@@ -388,7 +410,7 @@ test('watches git and the PR at no tokens; with a stake, the first prompt gets t
   w.setPr(pr({ checks: [check('build', 'pass'), check('test', 'pending')] }))
   await $.session.start(START)
   await clock.advance(5_000)
-  expect(w.argvs.map(a => a.slice(0, 3).join(' '))).toEqual(['git --no-optional-locks status', 'gh api user', 'gh pr view'])
+  expect(w.argvs.map(a => a.slice(0, 3).join(' '))).toEqual(['git --no-optional-locks status', 'git remote get-url', 'gh api user', 'gh pr view'])
   expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 4 dirty · PR #41 checks 1/2 0m')
   await $.command.run(radarCmd('watch'))
 
@@ -470,17 +492,18 @@ test('a stake on a branch checked out in another worktree is read by name: its C
   // pushed from the lane's worktree: this folder stays on feat/x
   await userTurn($, w, 't1', { push: { branch: 'lane' } })
   await clock.advance(60_000)
-  expect(w.argvs.some(a => a.join(' ').startsWith('gh pr view lane --json'))).toBe(true)
+  expect(w.argvs.some(a => a.join(' ').startsWith('gh pr list --head lane --state all'))).toBe(true)
   expect(await $.command.run(radarCmd(''))).toMatchObject({ text: expect.stringContaining('Staked branch lane (not checked out here): PR #52') })
   w.setPrFor('lane', pr({ number: 52, url: 'https://github.com/o/r/pull/52', headOid: OTHER_OID, checks: [check('test', 'fail')] }))
   await clock.advance(2 * 60_000)
   expect(w.submits).toHaveLength(1)
   expect(w.submits[0]).toContain('CI on PR #52 (lane at 5e1d0c7) finished: 1 failed (test)')
-  // the stake on this folder's own branch reads no other branch
+  // Drop the lanes first. The folder's own stake needs no extra read.
+  await $.command.run(radarCmd('watch off'))
   await userTurn($, w, 't2', PUSH)
   const before = w.argvs.length
   await clock.advance(3 * 60_000)
-  expect(w.argvs.slice(before).some(a => a.join(' ').startsWith('gh pr view lane'))).toBe(false)
+  expect(w.argvs.slice(before).some(a => a.join(' ').startsWith('gh pr list --head lane'))).toBe(false)
 })
 
 test('a PR merged ends the stake without a wake-up; runs then finishing on the default branch do not wake', solo('radar'), async ($, on) => {
@@ -753,6 +776,300 @@ test('a work tree changed between turns (someone else, a checkout) is told besid
   expect((await $.prompt.submit(PROMPT)).context).toEqual([
     'radar, repo now: main +2 -1 · 4 dirty (the work tree changed since your last turn).',
   ])
+})
+
+const lanePr = (bucket: Check['bucket'] = 'pending', number = 52) =>
+  pr({ number, headOid: OTHER_OID, checks: [check('test', bucket)] })
+const laneRun = { id: 9, name: 'ci', status: 'in_progress', conclusion: '', headSha: OTHER_OID, url: '', createdAt: '' }
+const push = async ($: Engine, w: World, branch = 'lane', command = 'git push') => {
+  w.setOp({ push: { branch } })
+  await $.tool.call({ tool: 'Bash', command })
+}
+const laneWorld = async ($: Engine, on: On, git = GIT_OUT) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.setGit(git)
+  w.setPrFor('lane', lanePr())
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await push($, w)
+  await clock.advance(10_000)
+  return { clock, w }
+}
+
+test('self-merge retires the lane before silencing news', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Staked branch lane')
+  w.setOp({ pr: { number: 52, action: 'merged' } })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr merge 52' })
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+  w.setPrFor('lane', lanePr('pass'))
+  await clock.advance(120_000)
+  expect(w.submits).toEqual([])
+  expect(w.statuses.at(-1)).not.toContain('lane')
+})
+
+test('watch off, clear and host shutdown retire snapshots immediately', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  for (const action of ['off', 'clear', 'shutdown']) {
+    expect((await $.command.run(radarCmd(''))).text).toContain('Staked branch lane')
+    if (action === 'off') await $.command.run(radarCmd('watch off'))
+    if (action === 'clear') await $.session.end(END('clear'))
+    if (action === 'shutdown') {
+      w.setGh('signed-out')
+      await clock.advance(65_000)
+    }
+    expect((await $.command.run(radarCmd(''))).text).not.toContain('Staked branch')
+    expect(w.statuses.at(-1)).not.toContain('lane')
+    if (action !== 'shutdown') {
+      await push($, w)
+      await clock.advance(10_000)
+    }
+  }
+})
+
+test('expired pending lanes let git sleep without an upstream', solo('radar', { stakeHours: 0.25 }), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.setGit(`# branch.head main\n# branch.oid ${OID}\n`)
+  await clock.advance(32 * 60_000)
+  expect((await $.command.run(radarCmd(''))).text).not.toContain('Staked branch')
+  const n = w.argvs.length
+  await clock.advance(4 * 60_000)
+  expect(w.argvs.slice(n).filter(a => a.includes('--porcelain=v2')).length).toBeLessThanOrEqual(1)
+})
+
+test('deleted local branch without a PR ends even with a tracking ref', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.refs = `refs/remotes/origin/lane ${OTHER_OID}`
+  await clock.advance(60_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Staked branch lane')
+  w.setPrFor('lane', null)
+  await clock.advance(60_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('No stake')
+})
+
+test('runs follow the pushed SHA ahead of unpublished local edits', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.refs = `refs/heads/lane ${OID}  fork\nrefs/remotes/fork/lane ${OTHER_OID}`
+  w.urls.set('fork', 'git@github.com:someone/fork.git')
+  w.setPrFor('lane', null)
+  w.setRuns([laneRun])
+  await clock.advance(60_000)
+  const argv = w.argvs.find(a => a[1] === 'run' && a.includes('lane'))
+  expect(argv).toContain(OTHER_OID)
+  expect(argv).toContain('someone/fork')
+  expect(w.statuses.at(-1)).toContain('lane CI running')
+})
+
+test('failed run list preserves pending history until completion', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.setPrFor('lane', null)
+  w.setRuns([laneRun])
+  await clock.advance(60_000)
+  w.failRuns = true
+  await clock.advance(60_000)
+  expect(w.statuses.at(-1)).toContain('lane CI running')
+  w.failRuns = false
+  w.setRuns([{ ...laneRun, status: 'completed', conclusion: 'success' }])
+  await clock.advance(150_000)
+  expect(w.submits[0]).toContain('CI on lane')
+})
+
+test('numeric and reused heads bypass unrelated and stale PRs', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.setPrFor('123', pr({ state: 'MERGED', headOid: OID }))
+  await push($, w, '123')
+  await clock.advance(10_000)
+  expect(w.argvs.some(a => a.join(' ').includes('pr list --head 123 --state all'))).toBe(true)
+  expect(w.argvs.some(a => a[1] === 'run' && a.includes('123'))).toBe(true)
+})
+
+test('head selection checks name and owner, prefers open, accepts a matching merge', solo('radar'), () => {
+  const p = { number: 1, headRefName: 'lane', headRefOid: OID, headRepositoryOwner: { login: 'alice' }, state: 'MERGED' }
+  const choose = (...rows: unknown[]) => parseBranchPr(JSON.stringify(rows), { branch: 'lane', owner: 'Alice' }, OID)?.number
+  expect(choose({ ...p, state: 'OPEN', headRefName: 'other' })).toBeUndefined()
+  expect(choose({ ...p, state: 'OPEN', headRepositoryOwner: { login: 'bob' } })).toBeUndefined()
+  expect(choose(p, { ...p, number: 2, state: 'OPEN' })).toBe(2)
+  expect(choose(p)).toBe(1)
+})
+
+test('a retired poll cannot queue late results after a restake', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  let release = (): void => undefined
+  w.pause = new Promise(r => { release = r })
+  w.setPrFor('lane', lanePr('pass'))
+  const n = w.argvs.length
+  await clock.advance(60_000)
+  expect(w.argvs.slice(n).some(a => a.includes('--head') && a.includes('lane'))).toBe(true)
+  await $.command.run(radarCmd('watch off'))
+  await push($, w, 'other')
+  release()
+  await clock.advance(2_000)
+  expect((await $.command.run(radarCmd(''))).text).not.toContain('finished')
+  await clock.advance(60_000)
+  expect(w.submits).toEqual([])
+})
+
+test('invalid refs never reach git or gh selectors', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  for (const b of ['--help', 'a..b', 'foo bar', 'bad\x01ref']) {
+    await push($, w, b)
+    await clock.advance(10_000)
+    expect(w.argvs.some(a => a.includes(b) || a.includes(`refs/heads/${b}`))).toBe(false)
+  }
+})
+
+test('sign-out on a detached checkout drops its pending snapshot', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on, `# branch.head (detached)\n# branch.oid ${OID}\n`)
+  w.setGh('signed-out')
+  await clock.advance(65_000)
+  expect(w.statuses.at(-1)).not.toContain('lane')
+  expect((await $.command.run(radarCmd(''))).text).not.toContain('Staked branch')
+})
+
+test('detached and untracked checkouts still poll a lane', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on, `# branch.head (detached)\n# branch.oid ${OID}\n`)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Staked branch lane')
+  w.setGit(`# branch.head local\n# branch.oid ${OID}\n`)
+  w.setPrFor('lane', lanePr('pass'))
+  await clock.advance(100_000)
+  expect(w.submits[0]).toContain('CI on PR #52')
+  expect(w.argvs.some(a => a[1] === 'pr' && a[2] === 'view')).toBe(false)
+})
+
+test('push destination selects the GitHub repo and skips foreign remotes', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.urls.set('az', 'https://dev.azure.com/co/p/_git/r')
+  w.urls.set('fork', 'git@github.com:team/right.git')
+  await push($, w, 'feature', 'git push -u fork feature')
+  await push($, w, 'private', 'git push az private')
+  await clock.advance(10_000)
+  const reads = w.argvs.filter(a => a[0] === 'gh' && a.includes('feature'))
+  expect(reads).toHaveLength(2)
+  expect(reads.every(a => a.includes('-R') && a.includes('team/right'))).toBe(true)
+  expect(w.argvs.some(a => a[0] === 'gh' && a.includes('private'))).toBe(false)
+})
+
+test('direct push URLs never fall through to the default repository', solo('radar'), () => {
+  expect(pushTarget('git push --force-with-lease')).toEqual({})
+  expect(pushTarget('git push --repo=other lane')).toEqual({ remote: 'other' })
+  expect(pushTarget('git push https://user@github.com/o/fork.git lane')).toEqual({ repo: 'o/fork' })
+  expect(pushTarget('git push git@elsewhere:org/repo lane')).toBeNull()
+})
+
+test('a separate push URL pins the PR, run and bot reads', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.urls.set('push:origin', 'ssh://git@github.com/team/pushed.git')
+  w.setPrFor('lane', { ...lanePr(), notes: [{ author: 'bot', at: iso(T0), kind: 'comment' }] })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await push($, w, 'lane', 'git push origin lane')
+  await clock.advance(10_000)
+  expect(w.argvs.find(a => a.includes('--head'))).toContain('team/pushed')
+  expect(w.argvs.find(a => a.includes('graphql'))).toContain('name=pushed')
+  w.setPrFor('lane', null)
+  await clock.advance(60_000)
+  expect(w.argvs.find(a => a.includes('--branch') && a.includes('lane'))).toContain('team/pushed')
+})
+
+test('changing the push destination replaces the old lane identity', solo('radar'), async ($, on) => {
+  const { w, clock } = await laneWorld($, on)
+  await push($, w, 'lane', 'git push https://github.com/o/first.git lane')
+  await clock.advance(10_000)
+  expect(w.argvs.find(a => a.includes('o/first'))).toContain('lane')
+  w.urls.set('second', 'https://github.com/o/second.git')
+  await push($, w, 'lane', 'git push second lane')
+  await clock.advance(10_000)
+  expect(w.argvs.find(a => a.includes('o/second'))).toContain('lane')
+})
+
+test('Azure origin never sends a lane to the default GitHub repo', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.urls.set('origin', 'https://dev.azure.com/co/p/_git/r')
+  w.urls.set('other', 'git@github.com:o/right.git')
+  w.setPrFor('lane', lanePr())
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await push($, w, 'private', 'git push origin private')
+  await push($, w, 'lane', 'git push other lane')
+  await clock.advance(10_000)
+  expect(w.argvs.filter(a => a[0] === 'gh' && a[1] === 'pr').map(a => a.slice(-2))).toEqual([['-R', 'o/right']])
+  expect(w.statuses.at(-1)).toContain('lane PR #52')
+})
+
+test('status and repo now include lane-only changes once', solo('radar'), async ($, on) => {
+  const { w } = await laneWorld($, on)
+  expect(w.statuses.at(-1)).toContain('lane PR #52 checks 0/1')
+  expect((await $.prompt.submit(PROMPT)).context?.at(-1)).toContain('lane PR #52 checks 0/1')
+  expect((await $.prompt.submit(PROMPT)).context).toBeUndefined()
+})
+
+test('PR number alone resolves the head and watches its checks', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  w.head = 'lane'
+  w.setPrFor('lane', lanePr())
+  await $.session.start(START)
+  await clock.advance(5_000)
+  w.setOp({ pr: { action: 'created', number: 52 } })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  await clock.advance(20_000)
+  expect(w.argvs.some(a => a[2] === 'view' && a.slice(-2).join(' ') === '-- 52')).toBe(true)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Staked branch lane')
+  w.setPrFor('lane', lanePr('pass'))
+  await clock.advance(90_000)
+  expect(w.submits[0]).toContain('CI on PR #52')
+})
+
+test('four independent lanes evict the oldest and keep the rest waking', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  for (const b of ['a', 'b', 'c', 'd']) {
+    w.setPrFor(b, lanePr('pending', b.charCodeAt(0)))
+    await push($, w, b)
+  }
+  await clock.advance(10_000)
+  const report = (await $.command.run(radarCmd(''))).text ?? ''
+  expect(report).not.toContain('Staked branch lane')
+  expect(report.match(/Staked branch /g)).toHaveLength(4)
+  w.setPrFor('a', lanePr('fail', 97))
+  w.setPrFor('c', lanePr('pass', 99))
+  await clock.advance(90_000)
+  expect(w.submits[0]).toContain('CI on PR #97')
+  expect(w.submits[0]).toContain('CI on PR #99')
+})
+
+test('failed lanes retry at most ten minutes apart, then recover', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.failList = 'lane'
+  const n = w.argvs.length
+  await clock.advance(16 * 60_000)
+  const count = () => w.argvs.slice(n).filter(a => a.includes('--head')).length
+  expect(count()).toBe(4)
+  await clock.advance(8 * 60_000)
+  expect(count()).toBe(4)
+  w.failList = ''
+  await clock.advance(2 * 60_000)
+  expect(count()).toBe(6)
+})
+
+test('one head read per tick and independent exponential retries', solo('radar'), async ($, on) => {
+  const { clock, w } = await laneWorld($, on)
+  w.setPrFor('other', lanePr('pending', 53))
+  w.failList = 'lane'
+  await push($, w, 'other')
+  const n = w.argvs.length
+  await clock.advance(310_000)
+  const reads = w.argvs.slice(n)
+  const count = (b: string) => reads.filter(a => a.includes('--head') && a.includes(b)).length
+  expect(count('other')).toBe(6)
+  expect(count('lane')).toBe(2)
+  expect(reads.filter(a => a.includes('for-each-ref'))).toHaveLength(6)
+  w.failList = ''
+  w.setPrFor('lane', lanePr('pass'))
+  await clock.advance(90_000)
+  expect(w.submits[0]).toContain('CI on PR #52')
 })
 
 const END = (reason: string) => ({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } }) as never

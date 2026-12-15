@@ -8,11 +8,10 @@ import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code
 
 import type { Ctx, Feature } from '../../shared/feature'
 import { guard, log } from '../../shared/guard'
-import { publish, publishNow, readPeers, samePath } from '../../shared/peers'
-import { slash } from '../../shared/slash'
+import { publish, publishNow, readPeers } from '../../shared/peers'
 import { status } from '../../shared/status'
+import { presenceTree } from '../sessions/index'
 import { isReadOnlyCommand } from '../shadow-undo/classify'
-import { classifyGit } from './git'
 import type { GitRisk } from './git'
 import * as P from './policy'
 import type { Config, Hit } from './policy'
@@ -33,9 +32,11 @@ const FRESH_MS = 1_000
 let cfg: Config = P.configOf({})
 let who: Ctx | string = 'turf'
 let cwd: string | undefined
-/** Work trees by folder: git's top level of each folder a check looked at, read once a session. */
-const trees = new Map<string, Promise<string | null>>()
-let touched: Record<string, number> = {}
+let platform: P.Platform = 'unknown'
+const id = (path: string): string => P.canonical(path, platform)
+type Tree = { root: string; prefix: string }
+const trees = new Map<string, { tree: Tree; at: number }>()
+const touches = new Map<string, Record<string, number>>()
 let hits = 0
 let saidInert = false
 /** Said this turn: a path's note, a git family's note. Cleared at each main turn's start. */
@@ -43,48 +44,63 @@ const told = new Set<string>()
 /** Let through this turn: the person said go, or nobody could be asked and the edit was refused once. */
 const passed = new Set<string>()
 
-const share = (): void => publish('turf', { touched: { ...touched }, hits })
+// sessions refreshes its tree asynchronously. Select the matching bucket when it serializes the presence.
+const snapshot = () => ({
+  get touched() {
+    const tree = presenceTree()
+    return tree === null ? {} : touches.get(id(tree)) ?? {}
+  },
+  hits,
+})
 
-/** git's top level of a folder (its work tree; a worktree nested in another checkout's folder is its own), null when none. */
-function treeAt($: Engine, dir: string): Promise<string | null> {
-  const key = dir.toLowerCase()
-  let t = trees.get(key)
-  if (t === undefined) {
-    t = (async () => {
-      const ran = await $.process.run(['git', '-C', dir, 'rev-parse', '--show-toplevel'], { timeoutMs: 5_000 })
-      const top = ran.exitCode === 0 ? (ran.stdout.split(/\r?\n/)[0] ?? '').trim() : ''
-      return top === '' ? null : slash(top)
-    })().catch(() => null)
-    trees.set(key, t)
+/** Git knows the relative prefix even when the folder is reached through a junction. */
+async function treeAt($: Engine, dir: string): Promise<Tree | null> {
+  const key = id(dir)
+  const now = await $.clock.now()
+  const cached = trees.get(key)
+  if (cached && now >= cached.at && now - cached.at < 60_000) return cached.tree
+  trees.delete(key)
+  try {
+    const ran = await $.process.run(['git', '-C', dir, 'rev-parse', '--show-toplevel', '--show-prefix'], { timeoutMs: 5_000 })
+    const [top, prefix = ''] = ran.stdout.split(/\r?\n/)
+    if (ran.exitCode !== 0 || !top?.trim()) return null
+    const tree = { root: id(top), prefix }
+    const oldest = trees.keys().next().value
+    if (trees.size >= 256 && oldest !== undefined) trees.delete(oldest)
+    trees.set(key, { tree, at: now })
+    return tree
+  } catch {
+    return null
   }
-  return t
 }
 
-/** The work tree a file inside `t`'s folder belongs to: its folder's top level (a nested worktree), else `t`. */
-async function fileTree($: Engine, t: string, file: string): Promise<string> {
-  const dir = slash(file).replace(/\/[^/]*$/, '')
-  return (await treeAt($, dir)) ?? t
+async function fileTree($: Engine, file: string): Promise<{ root: string; rel: string } | null> {
+  const path = P.normalize(file, platform)
+  const split = path.lastIndexOf('/')
+  if (split < 0) return null
+  const tree = await treeAt($, path.slice(0, split + 1))
+  return tree === null ? null : { root: tree.root, rel: tree.prefix + path.slice(split + 1) }
 }
 
 /** The folder the session runs in now (a cd moves it), else the one it started in. */
 async function hereDir($: Engine): Promise<string | null> {
   try {
-    return slash(await $.session.cwd())
+    return P.normalize(await $.session.cwd(), platform)
   } catch {
     return cwd ?? null
   }
 }
 
-/** This session's work tree: git's top level of the folder it runs in now, else that folder. */
+/** The work tree the session runs in now. */
 async function treeOf($: Engine): Promise<string | null> {
   const dir = await hereDir($)
-  return dir === null ? null : ((await treeAt($, dir)) ?? dir)
+  return dir === null ? null : (await treeAt($, dir))?.root ?? null
 }
 
 /** The live peers in a work tree; for the session's own, the status segment follows their count. Read at most a second
  * old: it runs only before a write or a risky git command, and the shared 20 s cache let a peer's edit go unseen (#35). */
 async function peersHere($: Engine, t: string, own = true): Promise<ReturnType<typeof P.treePeers>> {
-  const here = P.treePeers(await readPeers($, { maxAgeMs: FRESH_MS }), t, await $.clock.now())
+  const here = P.treePeers(await readPeers($, { maxAgeMs: FRESH_MS }), t, await $.clock.now(), platform)
   if (own && typeof who !== 'string') status($, who, P.hereText(here.length))
   return here
 }
@@ -102,12 +118,12 @@ function once(key: string, line: string): Decision {
   if (told.has(key)) return NONE
   told.add(key)
   hits += 1
-  share()
+  publish('turf', snapshot())
   return { lines: [line] }
 }
 
 async function decidePath($: Engine, h: Hit, now: number, isShell: boolean): Promise<Decision> {
-  const key = `path:${(h.peer.tree ?? '').toLowerCase()}:${h.rel.toLowerCase()}`
+  const key = JSON.stringify(['path', id(h.peer.tree ?? ''), id(h.rel)])
   if (cfg.edits === 'note' || passed.has(key)) return once(key, P.pathNote(h, now))
   const pick = await askPerson($, P.pathQuestion(h, now), [SKIP, ANYWAY])
   if (pick === ANYWAY) {
@@ -121,9 +137,9 @@ async function decidePath($: Engine, h: Hit, now: number, isShell: boolean): Pro
 }
 
 async function decideGit($: Engine, g: GitRisk, here: ReturnType<typeof P.treePeers>): Promise<Decision> {
-  const key = `git:${g.kind}`
   const [peer] = here
   if (peer === undefined) return NONE
+  const key = JSON.stringify(['git', id(peer.tree ?? ''), g.kind])
   const more = here.length - 1
   if (cfg.git === 'note' || passed.has(key)) return once(key, P.gitNote(g, peer, more))
   const pick = await askPerson($, P.gitQuestion(g, peer, more), [DONT, RUN])
@@ -145,47 +161,51 @@ const commandOf = (e: ToolCallInput): string => (e.tool === 'Bash' || e.tool ===
 
 /** Before the call: pass, pass with a line for the result, or refuse. */
 async function check($: Engine, e: ToolCallInput): Promise<Decision> {
-  const t = await treeOf($)
-  if (t === null) return NONE
+  const dir = await hereDir($)
+  if (dir === null) return NONE
+  const own = (await treeAt($, dir))?.root
   const now = await $.clock.now()
   if (EDITS.has(e.tool)) {
     const file = pathOf(e)
-    if (cfg.edits === 'off' || file === undefined || P.relPath(t, file) === undefined) return NONE
-    // A file inside this tree's folder may sit in a worktree of its own (nested): its peers are that tree's.
-    const at = await fileTree($, t, file)
-    const rel = P.relPath(at, file)
-    if (rel === undefined) return NONE
-    const hit = P.findHit(await peersHere($, at, samePath(at, t)), now, cfg.windowMs, r => r.toLowerCase() === rel.toLowerCase())
+    if (cfg.edits === 'off' || file === undefined) return NONE
+    const at = await fileTree($, file)
+    if (at === null) return NONE
+    const here = await peersHere($, at.root, at.root === own)
+    const rel = id(at.rel)
+    const hit = P.findHit(here, now, cfg.windowMs, r => id(r) === rel)
     return hit === undefined ? NONE : decidePath($, hit, now, false)
   }
   const command = commandOf(e)
   if (OK_MARK.test(command)) return NONE
-  // A command that cds to (or git -C's) a folder outside this tree works on another repository's peers. A folder inside
-  // it may be a worktree of its own (nested under the main checkout): its peers are that tree's, never this one's.
-  const dir = P.shellDir(command, (await hereDir($)) ?? t)
-  if (dir !== null && !P.inTree(t, dir)) return NONE
-  const g = cfg.git === 'off' ? null : classifyGit(command)
-  if (g === null && (cfg.edits === 'off' || isReadOnlyCommand(command))) return NONE
-  const at = dir === null ? t : ((await treeAt($, dir)) ?? t)
-  const here = await peersHere($, at, samePath(at, t))
-  if (here.length === 0) return NONE
-  if (g !== null) return decideGit($, g, here)
-  if (cfg.edits === 'off') return NONE
-  const hit = P.findHit(here, now, cfg.windowMs, r => P.namesPath(command, r))
-  return hit === undefined ? NONE : decidePath($, hit, now, true)
+  const lines: string[] = []
+  for (const step of P.shellSteps(command, dir, platform)) {
+    const g = cfg.git === 'off' ? null : step.git?.risk ?? null
+    if (!g && (cfg.edits === 'off' || isReadOnlyCommand(step.piece))) continue
+    const at = step.dir === null ? own : (await treeAt($, step.dir))?.root
+    if (at === undefined) continue
+    const here = await peersHere($, at, at === own)
+    let d: Decision
+    if (g) d = await decideGit($, g, here)
+    else {
+      const hit = P.findHit(here, now, cfg.windowMs, r => P.namesPath(step.piece, r, platform))
+      if (!hit) continue
+      d = await decidePath($, hit, now, true)
+    }
+    if ('deny' in d) return d
+    lines.push(...d.lines)
+  }
+  return { lines }
 }
 
-/** After a write that went through: the path goes into this session's presence. */
+/** Record only writes to the tree the session is working in. */
 async function record($: Engine, e: ToolCallInput): Promise<void> {
   const file = pathOf(e)
-  const t = file === undefined ? null : await treeOf($)
-  const rel = t === null || file === undefined ? undefined : P.relPath(t, file)
-  if (rel === undefined || t === null || file === undefined) return
-  // Presence names one tree: a file in a nested worktree is not this tree's path, and recorded under it would read as one.
-  if (!samePath(await fileTree($, t, file), t)) return
-  touched = P.touch(touched, rel, await $.clock.now())
-  // At once: readers cache 20 s, and with the 15 s write delay on top a peer's edit went unseen for about 35 s.
-  await publishNow('turf', { touched: { ...touched }, hits })
+  if (file === undefined) return
+  const at = await fileTree($, file)
+  if (at === null || at.root !== (await treeOf($))) return
+  const now = await $.clock.now()
+  touches.set(at.root, P.touch(touches.get(at.root) ?? {}, at.rel, now, P.MAX_TOUCHED, platform))
+  await publishNow('turf', snapshot())
 }
 
 export const register: Feature = (on, options, ctx) => {
@@ -193,7 +213,7 @@ export const register: Feature = (on, options, ctx) => {
   who = ctx
   cwd = undefined
   trees.clear()
-  touched = {}
+  touches.clear()
   hits = 0
   told.clear()
   passed.clear()
@@ -215,7 +235,9 @@ export const register: Feature = (on, options, ctx) => {
 
   on('session.start', {}, async ($, e, next) => {
     const started = await next(e)
-    cwd = typeof e.cwd === 'string' && e.cwd !== '' ? slash(e.cwd) : undefined
+    const info = await $.session.info().catch(() => undefined)
+    platform = info?.platform && info.platform !== 'unknown' ? info.platform : P.platformOf(e.cwd)
+    cwd = e.cwd ? P.normalize(e.cwd, platform) : undefined
     trees.clear()
     told.clear()
     passed.clear()

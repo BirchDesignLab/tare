@@ -4,6 +4,22 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.7] 2026-12-14: fixes from an adversarial review of 1.7.2–1.7.6
+
+### Fixed
+
+- sdd: a plan heading's whole task id must match, so `Task 1B` or `Task SW1--B` is never taken for task 1 or SW1; `build` rejects ids that differ only by case (they share work files on Windows) and numeric ids past the safe integer range. sdd-wave checks every task's overrides and answers before task 1 runs, rejects a wave-level `implemented`, and accepts task names such as `constructor`. A finding the reviewer repeats counts once toward fixer escalation.
+- sdd: a clean tree now also means nothing staged, no unmerged entry and no submodule change, after a stat refresh (`git update-index -q --refresh`), so a staged change whose file was restored no longer reads as clean.
+- sdd `--commit controller`: a continuation keeps the first implementer's files; the committer reconciles with the tree, passes paths NUL-separated with literal pathspecs (never through the shell), retries a refused batch path by path, and reports what it committed, what git ignores and what git refused. A path not accounted for stops the task at the new stop point `committer` (answerable; HEAD verified), and work that is all git-ignored goes to the tree check. Run files are matched after normalizing `./`, `..` and case, and the brief and args file are left out too. A no-file finish records review and gate as skipped; `commit: none` gets its own time-limit line.
+- branch-review: the fixer's concerns reach the re-reviewer and the result; unfinished work or an unresolved correctness concern blocks approve.
+- `dispatch.mjs` inherits only the keys sdd-wave passes down and lists a ruler retry only for `ruler-review`; the harness checks each child's calls against its own dispatch group in both directions.
+- turf: touches are kept per work tree and published only under the presence's own tree; an edit or `git -C` aimed at a parent tree from a nested one checks the parent's peers; failed tree lookups are not cached and good ones expire after 60 s; git approvals and notes are kept per tree; `C:\`, `c:/` and Git Bash `/c/` are one path (case folded on Windows and macOS only); each link of a shell command is checked with its own folder and risk.
+- radar: a staked branch's lane ends when the session merges its PR, when the branch is deleted with no PR, and on every reset; a poll that returns after the stake moved is dropped; CI follows the pushed sha; a failed read keeps the last good snapshot. A lane's PR is found by head branch (`gh pr list --head`), checked by name and owner, open first. Branch names are validated before any git or gh call. A detached or untracked checkout still polls its lanes, each against the repository it was pushed to.
+
+### Added
+
+- radar: up to four staked lanes at once, each with its own snapshot; a stake made by a PR number alone resolves its head branch; the status line and the "repo now" line include the lanes; Azure DevOps lanes use the Azure poll; a lane whose reads fail backs off up to ten minutes.
+
 ## [1.7.6] 2026-12-14: an sdd seat is told its time limit
 
 ### Added

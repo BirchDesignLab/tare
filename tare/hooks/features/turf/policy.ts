@@ -1,8 +1,9 @@
 // turf's pure parts: settings, paths relative to the work tree, which peer touched what, and the lines it says.
 
-import { isLive, samePath } from '../../shared/peers'
+import { isLive } from '../../shared/peers'
 import type { Peer } from '../../shared/peers'
 import { slash } from '../../shared/slash'
+import { gitPiece, links } from './git'
 import type { GitRisk } from './git'
 
 export type Mode = 'note' | 'ask' | 'off'
@@ -20,99 +21,76 @@ export const configOf = (options: Record<string, unknown>): Config => {
   return { edits: modeOf(options.edits), git: modeOf(options.git), windowMs: Math.min(m, 1440) * 60_000 }
 }
 
-/** `file` relative to `tree` with forward slashes, or undefined when it lies outside. Case-insensitive (Windows). */
-export const relPath = (tree: string, file: string): string | undefined => {
-  const t = slash(tree)
-  const f = slash(file)
-  if (f.length <= t.length + 1 || !samePath(f.slice(0, t.length), t) || f[t.length] !== '/') return undefined
-  return f.slice(t.length + 1)
-}
+export type Platform = 'windows' | 'macos' | 'linux' | 'wsl' | 'unknown'
+export const platformOf = (cwd: string): Platform => (/^[A-Za-z]:[\\/]|^\\\\/.test(cwd) ? 'windows' : 'unknown')
 
-/** Whether `dir` is the tree itself or a folder inside it. Case-insensitive (Windows). */
-export const inTree = (tree: string, dir: string): boolean => samePath(slash(dir).replace(/\/+$/, ''), slash(tree).replace(/\/+$/, '')) || relPath(tree, dir) !== undefined
-
-/** `a/./b/../c` to `a/c`; a Git Bash `/c/...` to `C:/...`. */
-const normalize = (p: string): string => {
-  const drive = /^\/([A-Za-z])(\/|$)/.exec(p)
-  const s = drive !== null ? `${(drive[1] ?? '').toUpperCase()}:/${p.slice(drive[0].length)}` : p
+/** Keep the spelling for git and display, including case. Only Git Bash uses /c/ for a drive. */
+export const normalize = (path: string, platform: Platform): string => {
+  const p = slash(path)
+  const drive = platform === 'windows' ? /^\/([A-Za-z])(?:\/|$)/.exec(p) : null
+  const s = drive === null ? p : (drive[1] ?? '').toUpperCase() + ':/' + p.slice(drive[0].length)
+  const root = /^(?:[A-Za-z]:(?:\/|$)|\/\/?)/.exec(s)?.[0] ?? ''
   const out: string[] = []
-  for (const part of s.split('/')) {
-    if (part === '.' || (part === '' && out.length > 0)) continue
-    if (part === '..' && out.length > 1) out.pop()
-    else out.push(part)
+  for (const part of s.slice(root.length).split('/')) {
+    if (part === '.' || part === '') continue
+    if (part === '..' && out.length && out.at(-1) !== '..') out.pop()
+    else if (part !== '..' || !root) out.push(part)
   }
-  return out.join('/')
+  return /^[A-Za-z]:$/.test(root) ? root + '/' : root + out.join('/')
 }
 
-const isAbsolute = (p: string): boolean => /^(?:[A-Za-z]:\/|\/)/.test(p)
-
-/** The links of a command line, split at `&&`, `;` and `||` outside quotes. */
-const links = (command: string): string[] => {
-  const out: string[] = []
-  let cur = ''
-  let quote = ''
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i] ?? ''
-    if (quote !== '') {
-      if (c === quote) quote = ''
-    } else if (c === '"' || c === "'") {
-      quote = c
-    } else if (c === ';' || ((c === '&' || c === '|') && command[i + 1] === c)) {
-      out.push(cur)
-      cur = ''
-      if (c !== ';') i++
-      continue
-    }
-    cur += c
-  }
-  out.push(cur)
-  return out
+const fold = (platform: Platform): boolean => platform === 'windows' || platform === 'macos'
+export const canonical = (path: string, platform: Platform): string => {
+  const p = slash(normalize(path, platform))
+  return fold(platform) ? p.toLowerCase() : p
 }
+
+export const relPath = (tree: string, file: string, platform = platformOf(tree)): string | undefined => {
+  const root = canonical(tree, platform).replace(/\/$/, '') + '/'
+  return canonical(file, platform).startsWith(root) ? normalize(file, platform).slice(root.length) || undefined : undefined
+}
+
+export const inTree = (tree: string, dir: string, platform = platformOf(tree)): boolean =>
+  canonical(tree, platform) === canonical(dir, platform) || relPath(tree, dir, platform) !== undefined
 
 const CD = /^\s*(?:cd(?:\s+\/d)?|pushd|Set-Location(?:\s+-(?:Literal)?Path)?|sl)\s+(["']?)([^"';&|]+?)\1\s*$/i
-const GIT = /(?:^|[\s(])git(?:\.exe)?(?:\s|$)/i
-const GIT_C = /(?:^|[\s(])git\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/
 
-/**
- * The folder a shell command's git runs in, when it is not the session's: the last `cd`, `pushd` or `Set-Location`
- * before the first git word (links split at `&&`, `;` or `||`), or that git command's own `-C <dir>`; resolved against
- * `cwd`. With no git word, only a leading run of directory changes counts. Null: none named, the session's folder.
- * A command that works in another repository says nothing about this tree's peers.
- */
-export const shellDir = (command: string, cwd: string): string | null => {
-  const chain = links(command)
-  const hasGit = chain.some(l => GIT.test(l))
-  const into = (from: string, raw: string): string => {
+/** cd persists across links, git -C only applies to its own invocation. */
+export const shellSteps = (command: string, cwd: string, platform = platformOf(cwd)) => {
+  const into = (from: string | null, raw: string): string => {
     const dir = slash(raw.trim())
-    return normalize(isAbsolute(dir) ? dir : `${from.replace(/\/+$/, '')}/${dir}`)
+    return normalize(/^(?:[A-Za-z]:|\/)/.test(dir) ? dir : slash(from ?? cwd).replace(/\/$/, '') + '/' + dir, platform)
   }
   let dir: string | null = null
-  for (const link of chain) {
-    const from = dir ?? slash(cwd)
-    const cd = CD.exec(link)?.[2]
-    if (cd !== undefined && cd.trim() !== '') {
-      dir = into(from, cd)
-    } else if (GIT.test(link)) {
-      const c = GIT_C.exec(link)
-      const raw = c?.[1] ?? c?.[2] ?? c?.[3]
-      return raw === undefined || raw.trim() === '' ? dir : into(from, raw)
-    } else if (!hasGit) break
-  }
-  return dir
+  return links(command).map(piece => {
+    const cd = CD.exec(piece)?.[2]
+    if (cd !== undefined) dir = into(dir, cd)
+    const git = gitPiece(piece)
+    const at = git === undefined ? dir : git.dirs.reduce<string | null>(into, dir)
+    return { piece, dir: at, git, cd }
+  })
+}
+
+/** Directory of the first git invocation, or the leading directory changes for a non-git chain. */
+export const shellDir = (command: string, cwd: string): string | null => {
+  const steps = shellSteps(command, cwd)
+  const first = steps.find(s => s.git !== undefined) ?? steps.find(s => s.cd === undefined) ?? steps.at(-1)
+  return first?.dir ?? null
 }
 
 /** The map with `rel` touched at `at` and moved last; past `max` paths the oldest go. */
-export const touch = (map: Readonly<Record<string, number>>, rel: string, at: number, max = MAX_TOUCHED): Record<string, number> => {
-  const entries = Object.entries(map).filter(([k]) => k !== rel)
+export const touch = (map: Readonly<Record<string, number>>, rel: string, at: number, max = MAX_TOUCHED, platform: Platform = 'unknown'): Record<string, number> => {
+  const key = canonical(rel, platform)
+  const entries = Object.entries(map).filter(([k]) => canonical(k, platform) !== key)
   entries.push([rel, at])
   return Object.fromEntries(entries.slice(-max))
 }
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Whether a command line names `rel` as a whole path (slashes either way, any case, quoted or bare). */
-export const namesPath = (command: string, rel: string): boolean =>
-  new RegExp(`(^|[\\s"'=(:])(\\./)?${escape(rel.toLowerCase())}($|[\\s"';|&)>])`).test(slash(command).toLowerCase())
+/** A whole path, quoted or bare. */
+export const namesPath = (command: string, rel: string, platform: Platform = 'unknown'): boolean =>
+  new RegExp(`(^|[\\s"'=(:])(\\./)?${escape(canonical(rel, platform))}($|[\\s"';|&)>])`, fold(platform) ? 'i' : '').test(slash(command))
 
 /** A peer's published touches; anything malformed reads as none. */
 export const touchedOf = (p: Peer): Record<string, number> => {
@@ -122,8 +100,10 @@ export const touchedOf = (p: Peer): Record<string, number> => {
 }
 
 /** The live peers working in this tree, the most recently seen first. */
-export const treePeers = (peers: readonly Peer[], tree: string, now: number): Peer[] =>
-  peers.filter(p => isLive(p, now) && p.tree !== null && samePath(p.tree, tree)).sort((a, b) => b.aliveAt - a.aliveAt)
+export const treePeers = (peers: readonly Peer[], tree: string, now: number, platform = platformOf(tree)): Peer[] => {
+  const root = canonical(tree, platform)
+  return peers.filter(p => isLive(p, now) && p.tree !== null && canonical(p.tree, platform) === root).sort((a, b) => b.aliveAt - a.aliveAt)
+}
 
 /** The newest recent touch among `here` of a path `match` accepts, and how many other peers touched it too. */
 export const findHit = (here: readonly Peer[], now: number, windowMs: number, match: (rel: string) => boolean): Hit | undefined => {

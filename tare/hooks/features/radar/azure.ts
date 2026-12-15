@@ -72,7 +72,7 @@ export const remoteNameOf = (upstream: string | null): string => {
   return name === '' ? 'origin' : name
 }
 
-export const remoteArgv = (name: string): string[] => ['git', 'remote', 'get-url', name]
+export const remoteArgv = (name: string, push = false): string[] => ['git', 'remote', 'get-url', ...(push ? ['--push'] : []), '--', name]
 
 // ---- web links (radar builds them; the CLI's REST `url` fields are API links, not pages) ----
 

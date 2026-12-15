@@ -75,6 +75,7 @@ for (const k of ['wave', 'repoDir', 'branch', 'base', 'workDir', 'scratchRoot'])
 if (!/^[0-9a-f]{40}$/.test(String(A.base))) fail('base must be a full 40-hex sha (git rev-parse HEAD before the first task)')
 if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(String(A.wave))) fail('wave must be letters, digits, dot, dash and underscore, at most 40 characters')
 if (!Array.isArray(A.tasks) || !A.tasks.length) fail('tasks must be a non-empty list of task entries')
+if (Object.hasOwn(A, 'implemented')) fail('implemented belongs on a task entry, not on the wave')
 const seen = new Set()
 const labels = new Set()
 A.tasks.forEach((t, i) => {
@@ -177,9 +178,61 @@ function childArgs(t, base, flow) {
     for (const src of [A.roles || {}, t.roles || {}]) for (const [k, v] of Object.entries(src)) roles[k] = Object.assign({}, roles[k] || {}, v)
     out.roles = roles
   }
-  if (ANSWERS[String(t.task)] !== undefined) out.answers = ANSWERS[String(t.task)]
+  if (Object.hasOwn(ANSWERS, t.task)) out.answers = ANSWERS[t.task]
   return out
 }
+
+// Check even an overridden default and the last task before the first child can commit.
+const TASK_ROLES = ['implementer', 'reviewer', 'ruler', 'checker', 'fixer', 'escalatedFixer', 'progressChecker', 'reReviewer', 'gate', 'verifyHead', 'committer']
+const nonEmpty = (v) => typeof v === 'string' && v.trim() !== ''
+function checkOverrides(o, where) {
+  const { timeoutMin, budget, tier, commit, roles } = o
+  if (timeoutMin != null && !(Number.isInteger(timeoutMin) && timeoutMin >= 1 && timeoutMin <= 1440)) fail(`${where}.timeoutMin must be a whole number of minutes from 1 to 1440`)
+  if (budget != null && !['lean', 'standard', 'strict'].includes(budget)) fail(`${where}.budget must be lean, standard or strict`)
+  if (tier != null && tier !== 'ordinary' && !isObj(PROFILE.tiers?.[tier])) fail(`${where}.tier "${tier}" is not in profile.tiers`)
+  if (commit != null && !['implementer', 'none', 'controller'].includes(commit)) fail(`${where}.commit must be implementer, none or controller`)
+  if (roles != null && !isObj(roles)) fail(`${where}.roles must be an object`)
+  for (const [name, r] of Object.entries(roles || {})) {
+    if (!TASK_ROLES.includes(name) || !isObj(r)) fail(`${where}.roles.${name} must be an override for a known role`)
+    if ('model' in r && !MODELS.includes(r.model)) fail(`${where}.roles.${name}.model is invalid`)
+    if ('effort' in r && !EFFORTS.includes(r.effort)) fail(`${where}.roles.${name}.effort is invalid`)
+  }
+}
+function checkAnswers(c) {
+  const list = Array.isArray(c.answers) ? c.answers : [c.answers]
+  const where = `answers["${c.task}"]`
+  if (!list.length) fail(`${where} is an empty list`)
+  list.forEach((e, i) => {
+    const at = e?.at
+    const key = `${where}[${i}]`
+    if (!/^(implementer|committer|ruler-concerns|fixer-pre|review|ruler-review|fixer-r[1-9]\d*|gate-0|gate-r[1-9]\d*|budget|precondition(:(implementer|checker|ruler-review|verifyHead|gate-0|gate-r[1-9]\d*))?)$/.test(at)) fail(`${key}.at is not a stop point`)
+    if (c.implemented && ['implementer', 'precondition:implementer'].includes(at)) fail(`${key} cannot apply with implemented`)
+    if (at === 'committer' && c.commit !== 'controller') fail(`${key} needs commit "controller"`)
+    const decisions = Array.isArray(e.decisions) ? e.decisions : []
+    if (!nonEmpty(e.text) && !decisions.length) fail(`${key} needs text or decisions`)
+    if (e.noCode !== undefined && e.noCode !== false && !(e.noCode === true && /^fixer-r/.test(at) && nonEmpty(e.text))) fail(`${key}.noCode needs a fixer round and text`)
+    if (at === 'precondition' && decisions.length) fail(`${key} needs a specific precondition for decisions`)
+    for (const d of decisions) {
+      if (typeof d?.item !== 'string' || !['fix', 'stands', 'verified'].includes(d.decision) || typeof d.reason !== 'string') fail(`${key} has an invalid decision`)
+    }
+  })
+}
+checkOverrides(A, 'wave')
+A.tasks.forEach((t, i) => {
+  const where = `tasks[${i}]`
+  checkOverrides(t, where)
+  const c = childArgs(t, A.base, [])
+  for (const k of ['runLabel', 'reportPath']) if (blank(c[k])) fail(`${where}.${k} is empty`)
+  if (c.criticFocus !== undefined && !nonEmpty(c.criticFocus)) fail(`${where}.criticFocus must be a non-empty string`)
+  if (c.implemented !== undefined) {
+    if (!nonEmpty(c.implemented.head)) fail(`${where}.implemented.head is missing or empty`)
+    if (c.commit && c.commit !== 'implementer') fail(`${where}.implemented cannot apply with commit "${c.commit}"`)
+  }
+  // Only verifyHead has no default effort in the child.
+  const verify = Object.assign({}, PROFILE.roles?.verifyHead, PROFILE.tiers?.[c.tier]?.roles?.verifyHead, c.roles?.verifyHead)
+  if (verify.model && verify.model !== 'haiku' && !verify.effort) fail(`${where}.roles.verifyHead needs an effort`)
+  if (c.answers != null) checkAnswers(c)
+})
 
 // ---------- verifyHead ----------
 // One Haiku agent reads git; only a 40-hex sha it confirmed exists is accepted (exactly one 40-hex

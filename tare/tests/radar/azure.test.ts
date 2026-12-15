@@ -521,7 +521,7 @@ type AzWorld = {
   setAz: (mode: AzMode) => void
 }
 
-type AzState = { pr: Record<string, unknown> | null; shown: Record<string, unknown> | null; policies: unknown[]; threads: Record<string, unknown>; runs: unknown[] }
+type AzState = { lane?: Record<string, unknown>; pr: Record<string, unknown> | null; shown: Record<string, unknown> | null; policies: unknown[]; threads: Record<string, unknown>; runs: unknown[] }
 
 const START = { cwd: 'C:\\git\\web-app', surface: 'terminal', isInteractive: true } as const
 const PROMPT = { text: 'hi', wait: false, origin: { kind: 'composer' } } as const
@@ -564,6 +564,7 @@ const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<stri
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', (_, e) => {
     w.engineCalls.push(e.tool === 'Bash' ? e.command : e.tool)
+    if (e.tool === 'Bash' && e.command === 'git push origin lane') return { result: { gitOperation: { push: { branch: 'lane' } } } as never }
     return { result: { stdout: 'engine', stderr: '', interrupted: false } }
   })
   on('process.run', (_, e) => {
@@ -571,6 +572,7 @@ const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<stri
     w.argvs.push(argv)
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const fail = (stderr: string) => ({ value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv.includes('for-each-ref')) return ok(`refs/heads/lane ${OID}  origin`)
     if (argv[0] === 'git') return argv[1] === 'remote' ? ok(`${opts.remote ?? REMOTE_URL}\n`) : ok(GIT_OUT)
     if (argv[0] === 'gh') throw new Error('spawn gh ENOENT')
     // az, az.cmd, or a RADAR_AZ stand-in (`node fake-az.mjs`): read the words after the command.
@@ -585,6 +587,7 @@ const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<stri
       return fail('ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.')
     if (words === 'devops project show') return ok(j({ id: PROJ_ID, name: 'Fabrikam Web', state: 'wellFormed' }))
     if (words === 'devops invoke --area') return argv.includes('connectionData') ? ok(j(WHO)) : ok(j(state.threads))
+    if (words === 'repos pr list' && argv.includes('refs/heads/lane')) return ok(j(state.lane ? [state.lane] : []))
     if (words === 'repos pr list') return ok(j(state.pr === null ? [] : [state.pr]))
     if (words === 'repos pr show') return state.shown === null ? fail('ERROR: TF401180: The requested pull request was not found.') : ok(j(state.shown))
     if (words === 'repos pr policy') return ok(j(state.policies))
@@ -596,16 +599,31 @@ const azWorld = (on: On, opts: { az?: AzMode; remote?: string; env?: Record<stri
 
 const head = (a: string[]): string => a.slice(0, a[0] === 'az' ? 4 : 3).join(' ')
 
+test('Azure lane policies wake without replacing folder answers', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = azWorld(on)
+  w.set({ lane: prJson({ sourceRefName: 'refs/heads/lane' }), policies: [ciBuild('running')] })
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await $.tool.call({ tool: 'Bash', command: 'git push origin lane' })
+  await clock.advance(10_000)
+  expect(w.statuses.at(-1)).toContain('lane PR #7 checks 0/1')
+  const list = await $.tool.call({ tool: 'Bash', command: 'az repos pr list --source-branch feat/x' })
+  expect((list.result as { stdout: string }).stdout).toBe(j([]))
+  w.set({ policies: [ciBuild('approved')] })
+  await clock.advance(90_000)
+  expect(w.submits[0]).toContain('CI on PR #7 (lane')
+})
+
 test('PR found, pipeline running, pipeline failed: the model is told and an idle session with a stake wakes', solo('radar'), async ($, on) => {
   const clock = mock.clock(on, { now: T0 })
   const w = azWorld(on)
   w.set({ pr: prJson(), policies: [ciBuild('running'), reviewers('queued')] })
   await $.session.start(START)
   await clock.advance(5_000)
-  // auto: gh is missing, so radar looks at the remote, finds Azure DevOps, checks az and reads the PR.
+  // auto: the remote selects Azure before any gh call.
   expect(w.argvs.map(head)).toEqual([
     'git --no-optional-locks status',
-    'gh api user',
     'git remote get-url',
     'az extension show --name',
     'az devops project show',

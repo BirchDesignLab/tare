@@ -41,6 +41,7 @@ export const DEMO_IDS = ['pane'] as const
 let cfg: Config = { prompts: false, sayChars: 160 }
 let who: Who = 'sessions'
 let me: Peer | null = null
+export const presenceTree = (): string | null => me?.tree ?? null
 let path: string | null = null
 let startMonth: string | undefined
 let command = 'sessions'

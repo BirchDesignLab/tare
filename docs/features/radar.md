@@ -14,8 +14,8 @@
 
 | Surface | What it shows |
 |---|---|
-| Status segment | Its part of Tare's one status entry: `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed` |
-| Line beside your next prompt | For the model, only when something changed: `radar, repo now: feat/x · clean · PR #41 merged.` |
+| Status segment | Its part of Tare's one status entry: `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed` and a short summary for each watched lane, such as `lane/y PR #52 checks 0/1` |
+| Line beside your next prompt | For the model, only when something changed: `radar, repo now: feat/x · clean · PR #41 merged · lane/y CI running.` |
 | Line on a tool result | What finished while the model worked: `CI on PR #41 (feat/x at c81aad2) finished: 1 failed (test), 5 passed.` |
 | Turn of its own | Only in the session with a stake (it pushed, opened the PR, or ran `/radar watch`): when idle and watched CI finishes or a review lands; at most one per 2 minutes. Never for a merge. |
 | In-place answers | The model's plain `git status` and `gh pr checks 41` answered from radar's copy, no shell started. |
@@ -37,7 +37,7 @@ It comes with Tare; there is nothing separate to install. It is in the flow leve
 | GitHub (anything that is not Azure DevOps) | `gh` | `gh auth login` |
 | Azure DevOps: `dev.azure.com/<org>/<project>/_git/<repo>`, `<org>.visualstudio.com/...`, `ssh.dev.azure.com:v3/...`, `vs-ssh.visualstudio.com:v3/...` | `az` with the `azure-devops` extension | `az login`, `az devops login`, or a personal access token in `AZURE_DEVOPS_EXT_PAT` (az reads it itself; radar never reads, logs or stores a token) |
 
-`radarProvider` is `auto` by default: GitHub, and Azure DevOps when gh cannot serve the repo (not installed, signed out, or the remote is not on GitHub) and the tracked remote is an Azure DevOps URL. `azure` skips gh entirely; `off` watches git only. Org, project and repository come from the remote and are passed to every az call (never `--detect`).
+With `radarProvider` set to `auto`, radar checks the tracked remote URL first. An Azure DevOps URL selects `az` even when `gh` works. Otherwise `gh` checks the checkout. The `azure` setting skips `gh` entirely. The `off` setting watches git only. Every `az` call that needs repository coordinates gets them from the remote.
 
 What maps to what on Azure DevOps:
 
@@ -57,7 +57,7 @@ Built against Microsoft's documented az commands and REST response shapes and a 
 
 | Command | Does |
 |---|---|
-| `/radar` | What radar sees: the repo line, when it last read git and the PR, whether gh (or az, with the Azure DevOps org and project) is on, what waits to be told, the stake (branch, PRs, commits, when it lapses) or that there is none, and how many files changed here are also changed in another worktree. |
+| `/radar` | What radar sees: the repo line, when it last read git and the PR, whether gh (or az, with the Azure DevOps org and project) is on, what waits to be told, the stake (branches, PRs, commits, when it lapses) or that there is none, and how many files changed here are also changed in another worktree. |
 | `/radar watch` | Stakes the current branch, so its CI and reviews can start a turn here, for `radarStakeHours`. For a branch someone else pushed, or a session that should keep watching. |
 | `/radar watch off` | Drops the stake: no turn of its own and no notification here; news waits for the next prompt. |
 | `/radar demo notify` | Sends a sample notification through the real path and says how it went: `notify: sent via <channel>` or `not sent (<reason>)`. |
@@ -99,11 +99,17 @@ In `/config`, under tare. The rows show while radar is on.
 - After 30 idle minutes with nothing running: git every 5 minutes, gh every 10.
 - A push or a new PR made by a tool call brings the next gh read forward to 5 seconds.
 
-**gh is optional.** It is read only when the branch has an upstream. `gh api user` decides: not installed or not signed in, radar watches git only for this load. A check that fails for a passing reason (offline, no answer within 20 seconds) is tried again, a minute later and then twice as long each time up to 30 minutes, and `/radar` says `gh not reached yet (<why>); retrying` meanwhile. A repo whose remotes are not on GitHub: git only.
+**gh is optional.** The folder's branch needs an upstream. A pushed lane can still be watched when the folder has no upstream or has a detached HEAD. `gh api user` decides: not installed or not signed in, radar watches git only for this load. A check that fails for a passing reason (offline, no answer within 20 seconds) is tried again, a minute later and then twice as long each time up to 30 minutes, and `/radar` says `gh not reached yet (<why>); retrying` meanwhile. A repo whose remotes are not on GitHub: git only.
 
 **Only changes radar saw happen count.** A first read, a reload or a new head is a baseline; a check finishing counts only if radar saw it running on the same head.
 
-**The stake.** Every open session of a project watches the same repo, but only the one with a stake gets a turn of its own. A session gains a stake by pushing (the pushed branch), by creating, marking ready or reopening a PR (the PR and its head branch: the command's `--head`, else the branch the same command pushed, else the current branch; never `main` or `master`, so a PR opened from there stakes the PR alone), by `az repos pr create` (the current branch), by committing (that commit, wherever its CI runs; a short sha matches the full one, 7 characters at least), or with `/radar watch` (the current branch). It lasts `radarStakeHours` from the last of these. A PR merged or closed ends the stake for that PR and its branch; when this session merged or closed it itself, the "was merged" news is dropped as its own. A staked branch that is not the one checked out in the session's folder (a session on `main` that pushed a branch from a lane's worktree) is read on its own, by name (`gh pr view <branch>`, and its runs at the branch's head), and its news counts as news on the stake; `/radar` shows it as "Staked branch ... (not checked out here)". On GitHub only for now: with Azure DevOps, only the folder's own branch is read.
+**The stake.** A push stakes its branch. Creating, marking ready or reopening a PR stakes its number and head. Radar uses `--head` or the branch pushed by the same command. Otherwise it looks up the PR number on GitHub. A PR alone never stakes `main` or `master`. Creating a PR with `az repos pr create` stakes the current branch. A commit stakes its SHA wherever CI runs on it (at least seven characters for a short SHA). `/radar watch` stakes the current branch.
+
+Radar keeps up to four branches, dropping the oldest when a fifth arrives. The stake lasts `radarStakeHours` from the latest activity that gave it a stake. A merge or close retires that branch and PR, including when this session did it. Radar leaves its own merge or close out of the news. A deleted local branch with no PR also drops out. `/radar watch off` drops the entire stake.
+
+**Other worktrees.** A session managing several lanes can stay on `main`. Each watched lane gets its own PR and CI history, shown in `/radar`, the status segment and the next “repo now” line. Radar reads the due branches together with one `git for-each-ref`. It uses the push destination or the branch's tracking configuration, falling back to `origin`. CI runs are matched to the remote-tracking commit when available, otherwise the local head.
+
+For a GitHub lane radar passes the repository to `gh` explicitly. It checks up to five PRs by head name, verifies a named fork owner, prefers an open PR and accepts a closed or merged PR only at the pushed commit. Without a PR it reads runs instead. Azure lanes on the checkout's Azure remote use the same PR, policy, thread and pipeline reads as the checkout. A failed read keeps the last good snapshot. Each consecutive failure doubles that lane's retry interval up to ten minutes. A success restores the usual cadence.
 
 **What the model hears**:
 - Beside your next prompt, only when something changed: git while no turn ran (someone else's edits, a checkout), or the PR and CI at all. When the prompt carries a line of news, the "repo now" line comes only if git moved too. The first time radar finds a PR or a run in a session with a stake, a one-time note says radar watches CI, so the model can end its turn instead of sleeping; a session without a stake does not get it until it gains one.
@@ -120,7 +126,7 @@ In `/config`, under tare. The rows show while radar is on.
 
 **Branch overlap**: a minute after the start and then at most every 10 minutes, on radar's git tick and in the background (the tick does not wait for it): `git worktree list --porcelain`; for up to 12 other worktrees on a branch, `git diff --name-only <base>...<branch>` and `git status --porcelain -z` (their uncommitted names, both sides of a rename); the same for this worktree, for `/radar`'s count. Every git call has 5 seconds; one that fails or times out leaves the last read standing, and an Edit never waits on git: it only looks the file up in what was last read. The line goes on the edit's result (a subagent's too, to whoever made it), never beside a prompt, and costs no tokens beyond itself. Files told of are kept in `$.state` (`radarOverlapTold`), so a reload does not repeat them; a `/clear` starts the list over.
 
-**State**: `$.state` keeps whether the one-time note went out and what the model last heard, so a reload does not repeat them, and the session's stake (`stake`: branch, PRs, commits, when it lapses, what gave it), so a reload keeps it. A `/clear` (handoff's Start fresh runs one) keeps the watch going; the stake, the news waiting to be told and what the model heard belong to the old conversation and are dropped, so the new one hears the repo line beside its first prompt and has no stake until it gains one.
+**State**: `$.state` keeps whether the one-time note went out and what the model last heard, so a reload does not repeat them, and the session's stake (`stake`: branches, PRs, commits, when it lapses, what gave it), so a reload keeps it. A `/clear` (handoff's Start fresh runs one) keeps the watch going; the stake, the news waiting to be told and what the model heard belong to the old conversation and are dropped, so the new one hears the repo line beside its first prompt and has no stake until it gains one.
 
 </details>
 
@@ -128,7 +134,7 @@ In `/config`, under tare. The rows show while radar is on.
 
 - A wake-up turn reads the whole context once (one cached read of the session's prefix, or a full write when the cache has gone cold), so radar wakes only the session with a stake, only on news it watched start, and not past the idle and context ceilings.
 - The stake is per session and knows nothing of other sessions: two sessions that both pushed the branch both wake. A branch pushed from a terminal outside any session gives no session a stake until one runs `/radar watch` (or made the commit CI runs on).
-- The stake's branch is radar's last git read when the push or PR was not named by the engine; a PR made with `az repos pr create` stakes the branch, not the PR number.
+- Radar uses its last git read when the engine supplies an empty push branch; a PR made with `az repos pr create` stakes the branch, not the PR number.
 - CI failure detail is the failed checks' names and the first failure's link, not the failing tests (that needs the job log).
 - In-place answers assume the shell is in the session's repo; nested repos under the project root are not told apart.
 - Inline review comments count through their review (`gh pr view` lists reviews, not each inline comment).

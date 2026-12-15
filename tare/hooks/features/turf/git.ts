@@ -13,25 +13,51 @@ export type GitRisk = {
 const TOUCHES = "throws away uncommitted edits to the paths it names, the peer's too"
 const REWRITES = 'rewrites commits and files under the peer while it works'
 
-// Literal strings out of the way (a message that says "git stash" is no command), then comments.
-const strip = (command: string): string =>
-  command
-    .replace(/'[^']*'/g, 'q')
-    .replace(/"(?:[^"\\]|\\.)*"/g, 'q')
-    .replace(/(^|\s)#.*$/gm, '$1')
+/** Split outside quotes, keeping quoted directory names and dropping comments. */
+export const links = (command: string): string[] => {
+  const out: string[] = []
+  let start = 0
+  let quote = ''
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] ?? ''
+    if (quote !== '') {
+      if (quote === '"' && c === '\\') i++
+      else if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '#' && (i === 0 || /\s/.test(command[i - 1] ?? ''))) {
+      out.push(command.slice(start, i))
+      while (i < command.length && command[i] !== '\n') i++
+      start = i + 1
+    } else if (';|\n(){}'.includes(c) || (c === '&' && command[i + 1] === '&')) {
+      out.push(command.slice(start, i))
+      if (c === '&') i++
+      start = i + 1
+    }
+  }
+  out.push(command.slice(start))
+  return out.filter(s => s.trim() !== '')
+}
 
 const PREFIXES = new Set(['env', 'time', 'command', 'nice', 'nohup', 'sudo', 'exec', '&'])
 
-/** The git subcommand and its arguments in one piece of a command line, or undefined when the piece is no git. */
-const gitArgs = (piece: string): string[] | undefined => {
-  const ws = piece.trim().split(/\s+/).filter(w => w !== '')
+/** Pair each git invocation with its own -C options, in order. */
+export const gitPiece = (piece: string): { dirs: string[]; risk: GitRisk | null } | undefined => {
+  const ws = piece.match(/(?:[^\s'"]+|'[^']*'|"(?:[^"\\]|\\.)*")+/g) ?? []
   let i = 0
   while (i < ws.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i] ?? '') || PREFIXES.has(ws[i] ?? ''))) i++
   if (!/^git(\.exe)?$/i.test(ws[i] ?? '')) return undefined
   i++
   // Global options: -C <dir> and -c <k=v> take a value; --no-pager, --git-dir=.. do not.
-  while (i < ws.length && (ws[i] ?? '').startsWith('-')) i += ws[i] === '-C' || ws[i] === '-c' ? 2 : 1
-  return ws.slice(i)
+  const dirs: string[] = []
+  while (i < ws.length && (ws[i] ?? '').startsWith('-')) {
+    const opt = ws[i++] ?? ''
+    if (opt === '-c') i++
+    else if (opt.startsWith('-C')) {
+      const dir = (opt === '-C' ? ws[i++] ?? '' : opt.slice(2)).replace(/^(['"])(.*)\1$/, '$2')
+      if (dir !== '') dirs.push(dir)
+    }
+  }
+  return { dirs, risk: classifyArgs(ws.slice(i)) }
 }
 
 const short = (args: readonly string[], letters: RegExp): boolean => args.some(a => /^-[A-Za-z]+$/.test(a) && letters.test(a.slice(1)))
@@ -71,10 +97,9 @@ const classifyArgs = (args: readonly string[]): GitRisk | null => {
 
 /** The first piece of the command that can take a peer's work, or null. */
 export const classifyGit = (command: string): GitRisk | null => {
-  for (const piece of strip(command).split(/&&|\|\||[;|\n(){}]/)) {
-    const args = gitArgs(piece)
-    const risk = args === undefined ? null : classifyArgs(args)
-    if (risk !== null) return risk
+  for (const piece of links(command)) {
+    const git = gitPiece(piece)
+    if (git?.risk) return git.risk
   }
   return null
 }
