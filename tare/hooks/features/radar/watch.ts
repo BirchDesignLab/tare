@@ -154,6 +154,15 @@ const PR_JQ =
   'c:(.conclusion // .state // ""),a:(.startedAt // ""),z:(.completedAt // ""),l:(.detailsUrl // .targetUrl // "")}],' +
   'notes:([.comments[]|{a:(.author.login // ""),t:.createdAt,k:"comment"}]+[.reviews[]|{a:(.author.login // ""),t:(.submittedAt // ""),k:.state}])}'
 
+/**
+ * `gh pr view` for a named branch: the stake's branch when another worktree holds it. gh resolves a branch name
+ * against the repository's PRs, whichever worktree has it checked out.
+ */
+export const prArgvFor = (branch: string): string[] => ['gh', 'pr', 'view', branch, ...PR_ARGV.slice(3)]
+
+/** The head of a local branch, from any worktree of the repo (branches are shared); prints nothing for none. */
+export const headArgv = (branch: string): string[] => ['git', '--no-optional-locks', 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]
+
 export const PR_ARGV = [
   'gh',
   'pr',
