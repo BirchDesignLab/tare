@@ -443,6 +443,10 @@ const HOUSE = [
   '- Commit nothing unless this prompt says to commit.',
   `- ${NO_REMOTE}`,
 ].join('\n')
+// A clean tree is no content change against HEAD and no untracked file, not an empty git status: with
+// core.autocrlf, git status lists files git diff shows nothing for (sdd-task has the same rule).
+const CLEAN = 'git diff --quiet HEAD exits 0 and git ls-files --others --exclude-standard prints nothing (a path git status lists that git diff HEAD shows no change for, such as a line-ending restat, is not dirty)'
+const DIRTY_FILES = 'each path git diff --name-only HEAD or git ls-files --others --exclude-standard prints'
 const READONLY = 'Your review is read-only on this checkout: never change the working tree, the index, HEAD or any branch. For another revision use a separate worktree under your scratch directory. You write only your report file, your scratch directory, and (when this prompt allows it) the artifact.'
 const GUARDED_RULE = nonEmpty(TIER_CFG.rulerRule)
   ? TIER_CFG.rulerRule
@@ -619,7 +623,7 @@ const CHECKS = [
 ]
 const TESTS_LINE = `Tests: each task already ran its suite and an independent gate. Run ${CMDS} at the head only for a named doubt; record the result.`
 function preconditionLine() {
-  return `Precondition, checked first: git rev-parse ${A.head} resolves, ${A.base} is its ancestor (git merge-base --is-ancestor ${A.base} ${A.head}), and git status --porcelain prints nothing. If any fails, set preconditionFailed to what you found, write nothing, report no findings, and stop. It is never a finding. For a dirty tree, name each untracked or modified file from git status --porcelain${ARTIFACT ? `; an untracked ${ARTIFACT} is a stray artifact from an earlier run, so say "stray artifact ${ARTIFACT}: delete it before re-running"` : ''}.`
+  return `Precondition, checked first: git rev-parse ${A.head} resolves, ${A.base} is its ancestor (git merge-base --is-ancestor ${A.base} ${A.head}), and the tree is clean: ${CLEAN}. If any fails, set preconditionFailed to what you found, write nothing, report no findings, and stop. It is never a finding. For a dirty tree, name ${DIRTY_FILES}${ARTIFACT ? `; an untracked ${ARTIFACT} is a stray artifact from an earlier run, so say "stray artifact ${ARTIFACT}: delete it before re-running"` : ''}.`
 }
 const VERDICT_LINE = 'verdict: approve only with no critical or important finding. Minor findings alone are an approve: verdict approve, list them under Remaining Minors. preconditionFailed: "" when the precondition holds.'
 
@@ -860,7 +864,7 @@ if (mustFix.length || minors.length) {
   log(`fix: one pass, ${mustFix.length} critical/important and ${minors.length} minor finding(s)`)
   const fixPrompt = [
     `You are fixing the whole-branch review findings of ${prLabel()} at ${review.reviewedSha}. Read the review ${REVIEW_FILE_REF}, ${planRef()}${SPEC ? ` and the spec ${SPEC} sections the findings cite` : ''}.`,
-    `Precondition: git rev-parse HEAD is ${review.reviewedSha} and git status --porcelain prints nothing${ARTIFACT ? ` (an untracked ${ARTIFACT} is allowed)` : ''}. If not, change nothing, set preconditionFailed to what you found (for a dirty tree, name each untracked or modified file from git status --porcelain), and report BLOCKED.`,
+    `Precondition: git rev-parse HEAD is ${review.reviewedSha} and the tree is clean: ${CLEAN}${ARTIFACT ? ` (an untracked ${ARTIFACT} is allowed)` : ''}. If not, change nothing, set preconditionFailed to what you found (for a dirty tree, name ${DIRTY_FILES}), and report BLOCKED.`,
     rulingsText(),
     'Never reverse a ruling in force. If a finding cannot be fixed without reversing one, leave it and say so in concerns (kind planVsSpec).',
     answersFor(3),
@@ -898,7 +902,7 @@ if (mustFix.length || minors.length) {
       `Check the fix pass on ${prLabel()} in ${REPO}. Fix base: ${review.reviewedSha}. ${GIT}`,
       'Checks (one line per failure in problems; ok only with none):',
       `1. New commits: git log --oneline ${review.reviewedSha}..HEAD is not empty; list them in newCommits (full sha, subject).`,
-      `2. Working tree clean: git status --porcelain prints nothing${ARTIFACT ? ' (the artifact, if present and untracked, is allowed; name it)' : ''}.`,
+      `2. Working tree clean: ${CLEAN}${ARTIFACT ? ' (the artifact, if present and untracked, is allowed; name it)' : ''}.`,
       `3. No ${SKIP_WHAT} added in git diff ${review.reviewedSha}..HEAD.`,
       `4. No ${TEST_FILES} deleted or emptied (git diff --diff-filter=D --name-only and --numstat ${review.reviewedSha}..HEAD).`,
       `5. No change to ${GUARD_WHAT} and no new ${SUPPRESS_WHAT} in git diff ${review.reviewedSha}..HEAD, unless a finding's ruled fix asks for it.`,

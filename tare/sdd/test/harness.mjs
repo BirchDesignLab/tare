@@ -498,14 +498,72 @@ scenario('every agent is told a "warning:" line on stderr is not a dirty file', 
   assert.ok(calls.some((c) => c.label === 'gate-0') && calls.some((c) => c.label === 'progress-r1'))
 })
 
-scenario('commit controller: a committer that cannot commit, or an implementer with no files, stops at implementer', async () => {
+scenario('commit controller: a committer that cannot commit stops at implementer', async () => {
   const work = { status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat: x' }
   const a = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, committer: () => ({ committed: false, sha: '', subject: '', problem: 'index.lock denied' }) }))
   assert.equal(a.res.stopped, 'implementer')
   assert.ok(a.res.questions.some((q) => /index\.lock denied/.test(q)))
-  const b = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => Object.assign({}, work, { files: [] }) }))
-  assert.equal(b.res.stopped, 'implementer')
-  assert.ok(!b.labels.includes('committer'))
+})
+
+scenario('commit controller: no file to commit and a clean tree completes with no review; a dirty one stops and names "Commit: none"', async () => {
+  const work = { status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: [], commitMessage: '' }
+  const clean = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, 'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }) }))
+  assert.equal(clean.res.status, 'complete')
+  assert.equal(clean.res.head, BASE)
+  assert.deepEqual(clean.labels, ['implementer', 'committer-check', 'verify-head-impl'])
+  assert.ok(/git diff --quiet HEAD/.test(clean.find('committer-check').prompt) && /Change nothing/.test(clean.find('committer-check').prompt))
+  assert.equal(clean.find('committer-check').model, 'sonnet')
+  const dirty = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => work, 'committer-check': (p, g) => ({ head: g.head, treeClean: false, dirtyFiles: ['src/left.ts'] }) }))
+  assert.equal(dirty.res.status, 'stopped')
+  assert.equal(dirty.res.stopped, 'implementer')
+  assert.ok(dirty.res.questions.some((q) => q.includes('src/left.ts') && q.includes('"Commit: none"')))
+  assert.ok(!dirty.labels.includes('review'))
+  // a hard concern on a task with nothing to commit is still a controller decision
+  const hard = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), { implementer: () => Object.assign({}, work, { concerns: [{ kind: 'correctness', text: 'unsure' }] }), 'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }) }))
+  assert.equal(hard.res.stopped, 'implementer')
+  // the default mode's "DONE with no commits" stop names the brief line too
+  const plain = await run(task, baseArgs(), responder(new Git(), { implementer: () => work }))
+  assert.ok(plain.res.questions.some((q) => q.includes('"Commit: none"')))
+})
+
+scenario('commit controller: the committer never gets the run\'s own files, leaves out what git ignores and commits what it can stage', async () => {
+  const args = baseArgs({ commit: 'controller', workDir: 'C:/repo/sandbox/sdd/p-1', scratchRoot: 'C:/repo/sandbox/sdd/p-1/scratch', reportPath: 'C:/repo/sandbox/sdd/p-1/p-t7-report.md' })
+  const files = ['sandbox/sdd/p-1/p-t7-report.md', 'C:\\repo\\sandbox\\sdd\\p-1\\scratch\\x.txt', 'src/a.ts', 'dist/out.js']
+  const git = new Git()
+  const r = await run(task, args, responder(git, {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files, commitMessage: 'feat: x' }),
+    committer: (p, g) => ({ committed: true, sha: g.commit().sha, subject: 'feat: x', problem: 'left out dist/out.js (ignored)', ignored: ['dist/out.js'] }),
+  }))
+  assert.equal(r.res.status, 'complete')
+  const cp = r.find('committer').prompt
+  assert.ok(cp.includes('"src/a.ts"') && cp.includes('"dist/out.js"'))
+  assert.ok(!cp.includes('p-t7-report.md') && !cp.includes('x.txt'), 'the run\'s own files are never handed to the committer')
+  assert.ok(/git check-ignore --/.test(cp) && /never git add -f/.test(cp) && /go on with the paths it staged/.test(cp))
+  assert.ok(r.logs.some((l) => /left out 2 of the run's own file/.test(l)) && r.logs.some((l) => /git ignores dist\/out\.js/.test(l)))
+  assert.ok(/never your report/.test(r.find('implementer').prompt))
+  // only the run's own files listed: nothing to commit, the tree check decides
+  const only = await run(task, args, responder(new Git(), {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [], files: files.slice(0, 2), commitMessage: 'feat: x' }),
+    'committer-check': (p, g) => ({ head: g.head, treeClean: true, dirtyFiles: [] }),
+  }))
+  assert.equal(only.res.status, 'complete')
+  assert.ok(!only.labels.includes('committer'))
+})
+
+scenario('a clean tree is no content change and no untracked file, not an empty git status, in every check', async () => {
+  const { calls } = await run(task, baseArgs(), responder(new Git(), {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+  }))
+  for (const l of ['implementer', 'gate-0', 'progress-r1', 'gate-r1']) {
+    const c = calls.find((x) => x.label === l)
+    assert.ok(c, `${l} ran`)
+    assert.ok(c.prompt.includes('git diff --quiet HEAD') && c.prompt.includes('git ls-files --others --exclude-standard'), `${l} lacks the content check`)
+    assert.ok(!c.prompt.includes('git status --porcelain'), `${l} still counts git status lines`)
+  }
+  const r = await mod('branch-review.js')
+  const b = await run(r, reviewArgs(), responder(atHead()))
+  const p = b.find('reviewer').prompt
+  assert.ok(p.includes('git diff --quiet HEAD') && !p.includes('git status --porcelain'))
 })
 
 const COUPLING = [/pnpm/, /vitest/i, /biome/i, /\btsc\b/, /CJIS/, /\bFR-/, /master plan/, /#\d/]
@@ -672,7 +730,34 @@ scenario('brief: fences, nested headings, CRLF, Task 1 is not Task 12, not found
   assert.equal(extractBrief(PLAN, 3), null)
   assert.equal(briefTitle(b1, 1), 'First thing')
   assert.equal(briefTitle(b2, 2), 'Second')
-  assert.throws(() => extractBrief(PLAN, 'x'), /positive integer/)
+  assert.throws(() => extractBrief(PLAN, 'x!'), /positive integer/)
+})
+
+const ALNUM_PLAN = ['# Plan', '### Task SW1: Sweep one', 'one', '### Task SW10: Sweep ten', 'ten', '### Task SW1.2: Sub', 'sub', '### Task 3 - Three', 'three', ''].join('\n')
+scenario('brief and build: alphanumeric task ids ("Task SW1"), never a longer id; numbers stay numbers', async () => {
+  assert.equal(extractBrief(ALNUM_PLAN, 'SW1'), '### Task SW1: Sweep one\none\n')
+  assert.equal(extractBrief(ALNUM_PLAN, 'SW10'), '### Task SW10: Sweep ten\nten\n')
+  assert.equal(extractBrief(ALNUM_PLAN, 'SW1.2'), '### Task SW1.2: Sub\nsub\n')
+  assert.equal(extractBrief(ALNUM_PLAN, 'SW'), null)
+  assert.equal(briefTitle(extractBrief(ALNUM_PLAN, 'SW1'), 'SW1'), 'Sweep one')
+  for (const bad of ['0', '07', 'SW-', '-SW', 'S W', 'a'.repeat(41)]) assert.throws(() => extractBrief(ALNUM_PLAN, bad), /positive integer/, bad)
+  const kitDir = path.join(TMP, 'kit-alnum')
+  install({ profile: path.join(KIT, 'profiles', 'ts-pnpm.json'), to: kitDir })
+  const plan = path.join(TMP, 'alnum-plan.md')
+  fs.writeFileSync(plan, ALNUM_PLAN)
+  const fakeGit = (r, a) => ({ 'branch --show-current': 'feat/a', 'rev-parse HEAD': sha(7) })[a.join(' ')]
+  const o = { kit: kitDir, plan, task: 'SW1,3', repo: path.join(TMP, 'repo-a'), workDir: path.join(TMP, 'work-a'), wave: 'sw' }
+  const r = build(o, fakeGit)
+  assert.deepEqual(r.tasks.map((t) => [t.task, t.title]), [['SW1', 'Sweep one'], [3, 'Three']])
+  const a = JSON.parse(fs.readFileSync(r.wave.argsFile, 'utf8'))
+  assert.deepEqual(a.tasks.map((t) => [t.task, t.runLabel]), [['SW1', 'alnum-plan-tSW1'], [3, 'alnum-plan-t3']])
+  const one = build({ kit: kitDir, plan, task: 'SW10', repo: path.join(TMP, 'repo-a'), workDir: path.join(TMP, 'work-a1') }, fakeGit)
+  assert.equal(JSON.parse(fs.readFileSync(one.tasks[0].argsFile, 'utf8')).task, 'SW10')
+  assert.throws(() => build(Object.assign({}, o, { task: 'SW1,bad id' }), fakeGit), /positive integer/)
+  // the workflows take a named task as it is
+  const { res, find } = await run(task, baseArgs({ task: 'SW1', runLabel: 'p-tSW1' }), responder(new Git()))
+  assert.equal(res.status, 'complete')
+  assert.ok(find('implementer').prompt.includes('Task SW1: Add the widget'))
 })
 
 scenario('brief CLI: exit codes 0, 2 and 3', () => {
@@ -746,7 +831,7 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   install({ profile: JSON.stringify(Object.assign({}, DOTNET, { globalConstraints: undefined })), to: kitDir })
   const plan = path.join(TMP, 'plan2.md')
   fs.writeFileSync(plan, PLAN)
-  const dirty = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'status --porcelain': ' M a.cs' })[a.join(' ')]
+  const dirty = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'diff --name-only HEAD': 'a.cs' })[a.join(' ')]
   const o = { kit: kitDir, plan, task: '1,2', repo: TMP, workDir: path.join(TMP, 'work2'), globalConstraints: 'TDD.' }
   assert.throws(() => build(Object.assign({}, o, { kit: TMP }), dirty), /has no sdd-kit.json/)
   assert.throws(() => build(Object.assign({}, o, { globalConstraints: undefined }), dirty), /no global constraints/)
@@ -760,6 +845,11 @@ scenario('build: refuses a missing kit, task, constraints, a dirty tree warns, s
   assert.equal(r.tasks.length, 2)
   assert.ok(r.warnings.some((w) => /not clean/.test(w)) && r.warnings.some((w) => /only task 1 can launch/.test(w)))
   assert.equal(r.budget, 'lean')
+  const untracked = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'ls-files --others --exclude-standard': 'new.cs' })[a.join(' ')]
+  assert.ok(build(Object.assign({}, o, { workDir: path.join(TMP, 'work2u') }), untracked).warnings.some((w) => /not clean/.test(w)))
+  // core.autocrlf: git status lists a file git diff shows no change for; that is not dirty
+  const statOnly = (repo, a) => ({ 'branch --show-current': 'main', 'rev-parse HEAD': sha(1), 'status --porcelain': ' M a.cs', 'diff --name-only HEAD': '', 'ls-files --others --exclude-standard': '' })[a.join(' ')]
+  assert.ok(!build(Object.assign({}, o, { workDir: path.join(TMP, 'work2s') }), statOnly).warnings.some((w) => /not clean/.test(w)))
 })
 
 scenario('build: two plans with one file name, two clones with one folder name, and two labels never share work files', () => {
@@ -1536,7 +1626,7 @@ scenario('build --wave: one sdd-wave args file, tasks in order, runs through the
   assert.equal(build(o, fakeGit).wave.status, 'unchanged')
   assert.throws(() => build(Object.assign({}, o, { ids: 'X-1' }), fakeGit), /--ids names one task/)
   assert.throws(() => build(Object.assign({}, o, { wave: 'bad name' }), fakeGit), /--wave must be/)
-  assert.throws(() => build(Object.assign({}, o, { task: '1,1' }), fakeGit), /repeats a task number/)
+  assert.throws(() => build(Object.assign({}, o, { task: '1,1' }), fakeGit), /repeats a task id/)
   const w = await loadText(fs.readFileSync(path.join(kitDir, 'sdd-wave.js'), 'utf8'))
   const git = new Git()
   git.head = sha(6)

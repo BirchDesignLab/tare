@@ -4,6 +4,15 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.2] 2026-12-14: sdd fixes from real waves: named tasks, nothing to commit, ignored paths, line-ending restats
+
+### Fixed
+
+- sdd-args `brief` and `build`: a task id may be a name ("Task SW1", `--task SW1`) as well as a number. A name stays a string in the args and run labels; "Task SW1" never matches "Task SW10" or "Task SW1.2".
+- sdd-task `commit: controller`: a task whose seat reports no file to commit finishes when a read-only `committer-check` finds the tree clean (as under `none`, no review). With changes left it stops and names them and the `Commit: none` brief line; the default mode's "DONE with no commits" stop names that line too.
+- sdd-task `commit: controller`: the committer is never handed the run's own files (report, brief, scratch under the work folder), leaves out what `git check-ignore` prints and commits what it can stage. Before, an implementer that listed its git-ignored report left the committer with a failed `git add` and no commit.
+- sdd-task, branch-review and `sdd-args build`: a clean tree is `git diff --quiet HEAD` and no untracked file, not an empty `git status --porcelain`. With `core.autocrlf`, git status listed files with no change, and the ruler's precondition read the tree as dirty.
+
 ## [1.7.1] 2026-12-14: sdd fixer rounds commit under commit "controller"; a git warning is not a dirty file
 
 ### Fixed
