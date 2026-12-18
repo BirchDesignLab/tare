@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="377" viewBox="0 0 1040 377" role="img" aria-label="Without Tare, Claude Code shows the answer and an empty prompt. With Tare, the same moment shows the routed subagent, an alarm row past the 300k line with Hand off and its price, and tare's one status entry: context with its line mark, cost per call, the session and the cache.">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="377" viewBox="0 0 1040 377" role="img" aria-label="Without Tare, Claude Code shows the answer and an empty prompt. With Tare, the same moment shows the routed subagent, an alarm row past the 300k line with Hand off and its price, and tare's one status entry with the session cost, while the cache clock sits beside the prompt.">
 <svg x="0" y="0" width="512" height="377" viewBox="0 0 512 377">
 <style>
 text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:13.4px}
@@ -76,9 +76,9 @@ text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:1
 <text x="14" y="134" textLength="411.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● src/session/load.ts:41 reads config/session.json,</tspan></text>
 <text x="14" y="153" textLength="322.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">  then lets ACME_* env vars override it.</tspan></text>
 <rect class="cb" x="226.8" y="255" width="139.1" height="15" rx="4"/><rect class="ck" x="372" y="255" width="66.5" height="15" rx="4"/><rect class="ck" x="444.6" y="255" width="42.3" height="15" rx="4"/><text x="14" y="267" textLength="467.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="err">332k</tspan><tspan class="plain"> · 32k past the line · </tspan><tspan class="btn">Hand off · $0.15</tspan><tspan class="plain">  </tspan><tspan class="key">Compact</tspan><tspan class="plain">  </tspan><tspan class="key">Hide</tspan></text>
-<text x="14" y="286" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────</tspan></text>
+<text x="14" y="286" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────── cache 1h  </tspan></text>
 <text x="14" y="305" textLength="8.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯</tspan></text>
-<text x="14" y="324" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────</tspan></text>
-<text x="14" y="343" textLength="459.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  332k ctx ▲ line · $0.15/call · session $4.10 · cache 1h</tspan></text>
+<text x="14" y="324" textLength="484" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────── next $0.15</tspan></text>
+<text x="14" y="343" textLength="121" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  session $4.10</tspan></text>
 </svg>
 </svg>

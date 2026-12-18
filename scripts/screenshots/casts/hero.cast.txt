@@ -16,36 +16,40 @@ typeMs: 24
 
 
 █████████████████████████████{dim}░{/}{err}┃{/}{dim}░░░░░░░░░{/} 286k of 300k · 14k to the line · ≈ 5 calls to the line  {key}Meter{/}
-{rule}
+{dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 52m 
 ❯ {type}Find where the session loader reads its config, then sum it up in one line.
-{rule}
-{dim}  286k ctx · $0.12/call · session $3.80 · cache 52m · 6 off · ~4.1k tok kept out
+{dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.12
+{dim}  session $3.80 · 6 off · 4.1k kept
 
 --- 800ms patch
 1| {bold}❯ Find where the session loader reads its config, then sum it up in one line.
 2|
 3| {dim}✻ Pondering…
+12| {rule}
 13| ❯
-15| {dim}  286k ctx · $0.12/call · session $3.80 · 6 off · ~4.1k tok kept out
+14| {rule}
+15| {dim}  session $3.80 · 6 off · 4.1k kept
 
 --- 1600ms patch
 3| ● Explore(Find the session config loader [lookup: haiku])
 4| {dim}  ⎿  Grep(loadConfig) · Read(src/session/load.ts)
 6| {dim}✻ Pondering… · 2 calls · $0.24 this turn
 11| █████████████████████████████{dim}░{/}{err}┃{/}{dim}░░░░░░░░░{/} 289k of 300k · 11k to the line · ≈ 4 calls to the line  {key}Meter{/}
-15| {dim}  289k ctx · $0.12/call · session $3.92 · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
+15| {dim}  session $3.92 · haiku×1 · 1 routed · 6 off · 4.1k kept
 
 --- 1300ms patch
 3| ● Explore(Find the session config loader [lookup: haiku]) {dim}report 1.6k{/}
 4| {dim}  ⎿  Done (5 tool uses · 14k tokens · 8s)
 6| {dim}✻ Pondering… · 3 calls · $0.36 this turn
-15| {dim}  293k ctx · $0.12/call · session $4.04 · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
+15| {dim}  session $4.04 · haiku×1 · 1 routed · 6 off · 4.1k kept
 
 --- 1400ms patch
 6| ● src/session/load.ts:41 reads config/session.json, then lets ACME_* env vars override it.
-15| {dim}  297k ctx · $0.12/call · session $4.16 · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
+15| {dim}  session $4.16 · haiku×1 · 1 routed · 6 off · 4.1k kept
 
 --- 2800ms patch fade
 8| {dim}usage-meter: 4 calls · $0.48
 11| {err}304k{/} · 4k past the line · {btn}Hand off · $0.14{/}  {key}Compact{/}  {key}Hide{/}
-15| {dim}  304k ctx ▲ line · $0.12/call · session $4.28 · cache 1h · agents haiku 1 · 1 routed · 6 off · ~4.1k tok kept out
+12| {dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  
+14| {dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.12
+15| {dim}  session $4.28 · haiku×1 · 1 routed · 6 off · 4.1k kept

@@ -30,7 +30,7 @@ rows: 27
 {rule}
 ❯
 {rule}
-{dim}  session $0.00 · Dec $41.2 · 5h 38% · 6 off · ~4.1k tok kept out
+{dim}  5h 38% · session $0.00 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 1400ms patch
 25| ❯ {type}/lean

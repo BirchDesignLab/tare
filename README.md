@@ -46,7 +46,7 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 
 | | Feature | What you see |
 |---|---|---|
-| <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `214k ctx · $0.11/call · session $3.80 · Dec $41.20 · 5h 38%→15:40 · cache 52m` |
+| <img src="docs/features/assets/usage-meter/icon.svg" width="40" alt="usage-meter icon"> | **[usage-meter](docs/features/usage-meter.md)**<br>Every model call priced, in a local ledger; says when the 5h and 7d limits fill. | `5h 38%→15:40 · session $3.80 · Dec $41.20`, with the context in the band and `cache 52m` beside the prompt |
 | <img src="docs/features/assets/lean-gate/icon.svg" width="40" alt="lean-gate icon"> | **[lean-gate](docs/features/lean-gate.md)**<br>Other extensions stay out of the prompt until you let them in. `/lean audit` weighs your instruction files. | `9 off · 6.1k kept` |
 | <img src="docs/features/assets/tiering-guard/icon.svg" width="40" alt="tiering-guard icon"> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
 | <img src="docs/features/assets/sessions/icon.svg" width="40" alt="sessions icon"> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first, with Keep warm and Hand off where they apply. | `demo · lane-a · ctx 268k · cools in 7m · idle 1m · PR #12 CI failed 2` |

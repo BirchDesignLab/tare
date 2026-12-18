@@ -54,7 +54,7 @@ const withoutWith = () => {
   const H = Number(/height="(\d+)"/.exec(left)[1])
   const nest = (svg, x) => svg.replace(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" /, `<svg x="${x}" y="0" `).replace(/ role="img" aria-label="[^"]*"/, '')
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Without Tare, Claude Code shows the answer and an empty prompt. With Tare, the same moment shows the routed subagent, an alarm row past the 300k line with Hand off and its price, and tare's one status entry: context with its line mark, cost per call, the session and the cache.">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Without Tare, Claude Code shows the answer and an empty prompt. With Tare, the same moment shows the routed subagent, an alarm row past the 300k line with Hand off and its price, and tare's one status entry with the session cost, while the cache clock sits beside the prompt.">`,
     nest(left.trim(), 0),
     nest(right.trim(), w + gap),
     '</svg>',

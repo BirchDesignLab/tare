@@ -3,6 +3,8 @@
 
 import type { EngineInterface } from 'claude-code'
 
+import { launchArgv } from './winshell'
+
 export type Outcome =
   | { kind: 'pass' }
   | { kind: 'fail'; exitCode: number; tail: string }
@@ -28,7 +30,16 @@ export const tailOf = (stdout: string, stderr: string, lines: number): string =>
     .join('\n')
 }
 
-type Probe = Pick<EngineInterface, 'process' | 'clock'>
+type Probe = Pick<EngineInterface, 'process' | 'clock' | 'env'>
+
+/** Windows sets OS=Windows_NT for every process; an engine that cannot say is taken as not Windows. */
+async function isWindows($: Probe): Promise<boolean> {
+  try {
+    return (await $.env.get('OS')) === 'Windows_NT'
+  } catch {
+    return false
+  }
+}
 
 /** The engine's clock (a test's fake one), else the host's. */
 async function nowOf($: Probe): Promise<number> {
@@ -40,13 +51,16 @@ async function nowOf($: Probe): Promise<number> {
 }
 
 /**
- * Runs `argv` in `cwd` with no shell. Never rejects: a command that cannot start or outlasts `timeoutMs` is an outcome.
+ * Runs `argv` in `cwd` with no shell, except that on Windows a .cmd or .bat program is started through `cmd /d /s /c`
+ * (winshell.ts), which Node cannot start itself. Never rejects: a command that cannot start or outlasts `timeoutMs` is an outcome.
  * A non-zero exit keeps the last `lines` lines of its output.
  */
 export async function runCheck($: Probe, argv: readonly string[], cwd: string, timeoutMs: number, lines: number): Promise<Outcome> {
   const started = await nowOf($)
   try {
-    const r = await $.process.run(argv, { cwd, timeoutMs })
+    const launch = launchArgv(argv, await isWindows($))
+    if ('refused' in launch) return { kind: 'nostart', why: launch.refused }
+    const r = await $.process.run(launch.argv, { cwd, timeoutMs })
     if (r.exitCode === 0) return { kind: 'pass' }
     return { kind: 'fail', exitCode: r.exitCode, tail: tailOf(r.stdout ?? '', r.stderr ?? '', lines) }
   } catch (err) {

@@ -19,16 +19,18 @@ rows: 20
 
 
 ████████{dim}░░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 82k of 300k · 218k to the line · ≈ 70 calls to the line  {key}Meter{/}
-{rule}
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 52m 
 ❯ {type}Map the auth flow: where routes register, how sessions are checked, which tests cover login.
-{rule}
-{dim}  82k ctx · $0.05/call · session $0.55 · cache 52m · 6 off · ~4.1k tok kept out
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.05
+{dim}  session $0.55 · 6 off · 4.1k kept
 
 --- 700ms patch
 1| {bold}❯ Map the auth flow: where routes register, how sessions are checked, which tests cover login.
 3| {dim}✻ Pondering…
+16| {rule}
 17| ❯
-19| {dim}  82k ctx · $0.05/call · session $0.55 · 6 off · ~4.1k tok kept out
+18| {rule}
+19| {dim}  session $0.55 · 6 off · 4.1k kept
 
 --- 2600ms patch fade
 3| ● Explore(find route registration [lookup: haiku])
@@ -39,7 +41,7 @@ rows: 20
 10| {dim}  ⎿  Running…
 13| {dim}✻ Pondering… · 1 call · $0.05 this turn
 15| █████████{dim}░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 85k of 300k · 215k to the line · ≈ 70 calls to the line  {key}Meter{/}
-19| {dim}  85k ctx · $0.05/call · session $0.58 · agents haiku 1 · sonnet 2 · 3 routed · 6 off · ~4.1k tok kept out
+19| {dim}  session $0.58 · haiku×1 · sonnet×2 · 3 routed · 6 off · 4.1k kept
 20| {info}  tare: 3 subagents launched on routed models; each row says its route
 
 --- 1500ms patch
@@ -54,4 +56,6 @@ rows: 20
 12| ● Routes register in src/server/routes.ts, sessions are checked in middleware/auth.ts, login has 6 tests.
 13|
 15| █████████{dim}░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/}88k of 300k · 212k to the line · ≈ 70 calls to the line  {key}Meter{/}
-19| {dim}  88k ctx · $0.05/call · session $0.62 · cache 1h · agents haiku 1 · sonnet 2 · 3 routed · 6 off · ~4.1k tok kept out
+16| {dim}───────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  
+18| {dim}───────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.05
+19| {dim}  session $0.62 · haiku×1 · sonnet×2 · 3 routed · 6 off · 4.1k kept

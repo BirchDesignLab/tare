@@ -86,7 +86,7 @@ export const CHECKS: readonly Check[] = [
   look('look', 'tare', 'pane', 'Look pane, in light and dark', "/tare theme opens the pane with a look showing, once with the app in light mode and once in dark: every word and border readable; Try, then Keep or Back; with another plugin's look standing a line says Trying replaces it; Keep toasts and the look survives the reload"),
   look('look', 'tare', 'sound', 'Look sound', 'with a look showing: a soft ambience while the cache is warm, thinner while cooling (/tare theme demo cooling), silence when cold (/tare theme demo cold), the send, tool and done cues, and no change past the line (/tare theme demo over)'),
 
-  look('usage-meter', 'meter', 'status', 'Status segment', "the footer: context, cost, month, limits, cache; first in tare's entry; past 300k the context reads ▲ line"),
+  look('usage-meter', 'meter', 'status', 'Status segment', "the footer: limits, then session cost and month; the context and cache are the band's and the clock's beside the prompt"),
   look('usage-meter', 'meter', 'gauge', 'Band at rest: the context gauge', 'send a prompt: the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`; an alarm row (the demo rows below) takes its place'),
   look('usage-meter', 'meter', 'beside', 'Cache clock beside the prompt', 'after a turn on a context over 20k: `cache 52m` over `next $0.11` beside the prompt box; the clock counts down by itself, and within the last 10 minutes of the cache (2 on a 5m cache) it reads `cache 3:39` over `cold $2.10`'),
   look('usage-meter', 'meter', 'chip', 'Tool-row weight chip', 'ask Claude to read a big file: its row carries a weight such as `7.8k` from 5k tokens up, and never a price'),
@@ -96,7 +96,7 @@ export const CHECKS: readonly Check[] = [
   open('usage-meter', 'meter', 'pane', '/meter pane and switchboard buttons'),
   open('usage-meter', 'meter', 'waste', '/meter waste pane', 'waste'),
 
-  look('lean-gate', 'lean', 'status', 'Status segment', "the footer: N off · ~Xk tok kept out, last in tare's entry"),
+  look('lean-gate', 'lean', 'status', 'Status segment', "the footer: N off · Xk kept, last in tare's entry"),
   ...demos('lean-gate', 'lean', leanDemos),
   open('lean-gate', 'lean', 'pane', '/lean pane and its buttons'),
   open('lean-gate', 'lean', 'audit-pane', '/lean audit pane, your files', 'audit'),

@@ -14,7 +14,7 @@
 
 | Surface | What it shows |
 |---|---|
-| Status line | Tare's one status entry, with the limits first and the rest after radar's: `5h 38%→15:40 · $0.11/call · session $3.80 · Dec $41.20 · cache 52m`. While the band says the context the entry leaves it out; under another row, or with no band, it leads the rest as `214k ctx`, past 300k `332k ctx ▲ line` |
+| Status line | Tare's one status entry, with the limits first and the rest after radar's: `5h 38%→15:40 · session $3.80 · Dec $41.20`. While the band says the context the entry leaves it out; under another row, or with no band, it leads the rest as `214k ctx`, past 300k `332k ctx ▲ line`. While the cell beside the prompt is drawn, `cache` and `/call` are left to it; where it cannot draw they follow `Dec $41.20` as `$0.11/call` and `cache 52m` |
 | Band at rest, above the prompt | Context on one scale, 0 to 400k with the 300k line marked, and the same in words: `214k of 300k · 86k to the line · ≈ 9 calls to the line`. The desktop app draws the gauge; a terminal draws it in text |
 | Band alarms | One row at a time, in place of the gauge. Past 300k with the cache cooling: `332k · cools in 3:39 · Hand off · $0.15 (cold $2.60) · Compact · Hide`. Cooling alone: `Cache cools in 3:39 (cold $2.10) · Keep warm · $0.09 · Hand off · $0.13 · Let it cool` |
 | Beside the prompt | The cache clock and the next call's price: `cache 52m` and `next $0.11`; while it is drawn the status entry leaves out `cache` and `/call`, and keeps them where it cannot draw (narrow, a terminal without client views, nothing known yet). Within ten minutes of cold (two on a five-minute cache), or cold: `cache 3:39` and `cold $2.10` |

@@ -4,6 +4,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.26] 2026-12-18: checks start npx on Windows, the demos match the footer
+
+### Fixed
+
+- #80: a `checks` rule such as `["npx", "eslint", "{file}"]` could not start on Windows: Node finds no `npx` (ENOENT) and refuses `npx.cmd` (EINVAL), because a `.cmd` needs a shell. On Windows the runner now starts a script head through `cmd /d /c`: a bare `npx`, `npm`, `pnpm`, `yarn`, `tsc`, `eslint` or `prettier`, or any program named `*.cmd` or `*.bat`. A `.exe`, a path to one, and every other platform are unchanged. Arguments are made safe for cmd: `& ^ ( ) | < > % !` are escaped, a file name with spaces is quoted by the process API, and an argument with a double quote or line break (or spaces with a `%` or `!`) is not run and says so in the check's note. The edit check and the done gate both use it.
+- #83: the demo SVGs under `assets/demo/` and `docs/features/assets/` showed the footer from before 1.7.19. They now show the limits first, then radar's state and branch, then `session` and the month, then the agent mix (`sonnet×2`) and `6 off · 4.1k kept`, with the context left to the band and the cache clock beside the prompt. The Check pane's text for the footer says the same.
+
 ## [1.7.25] 2026-12-18: Feedback signals, written on your machine
 
 ### Added

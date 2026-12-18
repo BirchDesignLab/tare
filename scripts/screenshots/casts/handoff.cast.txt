@@ -25,10 +25,10 @@ rows: 27
 
 {err}312k{/} · 12k past the line · {btn}Hand off · $0.14{/}  {key}Compact{/}  {key}Hide{/}
 
-{rule}
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 58m 
 ❯
-{rule}
-{dim}  312k ctx ▲ line · $0.14/call · session $5.10 · cache 58m · feat/parser · clean · PR #41 checks 6/6
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.14
+{dim}  clean · PR #41 checks 6/6 · feat/parser · session $5.10
 
 --- 2000ms patch
 3| {pane-top}
