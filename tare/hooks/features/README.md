@@ -141,8 +141,8 @@ node scripts/build/manifest.mjs
 node scripts/build/manifest.mjs --check
 node scripts/pricing/sync.mjs --check
 claude plugin validate tare
-claude plugin test tare
+node scripts/test/changed.mjs
 .\scripts\typecheck-mod.ps1 tare [-Tsc <path to tsc.js>]
 ```
 
-All clean, and `/tare` lists the feature as on at its level. Also, when you touch them: `node --test scripts/build/manifest.test.mjs` (the generator), `node tare/tests/shadow-undo/check.mjs` (shadow-undo's git side), `node tare/scripts/backfill.check.mjs` (usage-meter's backfill), `node tare/scripts/collect-handoffs.check.mjs` (the fleet skills' handoff collector), `node tare/sdd/test/harness.mjs` (the sdd workflows).
+`changed.mjs` runs only the tests your change touches (`--list` says which and why); the full `claude plugin test tare` is CI's job, and `--all` runs it locally on a quiet machine. All clean, and `/tare` lists the feature as on at its level. Also, when you touch them: `node --test scripts/build/manifest.test.mjs` (the generator), `node --test scripts/test/changed.test.mjs` (the changed-only runner), `node tare/tests/shadow-undo/check.mjs` (shadow-undo's git side), `node tare/scripts/backfill.check.mjs` (usage-meter's backfill), `node tare/scripts/collect-handoffs.check.mjs` (the fleet skills' handoff collector), `node tare/sdd/test/harness.mjs` (the sdd workflows).

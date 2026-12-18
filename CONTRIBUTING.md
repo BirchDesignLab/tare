@@ -16,11 +16,13 @@ Run these before you open it:
 
 ```
 claude plugin validate tare
-claude plugin test tare
+node scripts/test/changed.mjs
 node scripts/build/manifest.mjs --check
 node scripts/pricing/sync.mjs --check
 .\scripts\typecheck-mod.ps1 tare
 ```
+
+`node scripts/test/changed.mjs` runs only the plugin tests your change touches (`--list` shows which and why; `--base <ref>` compares with another ref). The full suite, `claude plugin test tare`, is CI's job: about 970 tests that mount the whole module time out on a busy machine. Run it yourself with `node scripts/test/changed.mjs --all` only on a quiet one.
 
 CI runs the plugin's checks three times: on a pinned Claude Code version (`plugin (pinned)`, the gate), on the latest (`plugin (latest)`, advisory), and on 2.1.331, the oldest version Tare says it loads on (`plugin (floor)`). A red floor means the change uses an API that version lacks: keep to the older API, or raise the stated minimum in doctor and the READMEs. If only the latest one is red, the engine changed, not your pull request; say so in the description and carry on.
 

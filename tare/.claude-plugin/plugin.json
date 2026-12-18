@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.7.14",
+  "version": "1.7.15",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"
@@ -370,7 +370,7 @@
     "turfGit": {
       "type": "string",
       "title": "Turf: A git command that can take a peer's work",
-      "description": "git stash, reset --hard, clean -f, checkout -- <path>, restore, pull --rebase, rebase, add -A, commit -a, switching branch, while a live session works in this tree. note (the default): it runs and its result says what it may take from the peer. ask: you are asked first; with nobody to ask it is refused (add '# turf-ok' to run it). off: no check.",
+      "description": "git stash, reset --hard, clean -f, checkout -- <path>, restore, pull --rebase, rebase, add -A, commit -a, switching branch, while a live session works in this tree. note (the default): it runs and its result says what it may take from the peer. ask: in the terminal you are asked first; in the desktop app, which answers an ask unseen, it is refused naming the peer and the files at risk until you type /turf allow (one command, 2 minutes); with nobody to ask it is refused (add '# turf-ok' to run it). off: no check.",
       "default": "note",
       "options": [
         "note",

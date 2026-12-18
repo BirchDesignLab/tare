@@ -36,6 +36,7 @@ jobs:
       - run: node scripts/build/manifest.mjs --check
       - run: node scripts/pricing/sync.mjs --check
       - run: node --test scripts/build/manifest.test.mjs
+      - run: node --test scripts/test/changed.test.mjs
       - run: node scripts/analysis/waste-census.check.mjs
       - run: node scripts/brand/check-contrast.mjs
       - run: node scripts/brand/check-docs.mjs

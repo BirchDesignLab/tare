@@ -4,6 +4,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.15] 2026-12-18: fanout counts background agents; turf blocks in the desktop app; a changed-only test runner
+
+### Fixed
+
+- fanout (#34): `fanoutMaxConcurrent` now counts running background agents, not only foreground ones, and the desktop app runs every agent in the background, so the cap never applied there. A background agent holds a slot from launch until its report (any status). A launch over the cap gets the same refusal as a foreground one, on both surfaces. An agent whose report never comes stops holding its slot after 30 minutes; a late report is still sized.
+- turf (#33): in the desktop app, `turfGit: ask` was answered unseen with the first option, so a risky git command (stash, reset, checkout...) could still hit a live peer's work. On the desktop it now blocks without an ask: the model is told the peer session, the files at risk, and to stop and ask the person in chat. The person lifts it with `/turf allow`, a pass that lasts two minutes and is used once. It is accepted only from a typed command, never from the model. `# turf-ok` does not lift a desktop git block. The terminal keeps the ask; `note` and `off` are unchanged.
+
+### Added
+
+- `scripts/test/changed.mjs` (#45): runs only the tests a change touches, mapping a feature's files to its tests and following the import graph for shared code. A change to register, catalog, levels or plugin.json runs everything. It has `--list` to preview and `--all` for the full suite, and CI runs its own tests. Local runs use it; CI still runs the full suite on every PR. CONTRIBUTING and the features README say so.
+
 ## [1.7.14] 2026-12-18: Compact is /compact everywhere; sessions name old code; radar keeps CI news across a reload
 
 ### Fixed

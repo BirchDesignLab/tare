@@ -37,9 +37,22 @@ let rows: Row[] = []
 let started = 0
 let pathP: Promise<string | undefined> | undefined
 let saving: Promise<void> = Promise.resolve()
-/** Background agents launched from the main thread and not yet reported: id to subagent type. */
-const launched = new Map<string, string>()
+/** Background agents launched from the main thread and not yet reported: id to subagent type and launch time. */
+const launched = new Map<string, { type: string; at: number }>()
 const MAX_LAUNCHED = 200
+/**
+ * How long a background agent counts against fanoutMaxConcurrent with no report or end seen. The cap's job is to keep
+ * a burst of agents from flooding the context; a lost agent (a crashed run, a report the engine never sent) must not
+ * block launches for the rest of the session. Thirty minutes is longer than a normal research or review agent runs,
+ * so a live one stays counted, and short enough that a dead one frees its slot within the sitting. An expired id is
+ * still kept: if its report does come late it is sized as usual; it just no longer holds a slot.
+ */
+const BACKGROUND_SLOT_MS = 30 * 60_000
+const running = (now: number): number => {
+  let n = 0
+  for (const { at } of launched.values()) if (now - at < BACKGROUND_SLOT_MS) n += 1
+  return n
+}
 
 /** This session's ledger file, worked out once per session; undefined when the session id cannot be read. */
 const ledgerPath = ($: Engine): Promise<string | undefined> =>
@@ -131,7 +144,7 @@ const afterReturn = async ($: Engine, type: string, r: ToolCallResult): Promise<
     }
     const id = launchedId(r)
     if (id !== undefined) {
-      launched.set(id, type)
+      launched.set(id, { type, at: await nowOf($) })
       // An agent that never reports (the session ends first) must not be kept for ever.
       if (launched.size > MAX_LAUNCHED) launched.delete(launched.keys().next().value as string)
     }
@@ -180,12 +193,13 @@ export const register: Feature = (on, options, ctx) => {
     if (e.agentId !== undefined) return next(e)
     let refusal: string | undefined
     try {
-      refusal = capRefusal(cfg, out, thisTurn)
+      // Background agents hold a slot from their launch notice until their report; the desktop app runs every agent so.
+      refusal = capRefusal(cfg, out + (cfg.maxConcurrent > 0 ? running(await nowOf($)) : 0), thisTurn)
     } catch {
       refusal = undefined
     }
     if (refusal !== undefined) {
-      log($, ctx, `refused "${e.description}": ${out} out, ${thisTurn} this turn`)
+      log($, ctx, `refused "${e.description}": ${out} out, ${launched.size} launched, ${thisTurn} this turn`)
       return { deny: refusal }
     }
     out += 1
@@ -209,7 +223,7 @@ export const register: Feature = (on, options, ctx) => {
   // report's own text. Only an agent whose launch the Agent hook above saw, once; any other report passes as it is.
   on('agent.report', {}, async ($, e, next) => {
     const answered = await next(e)
-    const type = e.parentAgentId === undefined ? launched.get(e.agentId) : undefined
+    const type = e.parentAgentId === undefined ? launched.get(e.agentId)?.type : undefined
     if (type === undefined) return answered
     launched.delete(e.agentId)
     if (e.status !== 'completed' || answered.consumed !== undefined) return answered
