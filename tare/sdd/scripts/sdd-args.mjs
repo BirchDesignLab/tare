@@ -237,7 +237,19 @@ export function build(o, git = gitDefault) {
   const runKey = `${slug}-${runsKey(repo, plan)}`
   const workDir = path.resolve(o.workDir || (info && info.worktree ? path.join(repo, 'sandbox', 'sdd', runKey) : path.join(sddHome, 'runs', path.basename(repo), runKey)))
   const rel = path.relative(repo, workDir)
-  if (!rel.startsWith('..') && !path.isAbsolute(rel) && !o.dryRun) {
+  const workInRepo = !rel.startsWith('..') && !path.isAbsolute(rel)
+  // scratch in the repo goes under node_modules: a bare `node --test`, jest, vitest, pytest and most
+  // linters skip it, and it stays in the workspace a Codex seat can write (centimanus#79: a scratch
+  // copy of tests/ under sandbox/ was picked up by gate-0's bare `npm test`)
+  const scratchRoot = workInRepo ? path.join(repo, 'node_modules', '.sdd-scratch', runKey) : path.join(workDir, 'scratch')
+  if (workInRepo && !o.dryRun) {
+    const ignore = path.join(repo, 'node_modules', '.sdd-scratch', '.gitignore')
+    if (!fs.existsSync(ignore)) {
+      fs.mkdirSync(path.dirname(ignore), { recursive: true })
+      fs.writeFileSync(ignore, '# sdd-kit scratch\n*\n')
+    }
+  }
+  if (workInRepo && !o.dryRun) {
     try {
       git(repo, ['check-ignore', '-q', '--', fwd(rel)])
     } catch {
@@ -281,7 +293,7 @@ export function build(o, git = gitDefault) {
       tasks.push({ task: entry.task, title, briefPath: entry.briefPath, args: entry })
       continue
     }
-    const args = { task: taskValue(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')), runLabel }
+    const args = { task: taskValue(n), title, repoDir: fwd(repo), branch, base, briefPath: fwd(briefPath), reportPath, workDir: fwd(workDir), scratchRoot: fwd(scratchRoot), runLabel }
     const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, ...perTask, timeoutMin, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     const argsFile = path.join(workDir, `${runLabel}-args.json`)
@@ -290,7 +302,7 @@ export function build(o, git = gitDefault) {
   }
   const out = { scriptPath, name, budget, preset: PRESETS[budget], tasks, warnings }
   if (wave) {
-    const args = { wave, repoDir: fwd(repo), branch, base, workDir: fwd(workDir), scratchRoot: fwd(path.join(workDir, 'scratch')) }
+    const args = { wave, repoDir: fwd(repo), branch, base, workDir: fwd(workDir), scratchRoot: fwd(scratchRoot) }
     const opt = { budget: o.budget, tier: o.tier, ui: o.ui ? true : undefined, timeoutMin, globalConstraints, trailer: o.trailer, profile: runProfile }
     for (const [k, v] of Object.entries(opt)) if (v !== undefined && v !== '') args[k] = v
     args.tasks = tasks.map((t) => t.args)

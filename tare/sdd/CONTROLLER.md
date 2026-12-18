@@ -15,7 +15,7 @@ One page for the session that launches the workflows. `<kit>` below is the `sdd`
 |---|---|---|
 | One task | `node <kit>/scripts/sdd-args.mjs build --plan <plan> --task 3 --repo .` | `Workflow({ name: "sdd-task", args: <args file> })` (repo install: `scriptPath: "<abs>/sdd-task.js"`) |
 | A wave (tasks in order) | same, `--task 3,4,5 --wave w2` | `Workflow({ name: "sdd-wave", args: <wave args file> })` (repo install: `scriptPath: "<abs>/sdd-wave.js"`) |
-| Branch review | write by hand: `base` (merge-base), `head`, `repoDir`, `branch`, `workDir`, `scratchRoot`, `runLabel`, `planPath`; on a user install `args.profile` is the output of `node <kit>/scripts/sdd-args.mjs profile --repo .` | `Workflow({ name: "branch-review", args })` (repo install: `scriptPath: "<abs>/branch-review.js"`) |
+| Branch review | write by hand: `base` (merge-base), `head`, `repoDir`, `branch`, `workDir`, `scratchRoot` (in the repo, under `node_modules/.sdd-scratch/`, which a bare test run skips), `runLabel`, `planPath`; on a user install `args.profile` is the output of `node <kit>/scripts/sdd-args.mjs profile --repo .` | `Workflow({ name: "branch-review", args })` (repo install: `scriptPath: "<abs>/branch-review.js"`) |
 
 Add `--budget lean|standard|strict` or `--tier <name>` when the task needs it. Keep the args file: a resume needs the same args. Each plan and repo gets its own work folder; two runs of one plan side by side need their own `--label` each (`--force` is for a fresh run of the same label, never while it runs).
 
