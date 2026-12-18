@@ -6,7 +6,7 @@ import type { ModelUsage, TurnUsage } from 'claude-code'
 
 import { guard, log } from '../../shared/guard'
 import { HELD_CAP, STOPPED, isUsualHour, keeperOf, leadOf, missOf, planPing, ttlMsOf } from './cache'
-import type { Plan, Shape } from './cache'
+import type { HoldStop, Plan, Shape } from './cache'
 import { dur, mainContext, nextCallCost, tok, usd } from './format'
 import { evaluateAlerts } from './band'
 import { markDirty } from './disk'
@@ -23,6 +23,20 @@ const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as Stat
 
 /** When the main thread's cache was last written or read: its last call, or a ping since. */
 export const cacheAtOf = (l: Ledger): number | undefined => keeperOf(l).cacheAt ?? l.last.mainAt
+
+/**
+ * Why the Keep warm in force stopped, from the ping it last sent (#77), or undefined while it has not. A press is a new hold:
+ * a failed or missed ping before it no longer counts. A host with nothing to fork stays stopped until a real call (retrying
+ * is pointless before then). A real call since the ping ends any stop.
+ */
+export function holdStopOf(l: Ledger, hold: Hold | null): HoldStop | undefined {
+  const p = keeperOf(l).lastPing
+  if (hold?.hold !== 'warm' || p === undefined || p.isHeld !== true || p.at <= (l.last.mainAt ?? 0)) return undefined
+  if (p.result === 'nothing-to-fork') return 'nothing-to-fork'
+  if (p.at < hold.at) return undefined
+
+  return p.result === 'failed' || p.result === 'missed' ? p.result : undefined
+}
 
 /** Whether this session's cache is held: a Keep warm in force, or a ping the keeper has planned. */
 export async function isKeptNow($: Engine, l: Ledger): Promise<boolean> {
@@ -111,6 +125,7 @@ export async function keeperTick($: Engine, now: number): Promise<Plan | undefin
     gapPings: k.gapPings,
     // Counted for the hold in force: a Keep warm pressed again is a new hold with its own pings.
     holdPings: hold !== null && k.holdAt === hold.at ? (k.holdPings ?? 0) : 0,
+    ...(holdStopOf(l, hold) === undefined ? {} : { holdStop: holdStopOf(l, hold) as HoldStop }),
     dayPings: k.day === day ? k.dayPings : 0,
     maxGapPings: S.cfg.keeperGapPings,
     isUsualHour: isUsualHour(hours, localHour(now)),
@@ -178,6 +193,8 @@ async function outcome($: Engine, sessionId: string, isHeld: boolean, at: number
   if (result === 'held' && isHeld) $.ui.toast(`Kept warm (${usd(cost ?? 0)}).`, { timeoutMs: 8000 })
   else if (result === 'missed' && isHeld) $.ui.toast('Ping missed the cache.', { timeoutMs: 8000 })
   else if (failed !== undefined) $.ui.toast(`${isHeld ? "Couldn't keep warm" : "The keeper's ping failed"}: ${failed}`, { timeoutMs: 8000 })
+  // A Keep warm that stopped shows its stop and the way out in the band now, not at the next tick.
+  if (isHeld) await evaluateAlerts($, await $.clock.now())
 }
 
 /** One fork over the session's own transcript: the cache serves it, and the read restarts the cache's TTL clock. */

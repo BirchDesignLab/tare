@@ -175,46 +175,46 @@ export const register: Register = (on, options) => {
   // The band's last draw is noted (shared/band.ts), and the footer told once the hook has answered: usage-meter's status
   // leaves the context out only while its gauge is what the band shows.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-   try {
-    // <generated bands: scripts/build/manifest.mjs>
-    if (isOn('usage-meter')) {
-      try {
-        const row = await usageMeterBand($, e)
-        if (row !== undefined) return drawn('usage-meter', row)
-      } catch (err) {
-        log($, 'usage-meter', `band: ${String(err)}`)
+    try {
+      // <generated bands: scripts/build/manifest.mjs>
+      if (isOn('usage-meter')) {
+        try {
+          const row = await usageMeterBand($, e)
+          if (row !== undefined) return drawn('usage-meter', row)
+        } catch (err) {
+          log($, 'usage-meter', `band: ${String(err)}`)
+        }
       }
-    }
-    if (isOn('inbox-batcher')) {
-      try {
-        const row = await inboxBatcherBand($, e)
-        if (row !== undefined) return drawn('inbox-batcher', row)
-      } catch (err) {
-        log($, 'inbox-batcher', `band: ${String(err)}`)
+      if (isOn('inbox-batcher')) {
+        try {
+          const row = await inboxBatcherBand($, e)
+          if (row !== undefined) return drawn('inbox-batcher', row)
+        } catch (err) {
+          log($, 'inbox-batcher', `band: ${String(err)}`)
+        }
       }
-    }
-    if (isOn('look')) {
-      try {
-        const row = await lookBand($, e)
-        if (row !== undefined) return drawn('look', row)
-      } catch (err) {
-        log($, 'look', `band: ${String(err)}`)
+      if (isOn('look')) {
+        try {
+          const row = await lookBand($, e)
+          if (row !== undefined) return drawn('look', row)
+        } catch (err) {
+          log($, 'look', `band: ${String(err)}`)
+        }
       }
-    }
-    if (isOn('usage-meter')) {
-      try {
-        const row = await usageMeterBandRest($, e)
-        if (row !== undefined) return drawn('usage-meter/rest', row)
-      } catch (err) {
-        log($, 'usage-meter', `band: ${String(err)}`)
+      if (isOn('usage-meter')) {
+        try {
+          const row = await usageMeterBandRest($, e)
+          if (row !== undefined) return drawn('usage-meter/rest', row)
+        } catch (err) {
+          log($, 'usage-meter', `band: ${String(err)}`)
+        }
       }
+      // </generated bands>
+      noBand()
+      return next(e)
+    } finally {
+      if (isOn('usage-meter')) await usageMeterBandMoved($)
     }
-    // </generated bands>
-    noBand()
-    return next(e)
-   } finally {
-    if (isOn('usage-meter')) await usageMeterBandMoved($)
-   }
   }).catch(($, e, next) => next(e))
 
   // tare's fleet skills load whatever the level (a plugin's skills/ always do): hidden while fleet-skills is off,

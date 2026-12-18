@@ -573,6 +573,79 @@ describe('Keep warm says what it did', () => {
     })
   }
 
+  // #77: a Keep warm whose ping stopped is pressed again for one fresh try; the band shows the stop and the way out.
+  const stoppedBand = async ($: Engine) => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const words = await wordsOf(ui)
+    const keys = { keep: (await ui.find({ key: 'keep-warm-cache' })) !== undefined, letGo: (await ui.find({ key: 'let-go-cache' })) !== undefined }
+    await ui.unmount()
+
+    return { words, ...keys }
+  }
+  for (const [result, answer, why] of [
+    ['failed', () => ({ deny: 'overloaded' }) as Forked, 'the ping failed'],
+    ['missed', () => ({ value: { isAnswered: true as const, text: 'ok', usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 268_000 } } }) as Forked, 'the ping missed the cache'],
+  ] as const) {
+    test(`after a ${result} ping the band shows the stop and Keep warm again tries once more`, KEEP, async ($, on) => {
+      const { toasts } = world(on)
+      const clock = mock.clock(on, { now: DEC_2 })
+      answering(on, [usageOf(268_000)])
+      let forks = 0
+      forkAs = () => {
+        forks += 1
+
+        return answer()
+      }
+      await $.session.start(START)
+      await turn($, 't1')
+      await clock.advance(56 * MINUTE)
+      await press($, clock)
+      await clock.advance(MINUTE)
+      expect(forks).toBe(1)
+      // no more pings by itself while the hold stands
+      await clock.advance(2 * MINUTE)
+      expect(forks).toBe(1)
+      const stopped = await stoppedBand($)
+      expect(stopped.words).toMatch(new RegExp(`^Keep warm stopped · ${why} · Keep warm · \\$\\d+\\.\\d\\d · Let it cool$`))
+      expect(stopped).toMatchObject({ keep: true, letGo: true })
+      // pressed again: a new hold, one fresh try
+      await clock.advance(1)
+      await press($, clock)
+      await clock.advance(MINUTE)
+      expect(forks).toBe(2)
+      expect(toasts.filter(t => t.startsWith('Keeping warm: pinging now'))).toHaveLength(2)
+    })
+  }
+
+  test('with nothing to fork the press says so at once, sends no ping, and the band still offers Keep warm and Let it cool', KEEP, async ($, on) => {
+    const { toasts } = world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    let forks = 0
+    forkAs = () => {
+      forks += 1
+
+      return NO_FORK()
+    }
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(56 * MINUTE)
+    await press($, clock)
+    await clock.advance(MINUTE)
+    expect(forks).toBe(1)
+    const stopped = await stoppedBand($)
+    expect(stopped.words).toMatch(/^Keep warm stopped · nothing to fork until you send a message · Keep warm · \$\d+\.\d\d · Let it cool$/)
+    expect(stopped).toMatchObject({ keep: true, letGo: true })
+    // a new press is refused with the reason, no fork
+    await clock.advance(1)
+    await press($, clock)
+    expect(forks).toBe(1)
+    expect(toasts).toContain("Can't keep warm: nothing to fork until you send a message")
+    // a real call ends it: Keep warm is offered and pings again
+    await turn($, 't2')
+    expect((await stoppedBand($)).words).not.toMatch(/stopped/)
+  })
+
   test('a due ping skipped because a turn is running is recorded, not dropped', KEEP, async ($, on) => {
     const { toasts, files } = world(on)
     const clock = mock.clock(on, { now: DEC_2 })

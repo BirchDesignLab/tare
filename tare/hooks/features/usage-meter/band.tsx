@@ -22,11 +22,12 @@ import { log } from '../../shared/guard'
 import { NEUTRAL } from '../../shared/modecss'
 import { LINE, callsToLine, coolingMs, growthPerCall } from '../../shared/scale'
 import { startHandoff } from '../handoff/index'
-import { keeperOf } from './cache'
+import { holdStopSays, keeperOf } from './cache'
+import type { HoldStop } from './cache'
 import { demoPress, isDemo } from './demos'
 import { SOON_MS, etasFor } from './forecast'
 import { clockTime, dur, handoffCost, mainContext, monthName, nextCallCost, rateLabel, tok, ttlMs, usd } from './format'
-import { cacheAtOf, holdOwn } from './keeper'
+import { cacheAtOf, holdOwn, holdStopOf } from './keeper'
 import { monthCost, monthKey, pace } from './ledger'
 import { ACTION_LABELS, MINUTE, S, canHandOff, ttl } from './live'
 import type { Engine } from './live'
@@ -81,6 +82,15 @@ export const paceAlert = (month: string, projected: number, budget: number, spen
 
 const FIVE_MINUTES = 5 * MINUTE
 
+/** A Keep warm in force that has stopped (#77): what stopped it, and the way out: try again (where there is nothing to fork, the press says so at once), or Let it cool. */
+export const holdStoppedAlert = (stop: HoldStop, ctx: number, ping: number | undefined): Alert => ({
+  id: 'cache',
+  level: 'info',
+  text: `Keep warm stopped: ${holdStopSays(stop)}.`,
+  actions: ['keep-warm', 'let-go'],
+  row: { kind: 'stopped', ctx, why: holdStopSays(stop), ...(ping === undefined ? {} : { ping }) },
+})
+
 /** The combined row: over the line while the cache cools, one row with the handoff's price beside the cold price. */
 const combined = (line: Alert, cooling: Alert): Alert => ({
   id: line.id,
@@ -112,8 +122,13 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
       cooling = cacheExpiringAlert(left, ctx, rebuildCost(S.prices, model, ctx, t), figures, handsOff)
     }
   }
+  // A hold in force whose pings have stopped: the buttons the cooling row would give, with the stop said.
+  const stop = holdStopOf(l, await read($, holdAtom))
+  const stopped =
+    stop !== undefined && t !== undefined && !S.isWorking && cacheAt !== undefined && cacheAt + ttlMs(t) - now > 0 ? holdStoppedAlert(stop, ctx, price.warm) : undefined
   const alerts: Alert[] = []
-  if (line !== undefined && cooling !== undefined) alerts.push(combined(line, cooling))
+  if (stopped !== undefined) alerts.push(...(line === undefined ? [] : [line]), stopped)
+  else if (line !== undefined && cooling !== undefined) alerts.push(combined(line, cooling))
   else if (cooling !== undefined && left <= FIVE_MINUTES) alerts.push(cooling, ...(line === undefined ? [] : [line]))
   else alerts.push(...(line === undefined ? [] : [line]), ...(cooling === undefined ? [] : [cooling]))
   const month = await read($, monthAtom)
@@ -306,6 +321,18 @@ function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: n
         <Text color="warning">Cache</Text>
         {countdown($, e, alert, row.coldAt, now)}
         {cold}
+        <Text>·</Text>
+        {joined($, e, alert)}
+        {tag}
+      </Box>
+    )
+  }
+  if (row?.kind === 'stopped') {
+    return (
+      <Box key={`alert-${alert.id}`} flexDirection="row" gap={1}>
+        <Text color="warning">Keep warm stopped</Text>
+        <Text>·</Text>
+        <Text>{row.why}</Text>
         <Text>·</Text>
         {joined($, e, alert)}
         {tag}

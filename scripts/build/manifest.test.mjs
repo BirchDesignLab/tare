@@ -1,11 +1,11 @@
 // Tests for manifest.mjs: node --test scripts/build/manifest.test.mjs (no dependencies).
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { composeBands, composeCalls, composeCatalog, composeImports, composeOptions, composeTypes, idOf, lint, parseState, prefixed, pricesAsOf, readFeatures, readShared, splice } from './manifest.mjs'
+import { MARKS, composeBands, composeCalls, composeCatalog, composeImports, composeOptions, composeTypes, idOf, lint, parseState, prefixed, pricesAsOf, readFeatures, readShared, splice } from './manifest.mjs'
 
 const feature = (over = {}) => ({ name: 'radar', id: 'radar', title: 'Radar', level: 'flow', order: 1, blurb: '', skills: [], options: {}, entry: 'index.ts', ...over })
 
@@ -177,4 +177,26 @@ test('the price date comes from asOf, else the note', () => {
   assert.equal(pricesAsOf({ asOf: '2026-11-01' }), '2026-11-01')
   assert.equal(pricesAsOf({ note: 'took platform pricing on 10-22-26. Edit here' }), '10-22-26')
   assert.equal(pricesAsOf({}), 'unknown')
+})
+
+// #84: the generated band block is spliced at its begin marker's indent, so the hook around it must be indented to match.
+test("register.tsx's AbovePrompt hook reads right around its generated band block", () => {
+  const lines = readFileSync(new URL('../../tare/hooks/register.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n').split('\n')
+  const indent = l => /^ */.exec(l)[0].length
+  const hook = lines.findIndex(l => l.includes("on('ui.render', { component: 'AbovePrompt' }"))
+  assert.ok(hook >= 0)
+  const tryAt = lines.findIndex((l, i) => i > hook && l.trim() === 'try {')
+  const begin = lines.findIndex(l => l.includes(MARKS.bands[0]))
+  const end = lines.findIndex(l => l.includes(MARKS.bands[1]))
+  const fin = lines.findIndex((l, i) => i > end && l.trim() === '} finally {')
+  assert.equal(indent(lines[tryAt]), indent(lines[hook]) + 2, 'try is one level inside the hook')
+  assert.equal(indent(lines[begin]), indent(lines[tryAt]) + 2, 'the generated block is one level inside the try')
+  assert.equal(indent(lines[fin]), indent(lines[tryAt]), 'finally lines up with try')
+  for (const l of lines.slice(hook, fin + 3)) assert.equal(indent(l) % 2, 0, `an odd indent: ${l}`)
+})
+
+// #84: the footer's memory is cleared when usage-meter loads again (the plugin loads its own copy of the module, so the source is checked).
+test('usage-meter resets the footer when it registers', () => {
+  const text = readFileSync(new URL('../../tare/hooks/features/usage-meter/index.tsx', import.meta.url), 'utf8')
+  assert.match(text, /S\.ctx = ctx\r?\n\s*resetFooter\(\)/)
 })

@@ -85,6 +85,18 @@ describe('keeper plan', () => {
     expect(plan({ now: OCT_22 + 55.5 * MINUTE, work: { agents: 1, shells: 0 }, gapPings: 12, isUsualHour: false }).reason).toBe('work running: 12 pings this gap')
   })
 
+  test('a Keep warm stopped by its ping has its own stop: pressed again it tries once more; the auto policy stays stopped for the gap (#77)', solo('usage-meter'), () => {
+    const due = { now: OCT_22 + 55.5 * MINUTE, hold: 'warm' as const, gapPings: STOPPED }
+    // a stopped gap does not stop a new Keep warm
+    expect(plan(due)).toEqual({ ping: true, willPing: true, reason: 'kept warm', at: OCT_22 + 55 * MINUTE })
+    // the hold's own stop does, with its reason
+    expect(plan({ ...due, holdStop: 'failed' })).toEqual({ ping: false, willPing: false, reason: 'the ping failed' })
+    expect(plan({ ...due, holdStop: 'missed' }).reason).toBe('the ping missed the cache')
+    expect(plan({ ...due, holdStop: 'nothing-to-fork' }).reason).toBe('nothing to fork until you send a message')
+    // the auto policy is unchanged
+    expect(plan({ now: OCT_22 + 55.5 * MINUTE, gapPings: STOPPED })).toEqual({ ping: false, willPing: false, reason: 'stopped for this gap' })
+  })
+
   test('a 5m cache is pinged only while work runs; typing near the lapse pings at once', solo('usage-meter'), () => {
     expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE }).reason).toBe('no work running')
     expect(plan({ ttl: '5m', now: OCT_22 + 4.5 * MINUTE, work: { agents: 0, shells: 1 } }).ping).toBe(true)
