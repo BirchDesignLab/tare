@@ -492,7 +492,7 @@ test('a prompt into a big cold cache asks first; Cancel holds it back and puts i
   await clock.advance(61 * MINUTE)
   const sent = await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' }, wait: false })
   expect(asked[0]).toBe('The cache is cold on 300k: this prompt writes it again, about $2.40 (a warm call reads it for $0.06). Send it?')
-  expect(sent.drop).toBe('held back: the cache is cold. The prompt is back in the box.')
+  expect(sent.drop).toBe('held back: the cache is cold; the prompt is back in the box.')
   expect(filled).toEqual(['carry on'])
 })
 
@@ -609,6 +609,72 @@ test('the band Compact says when it finishes and why when it is refused', solo('
   expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
 })
 
+// Desktop app (an SDK session): the engine refuses $.session.compact() and compacts only as a /compact prompt, so the
+// button said "Compact refused: HooksError: ... not available in a headless (-p / SDK) session yet".
+test('where the engine refuses a plugin compaction (the desktop app), Compact runs /compact instead', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  on('session.compact', () => {
+    throw new Error('$.session.compact: not available in a headless (-p / SDK) session yet: compaction here runs inside a turn (a /compact prompt)')
+  })
+  const ran: string[] = []
+  let failRun = false
+  on('command.run', { command: 'compact' }, (_, e) => {
+    if (failRun) throw new Error('past a Stop')
+    ran.push(`/${e.command} ${e.args}`.trim())
+    return { text: '' }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  for (const shouldFail of [false, true]) {
+    failRun = shouldFail
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'compact-handover' })
+    await ui.unmount()
+    await clock.advance(1)
+  }
+  expect(ran).toEqual(['/compact'])
+  const said = toasts.filter(t => t.startsWith('Compact'))
+  expect(said[0]).toBe('Compacting: sent /compact.')
+  // the second press: /compact itself rejected (the test's throwing hook is skipped and nothing answers beneath it)
+  expect(said[1]).toMatch(/^Compact refused: .*command\.run/)
+  expect(said.some(t => t.includes('headless'))).toBe(false)
+})
+
+// Desktop app: it draws its own prompt box, which $.prompt.fill cannot write (no_composer), so Cancel and Compact first
+// dropped the prompt while saying "The prompt is back in the box".
+test('the cold-send guard keeps the prompt in its message where the box cannot be refilled', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('prompt.fill', () => ({ isFilled: false, refusal: 'no_composer' }))
+  let pick = 'Cancel'
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const question = e.questions[0]
+    return { result: { questions: e.questions, answers: { [question?.question ?? '']: pick } } }
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  for (const choice of ['Cancel', 'Compact first']) {
+    pick = choice
+    await clock.advance(61 * MINUTE)
+    const sent = await $.prompt.submit({ text: 'fix the parser\nthen run tests', origin: { kind: 'composer' }, wait: false })
+    expect(sent.drop).toContain('fix the parser\nthen run tests')
+    expect(sent.drop).not.toContain('back in the box')
+    await clock.advance(1)
+  }
+})
+
 test('"Compact first" holds the prompt back, compacts once the hook returns, and says how it went', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const toasts: string[] = []
@@ -634,7 +700,7 @@ test('"Compact first" holds the prompt back, compacts once the hook returns, and
     refuse = shouldRefuse
     await clock.advance(61 * MINUTE)
     const sent = await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' }, wait: false })
-    expect(sent.drop).toBe('held back: compacting first. The prompt is back in the box; send it again once compaction is done.')
+    expect(sent.drop).toBe('held back: compacting first; the prompt is back in the box. Send it again once compaction is done.')
     await clock.advance(1)
   }
   expect(filled).toEqual(['carry on', 'carry on'])
