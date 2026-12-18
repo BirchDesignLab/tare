@@ -71,6 +71,15 @@ const MUTANTS = [
   ['the wave lets a wave default beat the task value', WAVE, 'for (const k of DEFAULT_KEYS) if (!(k in out)) put(k, A[k])', 'for (const k of DEFAULT_KEYS) put(k, A[k])', 'wave: wave defaults fill task gaps'],
   ['the wave replaces roles instead of merging them', WAVE, 'roles[k] = Object.assign({}, roles[k] || {}, v)', 'roles[k] = v', 'wave: wave defaults fill task gaps'],
   ['the wave override check is skipped', WAVE, "role('verifyHead') // validate the override now, before any task runs", '', 'wave: a relative sddTaskPath'],
+  // centimanus#83: a break the branch caused is never a deferred minor
+  ['an older serious review finding goes to the fixer', TASK, '  else if (parkOlder(g)) continue\n', '', 'origin: a serious finding outside the task diff'],
+  ['the reviewer is not told the wave base', TASK, '  originText(reviewHead),\n', '', 'origin: a serious finding outside the task diff'],
+  ['a serious out-of-scope item is deferred', TASK, "        if (g.severity === 'minor') state.deferredMinors.push(`r${r} out of scope:", "        if (true) state.deferredMinors.push(`r${r} out of scope:", 'origin: the re-review outOfScope'],
+  ['an older re-review finding goes to the fixer', TASK, '        else if (!parkOlder(g)) next.push(g)\n      })\n      rr.outOfScope', '        else next.push(g)\n      })\n      rr.outOfScope', 'origin: the re-review outOfScope'],
+  ['deferred minors keep arrival order', TASK, '      deferredMinors: deferredSorted(),', '      deferredMinors: state.deferredMinors,', 'deferred minors: ordered by kind'],
+  ['the ledger has no deferred count line', TASK, '  if (deferred.length) out.push(`- Task ${N}: deferred:', '  if (false) out.push(`- Task ${N}: deferred:', 'deferred minors: ordered by kind'],
+  ['the implementer is not told to find readers', TASK, '  READERS_IMPL,\n', '', 'readers: the implementer greps'],
+  ['the wave passes no waveBase', WAVE, "  put('waveBase', A.base)", '', 'wave: tasks run in order through the stamped'],
   ['a CR byte in sdd-wave', WAVE, 'const W = String(A.wave)', `const W = String(A.wave)${CR}`, 'wave: a parked task parks'],
   // branch-review
   ['branch-review drops the no-remote rule', REVIEW, '  `- ${NO_REMOTE}`,\n].join', "  '- omitted',\n].join", 'review: approve with no artifact configured'],

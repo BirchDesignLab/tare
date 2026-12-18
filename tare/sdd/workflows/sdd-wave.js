@@ -82,8 +82,8 @@ const labels = new Set()
 A.tasks.forEach((t, i) => {
   if (!isObj(t)) fail(`tasks[${i}] is not an object`)
   for (const k of ['task', 'title', 'briefPath']) if (blank(t[k])) fail(`tasks[${i}].${k} is missing or empty`)
-  for (const k of ['base', 'answers']) {
-    if (k in t) fail(`tasks[${i}].${k} is set by the wave (${k === 'base' ? 'the previous task head' : 'use answers["<task>"] at the top level'}); remove it`)
+  for (const k of ['base', 'waveBase', 'answers']) {
+    if (k in t) fail(`tasks[${i}].${k} is set by the wave (${{ base: 'the previous task head', waveBase: 'the wave base' }[k] || 'use answers["<task>"] at the top level'}); remove it`)
   }
   const key = String(t.task)
   if (seen.has(key)) fail(`duplicate task ${key} in tasks`)
@@ -170,6 +170,8 @@ function childArgs(t, base, flow) {
   put('reportPath', t.reportPath || `${fwd(A.workDir).replace(/\/+$/, '')}/${runLabel}-report.md`)
   put('runLabel', runLabel)
   put('base', base)
+  // every task knows where the wave began, so an earlier task's change is never "pre-existing" (centimanus#83)
+  put('waveBase', A.base)
   const carries = [t.carries, flow.length ? `Earlier in this wave (sdd-wave). Carry-forward lines are obligations on this task; ruling lines are precedents from earlier tasks (ids prefixed T<n>/, not this task's items):\n${flowText(flow)}` : '']
     .filter((x) => !blank(x))
     .join('\n\n')

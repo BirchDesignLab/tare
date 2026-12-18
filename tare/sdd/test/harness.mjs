@@ -131,7 +131,7 @@ function responder(git, over = {}) {
     throw new Error(`no default response for ${label}`)
   }
 }
-const finding = (id, extra = {}) => Object.assign({ id, severity: 'important', file: 'src/a.ts', line: '3', summary: `problem ${id}`, fix: 'fix it', planMandated: false, contestsRuling: '', kind: 'quality' }, extra)
+const finding = (id, extra = {}) => Object.assign({ id, severity: 'important', file: 'src/a.ts', line: '3', summary: `problem ${id}`, fix: 'fix it', planMandated: false, contestsRuling: '', origin: 'task', kind: 'quality' }, extra)
 // A branch-review finding.
 const bfinding = (id, extra = {}) => Object.assign({ id, severity: 'important', file: 'src/a.ts', line: '3', summary: `problem ${id}`, fix: 'fix it', planMandated: false, contests: '' }, extra)
 
@@ -1154,6 +1154,78 @@ scenario("review files: named by the run label; fixers and rulers are pointed at
   for (const l of ['fixer-r1', 'fixer-r2']) assert.ok(!/review\*|task-7-(re-)?review/.test(find(l).prompt), l)
 })
 
+// centimanus#83 (mambo w3): Task 9 changed build.json's shape, Task 10's reviewer saw that preflight.mjs
+// still read the old one, called it "already broken at the base" in prose, and only a minor reached
+// deferredMinors. A break the branch caused is fixed here; one older than the wave is parked.
+const WAVE_BASE = sha(50)
+scenario('origin: a serious finding outside the task diff, caused since the wave base, is fixed here; an older one parks; neither is a deferred minor', async () => {
+  const git = new Git()
+  const { res, find } = await run(task, baseArgs({ waveBase: WAVE_BASE }), responder(git, {
+    review: () => ({
+      verdict: 'fail',
+      findings: [
+        finding('C1', { kind: 'critic', file: 'scripts/deploy/preflight.mjs', line: '51-57', summary: 'preflight reads the old per-series map needs', origin: 'branch' }),
+        finding('C2', { kind: 'critic', severity: 'critical', file: 'scripts/ci/old.mjs', summary: 'deploy path broken before the wave', origin: 'older' }),
+        finding('Q1', { severity: 'minor', summary: 'fixture gap' }),
+      ],
+      cannotVerify: [],
+    }),
+  }))
+  assert.equal(res.status, 'parked')
+  assert.deepEqual(res.parked.map((f) => f.id), ['critic:C2'])
+  assert.ok(find('fixer-r1').prompt.includes('[critic:C1]') && !find('fixer-r1').prompt.includes('critic:C2'))
+  assert.equal(res.deferredMinors.length, 1)
+  assert.ok(/^quality:Q1 /.test(res.deferredMinors[0]))
+  const rp = find('review').prompt
+  assert.ok(rp.includes(`this wave started at ${WAVE_BASE}`) && rp.includes(`git log ${WAVE_BASE}..`))
+  assert.ok(rp.includes('never leave it only in the prose of your review file'))
+  assert.ok(find('review').opts.schema.properties.findings.items.required.includes('origin'))
+  // without waveBase the task's own base is the wave base
+  const solo = await run(task, baseArgs(), responder(new Git()))
+  assert.ok(solo.find('review').prompt.includes(`the branch base for this run is ${BASE}`))
+  await assert.rejects(run(task, baseArgs({ waveBase: 'abc' }), responder(new Git())), /waveBase must be a full 40-hex sha/)
+})
+
+scenario('origin: the re-review outOfScope follows the same rule: a branch break opens, an older one parks, only a minor defers', async () => {
+  const git = new Git()
+  const oos = (severity, origin, summary) => ({ severity, origin, file: 'scripts/x.mjs', line: '4', summary, fix: 'match the new shape' })
+  const { res, find } = await run(task, baseArgs({ waveBase: WAVE_BASE, maxRounds: 2 }), responder(git, {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    're-review-r1': () => ({
+      verdicts: [{ id: 'quality:Q1', verdict: 'ADDRESSED', evidence: 'a:1' }],
+      newFindings: [finding('N1', { origin: 'older' })].map(({ kind, ...f }) => f),
+      outOfScope: [oos('important', 'branch', 'reader still expects the old shape'), oos('critical', 'older', 'ancient deploy break'), oos('minor', 'task', 'naming nit')],
+    }),
+  }))
+  assert.equal(res.status, 'parked')
+  assert.deepEqual(res.parked.map((f) => f.id).sort(), ['r1:N1', 'r1:O2'])
+  assert.ok(find('fixer-r2').prompt.includes('[r1:O1]') && find('fixer-r2').prompt.includes('reader still expects the old shape'))
+  assert.deepEqual(res.deferredMinors, ['r1 out of scope: scripts/x.mjs:4 naming nit'])
+  assert.ok(find('re-review-r1').prompt.includes(`this wave started at ${WAVE_BASE}`))
+  assert.ok(!find('re-review-r1').prompt.includes('they do not block'))
+})
+
+scenario('deferred minors: ordered by kind, with a count line first in the ledger', async () => {
+  const git = new Git()
+  const { res } = await run(task, baseArgs(), responder(git, {
+    implementer: (p, g) => ({ status: 'DONE', commits: [g.commit()], head: g.head, testSummary: '3/3', concerns: [{ kind: 'observation', text: 'slow test' }], questions: [] }),
+    review: () => ({ verdict: 'pass', findings: [finding('Q1', { severity: 'minor' }), finding('S1', { severity: 'minor', kind: 'spec' }), finding('C1', { severity: 'minor', kind: 'critic' })], cannotVerify: [] }),
+  }))
+  assert.equal(res.status, 'complete')
+  assert.deepEqual(res.deferredMinors.map((m) => m.split(' ')[0]), ['critic:C1', 'spec:S1', 'quality:Q1', 'implementer'])
+  const ll = res.ledgerLines
+  const count = ll.findIndex((l) => l.includes('deferred: 4 (3 review minors, 1 observation)'))
+  assert.ok(count >= 0 && count < ll.findIndex((l) => l.includes('minor (deferred)')))
+  assert.ok(ll.findIndex((l) => l.includes('critic:C1')) < ll.findIndex((l) => l.includes('quality:Q1')))
+})
+
+scenario('readers: the implementer greps for readers of what it changes; the reviewer checks them', async () => {
+  const { find } = await run(task, baseArgs(), responder(new Git()))
+  const ip = find('implementer').prompt
+  assert.ok(ip.includes('git grep') && ip.includes('under "Readers" in your report') && ip.includes('a correctness concern, never an observation'))
+  assert.ok(find('review').prompt.includes('Readers: for each shape'))
+})
+
 // ---------- sdd-wave ----------
 const fwdp = (p) => String(p).replace(/\\/g, '/')
 const STUB_SRC = fs.readFileSync(path.join(KIT, 'smoke', 'sdd-task-stub.js'), 'utf8')
@@ -1296,6 +1368,11 @@ scenario('wave: tasks run in order through the stamped absolute sdd-task path; b
   assert.equal(res.head, git.head)
   assert.ok(res.ledgerLines.at(-1).startsWith('- Wave w1: complete'))
   assert.ok(res.ledgerLines.some((l) => l.startsWith('- Task 1: Ruling')))
+  // centimanus#83: every task knows the wave's base, so an earlier task's change is not "pre-existing"
+  assert.deepEqual(seen.map((s) => s.args.waveBase), [BASE, BASE])
+  assert.notEqual(seen[1].args.base, BASE)
+  const rv2 = calls.filter((c) => c.label === 'review')[1].prompt
+  assert.ok(rv2.includes(`this wave started at ${BASE}`) && rv2.includes(`this task's base is ${seen[1].args.base}`))
 })
 
 scenario('wave: a relative sddTaskPath throws before any agent; an unstamped wave needs an absolute one', async () => {
