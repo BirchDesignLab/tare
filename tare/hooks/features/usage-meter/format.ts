@@ -96,6 +96,8 @@ export type Glance = {
   etas?: Readonly<Record<string, string>>
   /** The band above the prompt shows the context (the gauge and its words), so the status leaves it out. Off: it leads the rest. */
   hasBand?: boolean
+  /** The cache clock beside the prompt is drawn (it says the countdown and the next call's price), so the status leaves out `cache` and `/call`. */
+  hasBeside?: boolean
 }
 
 /**
@@ -109,7 +111,7 @@ export const statusParts = (g: Glance): { limits: string; rest: string } => {
   const ctx = mainContext(l)
   if (ctx !== undefined && g.hasBand !== true) parts.push(`${tok(ctx)} ctx${ctx > LINE ? ' ▲ line' : ''}`)
   const recent = l.last.mainCosts.slice(-5)
-  if (recent.length > 0) parts.push(`${usd(average(recent))}/call`)
+  if (recent.length > 0 && g.hasBeside !== true) parts.push(`${usd(average(recent))}/call`)
   parts.push(`session ${usd(l.engine.costUsd ?? l.totals.cost)}`)
   if (g.month !== null && g.month.month === g.monthKey) {
     const spent = g.month.cost + monthCost(l, g.monthKey)
@@ -120,7 +122,7 @@ export const statusParts = (g: Glance): { limits: string; rest: string } => {
   const isMeasured = l.engine.ctxWindow !== undefined
   const limits = isMeasured || l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
   const rates = limits.map(r => `${rateLabel(r.kind)} ${pct(r.percentUsed)}${g.etas?.[r.kind] === undefined ? '' : `→${g.etas[r.kind]}`}`)
-  if (!g.isWorking && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
+  if (!g.isWorking && g.hasBeside !== true && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
     parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}${g.isKept === true ? ' kept' : ''}` : 'cache cold')
   }
 

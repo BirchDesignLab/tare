@@ -76,6 +76,7 @@ import {
   renderChecks,
   stakeLive,
   stakeMatches,
+  isForeignDefaultNews,
   statusParts,
   statusText,
 } from './watch'
@@ -413,9 +414,9 @@ async function absorb($: EngineInterface, next: Remote): Promise<void> {
 async function queueNews($: EngineInterface, found: RadarEvent[], now: number): Promise<void> {
   if (found.length === 0) return
   for (const f of found.filter(x => x.kind === 'pr')) await changeStake($, s => endStake(s, f.pr, f.branch), now)
-  found = found.filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)))
-  queue = [...queue, ...found].slice(-MAX_QUEUE)
   const stake = await read($, stakeAtom)
+  found = found.filter(f => !(f.kind === 'pr' && f.pr !== null && selfEnded.includes(f.pr)) && !isForeignDefaultNews(f, stake, now))
+  queue = [...queue, ...found].slice(-MAX_QUEUE)
   const news = found.filter(f => stakeMatches(f, stake, now))
   if (news.length > 0) {
     if (stakeQueuedAt === 0) stakeQueuedAt = now
@@ -826,7 +827,9 @@ async function promptLines($: EngineInterface): Promise<string[]> {
   if (now - gitAt > 10_000) await pollGit($)
   const told = await read($, toldAtom)
   const hadEvents = queue.length > 0
-  const remoteMoved = newsKey(now) !== told.remoteKey && !hadEvents
+  // The default branch moving under a stake-less session (a merge pulled in) is not news to the model either.
+  const foreign = remote !== null && isForeignDefaultNews({ kind: 'checks', text: '', branch: remote.branch, oid: remote.oid, pr: remote.pr?.number ?? null }, await read($, stakeAtom), now)
+  const remoteMoved = newsKey(now) !== told.remoteKey && !hadEvents && !foreign
   const lines = await takeLines($)
   if (git === null) return lines
   const gitMoved = baselineGit !== '' && gitKey(git) !== baselineGit

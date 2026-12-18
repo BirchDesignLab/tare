@@ -573,6 +573,17 @@ export const gainStake = (
 /** Branches a PR is never opened from: staking one would wake the session on every CI run there. */
 const DEFAULT_BRANCHES: readonly string[] = ['main', 'master']
 
+/** The repo's default branch, by the names radar knows (main, master). */
+export const isDefaultBranch = (branch: string): boolean => DEFAULT_BRANCHES.includes(branch)
+
+/**
+ * News on the default branch the session has no stake in (a merge fast-forwarded it, the owner pushed): the model acts
+ * on none of it, so it is not added to the prompt. The footer still shows it. A branch, PR or commit the session pushed
+ * or opened, or a watch, makes the news its own.
+ */
+export const isForeignDefaultNews = (e: RadarEvent, s: Stake, now: number): boolean =>
+  e.kind !== 'pr' && isDefaultBranch(e.branch) && !stakeMatches(e, s, now)
+
 /**
  * The branch a PR just opened (or marked ready, or reopened) stakes, besides the PR: the command's `--head`/`-H`
  * (an `owner:` prefix dropped), else the branch the same command pushed, else the current branch. Never main or

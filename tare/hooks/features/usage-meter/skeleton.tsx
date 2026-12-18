@@ -15,6 +15,7 @@ import { S, ttl } from './live'
 import type { Engine } from './live'
 import { openPane } from './panes'
 import type { State } from './state'
+import { besideMoved } from './statusline'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
 const turnAtom = atom({ plugin: 'tare', key: 'usageMeterTurn' } as const, null as State['usageMeterTurn'])
@@ -29,7 +30,16 @@ const CLOCK_FLOOR = 20_000
  * TTL or call known yet, no room): the hook then answers `next(e)`.
  */
 export async function besideCell($: Engine, e: RenderInput<'BesidePrompt'>) {
-  if (e.props.isWorking || e.props.maxColumns < WIDTH) return undefined
+  // While a turn runs the cell is blank by design and the footer hides `cache` itself: no word on whether it draws.
+  if (e.props.isWorking) return undefined
+  const cell = await drawCell($, e)
+  besideMoved($, cell !== undefined)
+
+  return cell
+}
+
+async function drawCell($: Engine, e: RenderInput<'BesidePrompt'>) {
+  if (e.props.maxColumns < WIDTH) return undefined
   const l = await read($, ledgerAtom)
   const t = ttl()
   const cacheAt = l === null ? undefined : cacheAtOf(l)
