@@ -80,6 +80,7 @@ const MUTANTS = [
   ['the ledger has no deferred count line', TASK, '  if (deferred.length) out.push(`- Task ${N}: deferred:', '  if (false) out.push(`- Task ${N}: deferred:', 'deferred minors: ordered by kind'],
   ['the implementer is not told to find readers', TASK, '  READERS_IMPL,\n', '', 'readers: the implementer greps'],
   ['the wave passes no waveBase', WAVE, "  put('waveBase', A.base)", '', 'wave: tasks run in order through the stamped'],
+  ['branch-review excuses a deferred deploy break', REVIEW, ', and a deferred item that breaks a deploy, a build or a data path is a new finding at its real severity (critical or important), whatever the ledger called it', '', 'review: a deferred minor that breaks'],
   ['a CR byte in sdd-wave', WAVE, 'const W = String(A.wave)', `const W = String(A.wave)${CR}`, 'wave: a parked task parks'],
   // branch-review
   ['branch-review drops the no-remote rule', REVIEW, '  `- ${NO_REMOTE}`,\n].join', "  '- omitted',\n].join", 'review: approve with no artifact configured'],

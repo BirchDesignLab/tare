@@ -470,7 +470,7 @@ function planLedgerLines() {
   }
   return [
     `Plan: ${A.planPath} (the tasks this range delivers).`,
-    A.ledgerPath ? `Ledger: ${A.ledgerPath}. Read every "Ruling:" and "minor (deferred):" line for these tasks. A deferred minor is known, not new; re-raise it only if it is worse than recorded. A finding that disputes a Ruling sets contests to that Ruling line.` : 'No ledger given.',
+    A.ledgerPath ? `Ledger: ${A.ledgerPath}. Read every "Ruling:" and "minor (deferred):" line for these tasks. A deferred minor is known, not new; re-raise it only if it is worse than recorded, and a deferred item that breaks a deploy, a build or a data path is a new finding at its real severity (critical or important), whatever the ledger called it. A finding that disputes a Ruling sets contests to that Ruling line.` : 'No ledger given.',
   ]
 }
 const planRef = () => (CONTEXT_PATH ? `the context excerpt ${CONTEXT_PATH}` : `the plan ${A.planPath}`)
