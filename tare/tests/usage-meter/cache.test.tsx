@@ -712,6 +712,7 @@ test('the band Compact does not wait for a /compact that only runs with the next
   const result = await Promise.race([pressed, new Promise(r => setTimeout(() => r('spinning'), 200))])
   expect(result).toBe('returned')
   await ui.unmount()
+  await clock.advance(1)
   expect(toasts.filter(t => t.startsWith('Queued')).concat(toasts.filter(t => t.startsWith('Sent')))).toEqual(['Queued: /compact runs with your next message.'])
   // the answer path stays: when the queued /compact does run
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)

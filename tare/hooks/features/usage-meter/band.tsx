@@ -181,11 +181,13 @@ export async function compactNow($: Engine, what: string): Promise<void> {
       await say($, said)
     },
   )
-  // A refusal the engine gives at once, and a compaction that ran inline, come before the "Queued" word.
-  await new Promise<void>(resolve => setTimeout(resolve, 0))
-  if (!asked.has(mine)) return // refused or already ran, and said so
-  await say($, 'Queued: /compact runs with your next message.')
-  $.clock.after(ASK_EXPIRES_MS, () => void asked.delete(mine))
+  // Returns now, so the button never spins. A refusal the engine gives at once, and a compaction that ran inline, come
+  // before the "Queued" word: it is said from the clock's next turn.
+  $.clock.after(0, () => {
+    if (!asked.has(mine)) return // refused or already ran, and said so
+    void say($, 'Queued: /compact runs with your next message.')
+    $.clock.after(ASK_EXPIRES_MS, () => void asked.delete(mine))
+  })
 }
 
 export async function evaluateAlerts($: Engine, now: number): Promise<void> {
