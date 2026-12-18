@@ -27,7 +27,7 @@ import type { HoldStop } from './cache'
 import { demoPress, isDemo } from './demos'
 import { SOON_MS, etasFor } from './forecast'
 import { clockTime, dur, handoffCost, mainContext, monthName, nextCallCost, rateLabel, tok, ttlMs, usd } from './format'
-import { cacheAtOf, holdOwn, holdStopOf } from './keeper'
+import { cacheAtOf, holdOwn, holdStopOf, workNow } from './keeper'
 import { monthCost, monthKey, pace } from './ledger'
 import { ACTION_LABELS, MINUTE, S, canHandOff, ttl } from './live'
 import type { Engine } from './live'
@@ -173,29 +173,58 @@ export async function sawCompaction($: Engine, skip: string | undefined): Promis
   await say($, said)
 }
 
-/** Puts `/compact` in the prompt box for the person's Enter, and says so in a toast (#29). Never throws.
+/** A slow queue: a queued `/compact` still waiting this long gets one `Queued: ...` toast. */
+const SLOW_QUEUE_MS = 5000
+
+/** Compacts, or asks the person to, and says so in a toast (#29). Never throws. Which one depends on what the session is doing:
  *
- * Nothing here runs the compaction. `$.session.compact()` is a different one (trigger `plugin`, no instructions, refused
- * in the desktop app and while a turn runs), and a queued `$.command.run({ command: 'compact' })` waits for the session's
- * next submit (owner test 2026-12-18: at idle the button spun, then 1.7.21 only said `Queued`). A typed `/compact` runs
- * at once, as `manual`, and a hook's veto (`skip`) stands. So, as handoff's Start fresh does, the box is filled and
- * the person's Enter runs it: `Press Enter to compact.`, or `Type /compact to compact.` where the box cannot be filled.
- * A draft in the box is not replaced (`$.prompt.fill` writes over it): `Type /compact to compact (your draft is kept).`
+ * - **Nothing running** (no turn, no background agent, no background shell): `$.command.run({ command: 'compact' })` is
+ *   queued and not awaited. The engine drains its queue at idle and `/compact` then runs as a typed one does (`manual`,
+ *   a hook's veto, `skip`, stands; `$.session.compact()` is not the same: trigger `plugin`, no instructions, refused in
+ *   the desktop app). A rejection toasts `Compact refused: <why>`. `Compacting…` is said from the clock's next turn if the
+ *   ask is still waiting, and `Queued: /compact runs when the session is free.` once if it is still waiting after 5 s.
+ * - **Background work running** (owner test 2026-12-18: the button spun and nothing ran until the next message): the engine
+ *   holds a queued command, so nothing is queued. `/compact` goes in the prompt box for the person's Enter, which runs it
+ *   at once: `Press Enter to compact (background work is running).`, or `Type /compact to compact.` where the box cannot be
+ *   filled. A draft in the box is not replaced: `Type /compact to compact (your draft is kept).`
+ * - `held` (compact first: a prompt hook holds the person's prompt and a turn is about to run): the fill path always, over
+ *   any draft, and no toast, the caller words it.
  *
- * The ask stays waiting, so the session.compact hook (`sawCompaction`) says `Compacted.` or `Compact refused: <why>` when
- * it runs. An ask no compaction answers within ten minutes is dropped. `held` is a prompt the caller keeps for the person
- * (compact first): the box is filled whatever it holds and no toast is made, the caller words it. Returns whether the box
- * now holds `/compact`. */
+ * One press takes one path, never both, so nothing compacts twice. The ask stays waiting, so the session.compact hook
+ * (`sawCompaction`) says `Compacted.` or `Compact refused: <why>` when it runs; an ask nobody answers in ten minutes is
+ * dropped. Returns whether the box now holds `/compact`. */
 export async function compactNow($: Engine, what: string, held = false): Promise<boolean> {
   const mine = { what }
   asked.add(mine)
   $.clock.after(ASK_EXPIRES_MS, () => void asked.delete(mine))
+  const work = workNow(await $.clock.now())
+  const isBusy = S.isWorking || work.agents > 0 || work.shells > 0
+  if (!held && !isBusy) {
+    void $.command.run({ command: 'compact', args: '' }).then(
+      () => undefined,
+      async err => {
+        if (!asked.delete(mine)) return
+        const said = `Compact refused: ${String(err)}`
+        log($, S.ctx, `${what}: ${said}`)
+        await say($, said)
+      },
+    )
+    // A refusal at once, or a compaction that ran inline, came before this: said already.
+    $.clock.after(0, () => void (asked.has(mine) && say($, 'Compacting…')))
+    $.clock.after(SLOW_QUEUE_MS, () => void (asked.has(mine) && say($, 'Queued: /compact runs when the session is free.')))
+
+    return false
+  }
   const isDraft = !held && S.draft.trim() !== ''
   const filled = isDraft ? { isFilled: false } : await $.prompt.fill({ text: '/compact' }).catch(() => ({ isFilled: false }))
   if (!held) {
     await say(
       $,
-      filled.isFilled ? 'Press Enter to compact.' : isDraft ? 'Type /compact to compact (your draft is kept).' : 'Type /compact to compact.',
+      filled.isFilled
+        ? 'Press Enter to compact (background work is running).'
+        : isDraft
+          ? 'Type /compact to compact (your draft is kept).'
+          : 'Type /compact to compact.',
     )
   }
 

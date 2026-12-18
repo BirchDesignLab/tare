@@ -600,8 +600,8 @@ test('with the handoff feature off, the handover row offers Hide alone and the c
 
 // What /compact does in the engine, as far as a plugin sees it: a main-thread session.compact event whose trigger is
 // `manual` (a plugin's own $.session.compact() runs with trigger `plugin` and no instructions, and is refused in the
-// desktop app). `ran` collects any command.run of it (the band must not make one: the engine queues it until the next
-// submit); `fire` is the person's Enter on a filled `/compact`.
+// desktop app). `ran` collects each command.run of it; `fire` is the engine running a queued `/compact`, or the person's
+// Enter on a filled one.
 const typedCompact = ($: Engine, on: On, summary: () => unknown) => {
   const ran: string[] = []
   const events: { trigger: unknown; instructions: unknown }[] = []
@@ -637,9 +637,34 @@ const pressCompact = async ($: Engine, clock: { advance: (ms: number) => Promise
   await clock.advance(1)
 }
 
-// #29: the engine holds a queued /compact until the next submit, so the band fills the box and the person's Enter runs it.
+// Background work the meter counts: an agent spawned (`agent.spawn`), a shell started in the background.
+// (registered before the session starts)
+const bgHooks = (on: On) => {
+  on('agent.spawn', (_, e) => ({ model: e.model ?? e.parentModel, agentId: 'a1' }) as never)
+  on('tool.call', () => ({ result: {} }) as never)
+}
+const startAgent = async ($: Engine) => {
+  await $.agent.spawn({
+    tool_use_id: 'tu1',
+    prompt: 'dig',
+    description: 'dig',
+    subagentType: 'general-purpose',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'claude-opus-5-5',
+    background: true,
+    fork: false,
+  } as never)
+}
+const startShell = async ($: Engine) => {
+  await $.tool.call({ tool: 'Bash', command: 'sleep 600', run_in_background: true } as never)
+}
+
+const COMPACT_TOASTS = /^(Press|Type|Queued|Compacting)/
+
+// #29: an idle session drains the engine's queue, so the band queues /compact; with background work running the engine
+// holds it until the next message, so the band fills the box and the person's Enter runs it. One press, one path.
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`the band Compact (${surface}) fills the box with /compact, runs nothing, and says how it went when it runs`, solo('usage-meter', {}, WALK), async ($, on) => {
+  test(`the band Compact (${surface}) at idle queues /compact, fills nothing, and says how it went`, solo('usage-meter', {}, WALK), async ($, on) => {
     const files = new Map<string, string>()
     const toasts: string[] = []
     const clock = mock.clock(on, { now: OCT_22 })
@@ -655,17 +680,68 @@ for (const surface of ['terminal', 'desktop'] as const) {
     for (const shouldRefuse of [true, false]) {
       refuse = shouldRefuse
       await pressCompact($, clock, surface)
-      await fire() // the person's Enter
+      await fire() // the engine runs the queued /compact
     }
-    expect(filled).toEqual(['/compact', '/compact'])
-    expect(ran).toEqual([]) // no $.command.run: it would wait for the next message
-    expect(toasts.filter(t => /^(Press|Type|Queued)/.test(t))).toEqual(['Press Enter to compact.', 'Press Enter to compact.'])
-    expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
+    expect(ran).toEqual(['/compact', '/compact'])
+    expect(filled).toEqual([]) // one path per press: no fill beside the queue
+    expect(toasts.filter(t => COMPACT_TOASTS.test(t))).toEqual(['Compacting…', 'Compacting…'])
+    expect(toasts.filter(t => t.startsWith('Compact') && t !== 'Compacting…')).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
     expect(events.map(e => e.trigger)).toEqual(['manual', 'manual'])
   })
 }
 
-test('the band Compact says to type /compact when the box cannot be filled', solo('usage-meter', {}, WALK), async ($, on) => {
+test('a queued /compact that has not run after 5 s says so once, and not if it ran', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  const { fire } = typedCompact($, on, () => SUMMARY)
+  box(on)
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  await pressCompact($, clock, 'terminal')
+  await clock.advance(4000)
+  expect(toasts.filter(t => t.startsWith('Queued'))).toEqual([])
+  await clock.advance(2000)
+  await clock.advance(30_000)
+  expect(toasts.filter(t => t.startsWith('Queued'))).toEqual(['Queued: /compact runs when the session is free.'])
+  await fire()
+  expect(toasts.filter(t => t.startsWith('Compact') && t !== 'Compacting…')).toEqual(['Compacted.'])
+  // a press that compacts within the 5 s never says Queued
+  toasts.length = 0
+  await pressCompact($, clock, 'terminal')
+  await fire()
+  await clock.advance(10_000)
+  expect(toasts.filter(t => t.startsWith('Queued'))).toEqual([])
+})
+
+for (const kind of ['agent', 'shell'] as const) {
+  test(`the band Compact with a background ${kind} running fills /compact and queues nothing`, solo('usage-meter', {}, WALK), async ($, on) => {
+    const files = new Map<string, string>()
+    const toasts: string[] = []
+    const clock = mock.clock(on, { now: OCT_22 })
+    world(on, files, toasts)
+    answering(on, [COLD])
+    const { ran, events, fire } = typedCompact($, on, () => SUMMARY)
+    const filled = box(on)
+    bgHooks(on)
+    await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+    await step($, 't1')
+    await (kind === 'agent' ? startAgent($) : startShell($))
+    await clock.advance(20_000)
+    await pressCompact($, clock, 'desktop')
+    expect(filled).toEqual(['/compact'])
+    expect(ran).toEqual([])
+    expect(toasts.filter(t => COMPACT_TOASTS.test(t))).toEqual(['Press Enter to compact (background work is running).'])
+    await fire() // the person's Enter
+    expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compacted.'])
+    expect(events.map(e => e.trigger)).toEqual(['manual'])
+  })
+}
+
+test('with background work, a box that cannot be filled says to type /compact', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const toasts: string[] = []
   const clock = mock.clock(on, { now: OCT_22 })
@@ -673,33 +749,38 @@ test('the band Compact says to type /compact when the box cannot be filled', sol
   answering(on, [COLD])
   const { ran } = typedCompact($, on, () => SUMMARY)
   box(on, false)
+  bgHooks(on)
   await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
   await step($, 't1')
+  await startAgent($)
   await clock.advance(20_000)
   await pressCompact($, clock, 'desktop')
-  expect(toasts.filter(t => /^(Press|Type)/.test(t))).toEqual(['Type /compact to compact.'])
+  expect(toasts.filter(t => COMPACT_TOASTS.test(t))).toEqual(['Type /compact to compact.'])
   expect(ran).toEqual([])
 })
 
-test('the band Compact leaves a draft in the box alone', solo('usage-meter', {}, WALK), async ($, on) => {
+test('with background work, a draft in the box is left alone', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const toasts: string[] = []
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, toasts)
   answering(on, [COLD])
-  typedCompact($, on, () => SUMMARY)
+  const { ran } = typedCompact($, on, () => SUMMARY)
   const filled = box(on)
   on('prompt.change', (_, e) => ({ text: e.text }) as never)
+  bgHooks(on)
   await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
   await step($, 't1')
+  await startAgent($)
   await clock.advance(20_000)
   await $.prompt.change({ text: 'half a thought' } as never)
   await pressCompact($, clock, 'terminal')
   expect(filled).toEqual([])
-  expect(toasts.filter(t => /^(Press|Type)/.test(t))).toEqual(['Type /compact to compact (your draft is kept).'])
+  expect(ran).toEqual([])
+  expect(toasts.filter(t => COMPACT_TOASTS.test(t))).toEqual(['Type /compact to compact (your draft is kept).'])
 })
 
-test('a /compact the person runs after the band filled it says Compacted. once; a later one says nothing', solo('usage-meter', {}, WALK), async ($, on) => {
+test('a /compact the person runs when nothing is waiting says nothing; an ask no compaction answers expires', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const toasts: string[] = []
   const clock = mock.clock(on, { now: OCT_22 })
@@ -707,33 +788,36 @@ test('a /compact the person runs after the band filled it says Compacted. once; 
   answering(on, [COLD])
   const { fire } = typedCompact($, on, () => SUMMARY)
   box(on)
-  const said = () => toasts.filter(t => t.startsWith('Compact'))
+  const said = () => toasts.filter(t => t.startsWith('Compact') && t !== 'Compacting…')
   await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
   await step($, 't1')
   await clock.advance(20_000)
   await fire() // typed, nothing pending
   expect(said()).toEqual([])
   await pressCompact($, clock, 'terminal')
+  await clock.advance(11 * MINUTE)
   await fire()
-  await fire()
-  expect(said()).toEqual(['Compacted.'])
+  expect(said()).toEqual([])
 })
 
-test('an ask no compaction answers expires: a typed /compact later says nothing', solo('usage-meter', {}, WALK), async ($, on) => {
+// The engine refuses the queued /compact itself (a Stop hook, no command): the press says why.
+test('when the engine refuses the queued /compact, the toast says why', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
   const toasts: string[] = []
   const clock = mock.clock(on, { now: OCT_22 })
   world(on, files, toasts)
   answering(on, [COLD])
-  const { fire } = typedCompact($, on, () => SUMMARY)
-  box(on)
+  on('command.run', { command: 'compact' }, () => {
+    throw new Error('past a Stop')
+  })
   await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
   await step($, 't1')
   await clock.advance(20_000)
   await pressCompact($, clock, 'terminal')
-  await clock.advance(11 * MINUTE)
-  await fire()
-  expect(toasts.filter(t => t.startsWith('Compact'))).toEqual([])
+  const said = toasts.filter(t => t.startsWith('Compact') && t !== 'Compacting…')
+  expect(said).toHaveLength(1)
+  expect(said[0]).toMatch(/^Compact refused: .*command\.run/)
+  expect(toasts).not.toContain('Compacting…')
 })
 
 // Desktop app: it draws its own prompt box, which $.prompt.fill cannot write (no_composer), so Cancel and Compact first

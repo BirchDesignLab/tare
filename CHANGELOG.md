@@ -4,11 +4,15 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
-## [1.7.24] 2026-12-18: Compact fills the box instead of queueing
+## [1.7.24] 2026-12-18: Compact runs at idle, and fills the box when background work holds the queue
 
 ### Fixed
 
-- **Compact** (the band button, the alarm's Compact and "Compact first") queued `/compact`, which the engine holds until your next message, so at idle nothing ran (1.7.21 only said so). Now they put `/compact` in the prompt box and toast `Press Enter to compact.` (`Type /compact to compact.` where the box cannot be filled; `Type /compact to compact (your draft is kept).` when the box holds text, which they no longer replace). Your Enter runs it at once, as a typed command, and the toast still says `Compacted.` or `Compact refused: <why>` when it runs. "Compact first" cannot also put your held prompt back in the box, so its held-back message carries the prompt: press Enter on `/compact`, then send it again (#29).
+- **Compact** (the band button and the alarm's Compact) spun, then only said `Queued`, when it did nothing until your next message. The engine drains a queued `/compact` at idle but holds it while background work (an agent or shell) is running, and the button now follows that (#29):
+  - Nothing running: it queues `/compact` and returns. `Compacting…`, then `Compacted.` or `Compact refused: <why>`; `Queued: /compact runs when the session is free.` if it has not run after 5 seconds.
+  - Background work running: it puts `/compact` in the prompt box and toasts `Press Enter to compact (background work is running).` (`Type /compact to compact.` where the box cannot be filled; `Type /compact to compact (your draft is kept).` when the box holds text, which is no longer replaced). Your Enter runs it at once, as a typed command.
+  - "Compact first" holds your prompt while a turn is about to run, so it always fills `/compact`. It cannot also put your prompt back in the box, so its held-back message carries the prompt: press Enter on `/compact`, then send it again.
+  - One press takes one path, so nothing compacts twice.
 
 ## [1.7.23] 2026-12-18: Keep warm can be pressed again, Start fresh no longer waits on /clear
 
