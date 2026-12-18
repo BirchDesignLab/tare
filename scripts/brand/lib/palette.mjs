@@ -15,8 +15,8 @@ export const contrast = (a, b) => {
 }
 
 /**
- * The catalogue, numbered along one scale: 01-17 in the order of the levels, 00 for the two commands that come with
- * every level. The level breaks (BREAKS) follow from the counts: core 5 (usage-meter to look), flow 13, fleet 17. A new
+ * The catalogue, numbered along one scale: 01-18 in the order of the levels, 00 for the two commands that come with
+ * every level. The level breaks (BREAKS) follow from the counts: core 6 (usage-meter to feedback), flow 14, fleet 18. A new
  * feature renumbers the plates: rerun the build. Never cite a number in prose.
  */
 export const FEATURES = [
@@ -25,6 +25,7 @@ export const FEATURES = [
   ['tiering-guard', 'core', 'Every subagent runs on the model and effort you meant, not silently on your main model.'],
   ['sessions', 'core', 'Every session leaves a small presence file; /sessions lists the live ones and how to resume the recent ones.'],
   ['look', 'core', 'Optional looks for the desktop and mobile apps: Balance, Meniscus and Thermal draw the context and the cache behind the chat. The default is the app’s own look.'],
+  ['feedback', 'core', 'Writes what went wrong in a session as small local records, and /gripe notes a complaint; nothing leaves the machine.'],
   ['radar', 'flow', 'Git, the PR and CI, watched with no model tokens, so Claude ends its turn instead of polling.'],
   ['turf', 'flow', 'Says when another live session in the same work tree touched the file you are about to change.'],
   ['fanout', 'flow', 'Counts the main thread’s subagents and what their reports cost the context; warns before a fan-out floods it.'],
@@ -41,7 +42,7 @@ export const FEATURES = [
 
 export const CHECK_AND_DOCTOR = { id: 'check-and-doctor', level: 'every', line: 'Two commands that come with every level: bring up each surface Tare draws, and check the setup.', no: 0 }
 
-/** All 18 pages, 00 first. */
+/** All 19 pages, 00 first. */
 export const PAGES = [CHECK_AND_DOCTOR, ...FEATURES]
 export const BY_ID = Object.fromEntries(PAGES.map(f => [f.id, f]))
 export const nn = n => String(n).padStart(2, '0')

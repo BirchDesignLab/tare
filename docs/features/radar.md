@@ -148,4 +148,4 @@ For a GitHub lane radar passes the repository to `gh` explicitly. It checks up t
 </details>
 
 ---
-<sub>← <a href="look.md">look</a> &nbsp;·&nbsp; <b>flow</b>: <b>radar</b> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="turf.md">turf</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
+<sub>← <a href="feedback.md">feedback</a> &nbsp;·&nbsp; <b>flow</b>: <b>radar</b> · <a href="turf.md">turf</a> · <a href="fanout.md">fanout</a> · <a href="papercut.md">papercut</a> · <a href="checks.md">checks</a> · <a href="shadow-undo.md">shadow-undo</a> · <a href="condense.md">condense</a> · <a href="handoff.md">handoff</a> &nbsp;·&nbsp; <a href="turf.md">turf</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

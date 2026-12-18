@@ -9,7 +9,7 @@ import { textPaths, textWidth } from './outline.mjs'
 
 const tx = (str, o) => textPaths(str, o)
 
-/* ---------- the feature plate: one template for all 18 pages ---------- */
+/* ---------- the feature plate: one template for all 19 pages ---------- */
 export const banner = (P, id) => {
   const f = BY_ID[id]
   const u = uniq('b')

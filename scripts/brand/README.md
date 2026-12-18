@@ -13,12 +13,12 @@ It runs the contrast check, then writes every file below (dark only), then check
 | Writes | From |
 | --- | --- |
 | `assets/brand/hero.svg` | `lib/hero.mjs`: the three-theme hero (below) |
-| `assets/brand/levels.svg` | `lib/diagrams.mjs`: the levels as nested dimension lines on the 17-feature scale |
+| `assets/brand/levels.svg` | `lib/diagrams.mjs`: the levels as nested dimension lines on the 18-feature scale |
 | `assets/brand/status-line.svg` | `lib/diagrams.mjs`: "Read the status line", six numbered parts of the real string |
 | `assets/brand/measured.svg` | `lib/diagrams.mjs`: the README's measured numbers, no new claims |
 | `assets/brand/looks.svg` | `lib/looks.mjs`: "Pick a look", a tile each for Balance, Meniscus, Thermal and the app's own look |
-| `docs/features/assets/<page>/banner.svg` | `lib/diagrams.mjs`: one plate template for all 18 pages |
-| `docs/features/assets/<page>/icon.svg` | `lib/glyphs.mjs`: 18 icons in one bezel |
+| `docs/features/assets/<page>/banner.svg` | `lib/diagrams.mjs`: one plate template for all 19 pages |
+| `docs/features/assets/<page>/icon.svg` | `lib/glyphs.mjs`: 19 icons in one bezel |
 
 Last, `check-docs.mjs` (also runnable alone) checks the README and every docs page against the kit: each image and link resolves, no page uses a `<picture>` or names a light file (and none remains on disk), every `<img>` has alt text, an `<img>` inside a table row is on one line, and each `#anchor` finds its heading.
 
@@ -31,7 +31,7 @@ The hero runs through three themes on one 14.4 s clock: six calls land on Balanc
 ## Where to change things
 
 - Colours: `lib/palette.mjs` (`PAL`). `check-contrast.mjs` (run by the build and by CI) fails under 4.5:1 for words and 3:1 for marks.
-- The catalogue: `lib/palette.mjs` (`FEATURES`, `PAGES`). It numbers the pages 01-17 along one scale, with 00 for check-and-doctor, and sets each plate's level and needle; the level breaks (`BREAKS`) follow from the features' levels, so adding a feature moves them and the plates, the levels diagram and every icon follow. Adding or reordering a feature renumbers the plates: rerun the build. The docs never cite a number in prose.
+- The catalogue: `lib/palette.mjs` (`FEATURES`, `PAGES`). It numbers the pages 01-18 along one scale, with 00 for check-and-doctor, and sets each plate's level and needle; the level breaks (`BREAKS`) follow from the features' levels, so adding a feature moves them and the plates, the levels diagram and every icon follow. Adding or reordering a feature renumbers the plates: rerun the build. The docs never cite a number in prose.
 - Glyphs: `lib/glyphs.mjs`. Diagrams and the plate: `lib/diagrams.mjs`. Type: `lib/outline.mjs`.
 - The three theme tiles come from `art/<theme>.scene.svg`, copies of each theme's backdrop at its default state (214k, cache warm). To refresh a tile, copy the theme's newer `scene.svg` over its file and rebuild.
 

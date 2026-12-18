@@ -1,6 +1,6 @@
 {
   "name": "tare",
-  "version": "1.7.24",
+  "version": "1.7.25",
   "description": "One plugin for running Claude Code lean, in three levels: core (usage meter, lean gate, tiering guard), flow (+ radar, papercut, shadow undo, handoff) and fleet (+ inbox batcher, the fleet skills, sdd). Each feature can be turned on or off on its own.",
   "author": {
     "name": "THobbs23"
@@ -11,7 +11,7 @@
     "level": {
       "type": "string",
       "title": "Level",
-      "description": "Each level holds the one before it. core: look, usage-meter, lean-gate, tiering-guard, sessions; flow: + radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, board, fleet-skills, sdd.",
+      "description": "Each level holds the one before it. core: look, usage-meter, lean-gate, tiering-guard, sessions, feedback; flow: + radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff; fleet: + inbox-batcher, board, fleet-skills, sdd.",
       "default": "core",
       "options": [
         "core",
@@ -261,6 +261,17 @@
       "title": "Sessions: Prompt and answer length (characters)",
       "description": "With prompt text kept, how much of the last prompt and the last answer the presence file keeps.",
       "default": 160
+    },
+    "feedback": {
+      "type": "string",
+      "title": "Feedback",
+      "description": "auto: on from level core. on or off: always, whatever the level. Writes what went wrong in a session (a papercut, a missed Keep warm, a compaction, a denied tool call) as small local signal records, and /gripe <words> notes a complaint. Nothing leaves the machine; the file format is docs/feedback-format.md.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
     },
     "radar": {
       "type": "string",

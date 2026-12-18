@@ -1,6 +1,6 @@
 <img src="assets/look/banner.svg" alt="look, core level">
 
-[Tare](../../README.md) › [docs](../README.md) › core › look · [next: radar →](radar.md)
+[Tare](../../README.md) › [docs](../README.md) › core › look · [next: feedback →](feedback.md)
 
 **Optional looks for the desktop and mobile apps: Balance, Meniscus and Thermal draw the context against the 300k line and the cache behind the chat. The default is the app's own look.**
 
@@ -71,4 +71,4 @@ Under tare in `/config`; the rows show while look is on.
 </details>
 
 ---
-<sub>← <a href="sessions.md">sessions</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> · <b>look</b> &nbsp;·&nbsp; <a href="radar.md">radar</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
+<sub>← <a href="sessions.md">sessions</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> · <b>look</b> · <a href="feedback.md">feedback</a> &nbsp;·&nbsp; <a href="feedback.md">feedback</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

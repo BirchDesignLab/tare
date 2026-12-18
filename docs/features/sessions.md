@@ -65,4 +65,4 @@ Under tare in `/config`; the rows show while sessions is on.
 </details>
 
 ---
-<sub>← <a href="tiering-guard.md">tiering guard</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <b>sessions</b> · <a href="look.md">look</a> &nbsp;·&nbsp; <a href="look.md">look</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
+<sub>← <a href="tiering-guard.md">tiering guard</a> &nbsp;·&nbsp; <b>core</b>: <a href="usage-meter.md">usage-meter</a> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <b>sessions</b> · <a href="look.md">look</a> · <a href="feedback.md">feedback</a> &nbsp;·&nbsp; <a href="look.md">look</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

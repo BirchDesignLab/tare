@@ -107,6 +107,8 @@ export const CHECKS: readonly Check[] = [
   ...demos('sessions', 'sessions', sessionsDemos),
   open('sessions', 'sessions', 'open', '/sessions pane with this session and its peers; Open copies the resume line, and a live session opens in its own window'),
 
+  look('feedback', 'gripe', 'noted', 'Gripe toast', 'type /gripe the band hid the prompt: a toast says Noted. and one line lands in <config>/tare/feedback/<year-month>/tare-gripe-<session>.jsonl; /gripe alone says what to type'),
+
   ...demos('radar', 'radar', radarDemos),
   open('radar', 'radar', 'answer', '/radar answer'),
 

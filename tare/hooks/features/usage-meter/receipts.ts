@@ -4,6 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { TurnStepInput, TurnStepToolUse, TurnUsage } from 'claude-code'
 
+import { emit } from '../../shared/feedback'
 import { guard, log } from '../../shared/guard'
 import { evaluateAlerts } from './band'
 import { markDirty } from './disk'
@@ -104,6 +105,15 @@ export function noteUnpriced($: Engine, model: string): void {
   log($, S.ctx, `no list price for ${model}: priced as ${FALLBACK_NAME} (est.)`)
 }
 
+/** The feedback signal names only the misses the meter classifies as these three; others (effort, tools, unknown) are left out. */
+const MISS_SIGNAL: Partial<Record<MissCause, string>> = { resume: 'resume', 'idle past TTL': 'ttl', 'model switch': 'model-switch' }
+
+async function missSignal($: Engine, sense: { cause: MissCause | undefined; missCost: number } | undefined, tokens: number): Promise<void> {
+  const kind = sense?.cause === undefined ? undefined : MISS_SIGNAL[sense.cause]
+  if (kind === undefined || sense === undefined || sense.missCost < 0.5) return
+  await emit($, S.ctx, { signature: `cache:${kind}`, detail: { cents: Math.round(sense.missCost * 100), tokensK: Math.round(tokens / 1000) } })
+}
+
 export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, toolUses: readonly TurnStepToolUse[]): Promise<void> {
   const held = await read($, ledgerAtom)
   if (held === null) return
@@ -137,6 +147,7 @@ export async function recordStep($: Engine, e: TurnStepInput, usage: TurnUsage, 
   if (sense?.cause !== undefined && isAvoidable(sense.cause) && sense.missCost >= 0.5) {
     rebuildToast($, sense.cause, usage.cache_creation_input_tokens, sense.missCost)
   }
+  await missSignal($, sense, usage.cache_creation_input_tokens)
   if (S.rows.length < MAX_ROWS) {
     S.rows.push([
       Math.round((now - held.startedAt) / 1000),

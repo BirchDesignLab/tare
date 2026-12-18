@@ -4,6 +4,7 @@
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
 
 import type { Ctx, Feature } from '../../shared/feature'
+import { emit } from '../../shared/feedback'
 import { log } from '../../shared/guard'
 import { rescueEdit } from './edit'
 import { ownEditKey, ownEdits, registerHints } from './hints'
@@ -62,20 +63,20 @@ const insideRepo = async ($: Engine, cwd: string): Promise<boolean> => {
   return inside
 }
 
-/** Why this call should not run, or undefined. Runs before the tool. */
-const refusalFor = async ($: Engine, e: ToolCallInput): Promise<string | undefined> => {
+/** Why this call should not run, and the rule's slug for the feedback record, or undefined. Runs before the tool. */
+const refusalFor = async ($: Engine, e: ToolCallInput): Promise<{ rule: string; message: string } | undefined> => {
   if (e.tool === 'Bash') {
     if (hasBypass(e.command)) return undefined
     if (cfg.bashMaxChars > 0 && e.command.length > cfg.bashMaxChars && (await hostOf($)).windows) {
-      return lengthMessage(e.command.length, cfg.bashMaxChars)
+      return { rule: 'bash-length', message: lengthMessage(e.command.length, cfg.bashMaxChars) }
     }
     const scan = scanBash(e.command)
-    if (cfg.bashQuotes && scan.kind === 'open') return quoteMessage(scan)
+    if (cfg.bashQuotes && scan.kind === 'open') return { rule: 'bash-quotes', message: quoteMessage(scan) }
     if (cfg.gitRepo) {
       const sub = gitNeedingRepo(scan.code)
       if (sub !== undefined) {
         const cwd = await $.session.cwd()
-        if (!(await insideRepo($, cwd))) return gitMessage(sub, cwd)
+        if (!(await insideRepo($, cwd))) return { rule: 'git-repo', message: gitMessage(sub, cwd) }
       }
     }
   } else if (e.tool === 'PowerShell') {
@@ -84,14 +85,14 @@ const refusalFor = async ($: Engine, e: ToolCallInput): Promise<string | undefin
       const slip = powershell7Syntax(e.command)
       if (slip !== undefined) {
         const h = await hostOf($)
-        if (ps51Applies(cfg.powershellEdition, h.ps, h.windows)) return powershellMessage(slip)
+        if (ps51Applies(cfg.powershellEdition, h.ps, h.windows)) return { rule: 'powershell-51', message: powershellMessage(slip) }
       }
     }
     if (cfg.gitRepo) {
       const sub = gitNeedingRepo(e.command.replace(/(["'])(?:(?!\1).)*\1/g, '_'))
       if (sub !== undefined) {
         const cwd = await $.session.cwd()
-        if (!(await insideRepo($, cwd))) return gitMessage(sub, cwd)
+        if (!(await insideRepo($, cwd))) return { rule: 'git-repo', message: gitMessage(sub, cwd) }
       }
     }
   }
@@ -120,6 +121,7 @@ const rescued = async ($: Engine, e: ToolCallInput, ran: Ran): Promise<Ran> => {
     })
     if (retry.deny !== undefined || retry.isError === true) return ran
     log($, who, `Edit rescued in ${e.file_path} (${r.fix.relaxed})`)
+    await emit($, who, { signature: 'papercut:edit-rescue', detail: { relaxed: r.fix.relaxed.replace(/\s+/g, '-') } })
     return { result: retry.result, context: [...(retry.context ?? []), `papercut: ${r.fix.note}`] } as Ran
   } catch {
     return ran
@@ -138,6 +140,7 @@ const watched = async ($: Engine, e: ToolCallInput, ran: Ran): Promise<Ran> => {
   const n = tally.hit(e.agentId ?? 'main', sig)
   if (!due(n, cfg.loopLimit)) return ran
   log($, who, `loop: ${n} x ${sig}`)
+  await emit($, who, { signature: 'papercut:loop-breaker', detail: { repeats: n, stopped: cfg.loop === 'stop' && e.agentId === undefined && mainTurn !== undefined } })
   const hint = `papercut: this same error has come back ${n} times in this turn. Repeating the call will not change it: try a different approach, or stop and tell the user what is blocking.`
   if (cfg.loop === 'stop' && e.agentId === undefined && mainTurn !== undefined) {
     $.ui.toast(`stopped the turn: the same ${e.tool} error ${n} times (${sig.slice(e.tool.length + 2, e.tool.length + 62)}). To allow repeats, set loopBreaker to hint or raise loopLimit.`, { timeoutMs: 20_000 })
@@ -184,15 +187,16 @@ export const register: Feature = (on, options, ctx) => {
   })
 
   on('tool.call', {}, async ($, e, next) => {
-    let refusal: string | undefined
+    let refusal: { rule: string; message: string } | undefined
     try {
       refusal = await refusalFor($, e)
     } catch {
       refusal = undefined
     }
     if (refusal !== undefined) {
-      log($, who, `refused ${e.tool}: ${refusal.slice(0, 80)}`)
-      return watched($, e, { deny: `papercut: ${refusal}` } as Ran)
+      log($, who, `refused ${e.tool}: ${refusal.message.slice(0, 80)}`)
+      await emit($, who, { signature: `papercut:${refusal.rule}` })
+      return watched($, e, { deny: `papercut: ${refusal.message}` } as Ran)
     }
     const ran = await rescued($, e, await next(e))
     return watched($, e, ran)
