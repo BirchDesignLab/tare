@@ -25,6 +25,8 @@ export type Peer = {
   /** $.session.repo().root: the main root, the same for all worktrees. */
   repo: string | null
   branch?: string
+  /** The tare version the session loaded (VERSION). A record from before this field has none: read it as unknown. */
+  version?: string
   /** The first prompt, 80 chars; '' while sessionsPrompts is false. */
   label: string
   /** 160 chars each (sessionsSayChars); '' while sessionsPrompts is false. */
@@ -116,8 +118,10 @@ export const parsePeer = (text: string): Peer | null => {
     return null
   }
   if (typeof o !== 'object' || o === null || o.v !== 1 || !isStr(o.sessionId) || !isNum(o.startedAt) || !isNum(o.aliveAt) || !isStr(o.cwd)) return null
+  const { version: _version, ...rest } = o
   return {
-    ...(o as unknown as Peer),
+    ...(rest as unknown as Peer),
+    ...(isStr(o.version) && o.version !== '' ? { version: o.version } : {}),
     label: isStr(o.label) ? o.label : '',
     lastPrompt: isStr(o.lastPrompt) ? o.lastPrompt : '',
     lastPromptAt: isNum(o.lastPromptAt) ? o.lastPromptAt : 0,

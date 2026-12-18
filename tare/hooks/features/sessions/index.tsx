@@ -4,6 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
+import { VERSION } from '../../catalog'
 import { DEMO_TAG, demoHelp, parseDemo } from '../../shared/demo'
 import type { Feature } from '../../shared/feature'
 import { guard } from '../../shared/guard'
@@ -109,7 +110,7 @@ async function start($: Engine, cwd: string): Promise<void> {
   const repo = await $.session.repo().catch(() => null)
   const git = await readGit($, cwd)
   me = {
-    ...freshPeer({ sessionId: id, now, cwd, repo: repo === null ? null : slash(repo.root) }),
+    ...freshPeer({ sessionId: id, now, cwd, repo: repo === null ? null : slash(repo.root), version: VERSION }),
     tree: git.tree,
     ...(git.branch === undefined ? {} : { branch: git.branch }),
     pub: { ...published() },
@@ -292,6 +293,13 @@ export const register: Feature = (on, options, ctx) => {
           <Text weight="bold">{`Live (${v.live.length})${tag}`}</Text>
           {await liveRows($, e, v.live, { canHandOff: ctx.isOn('handoff'), canKeep: ctx.isOn('usage-meter'), isSample: sample !== null })}
         </Box>
+        {v.notes.length > 0 && (
+          <Box flexDirection="column">
+            {v.notes.map((n, at) => (
+              <Text key={`note-${at}`} color="warning" wrap="wrap">{n}</Text>
+            ))}
+          </Box>
+        )}
         <Box flexDirection="column">
           <Text weight="bold">{`Recent (${v.recent.length})${tag}`}</Text>
           {v.recent.length === 0 && <Text dimColor>None this month or last.</Text>}

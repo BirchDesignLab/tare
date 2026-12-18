@@ -4,6 +4,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.14] 2026-12-18: Compact is /compact everywhere; sessions name old code; radar keeps CI news across a reload
+
+### Fixed
+
+- usage-meter (#29): the band's Compact and the cold-send ask's Compact first now send `/compact` as if typed, on every surface, the same path 1.7.11 used in the desktop app. In the terminal they used to call the plugin compaction, which the engine runs with trigger `plugin` (a typed `/compact` is `manual`), with no instructions, and refuses while a turn runs. A queued `/compact` waits for idle. The toast now reports the result when the compaction actually runs (`Compacted.` or `Compact refused: <why>`), once per press; a press with no compaction within ten minutes is dropped, and a typed `/compact` toasts nothing.
+- radar (#32): a module reload (an option write, Keep on a look) dropped radar's last read, so the next load took its first read as a baseline: CI that finished during the reload woke nobody, and news still gathering for its wake-up was lost. What was read and not yet told (the branch's and each staked lane's last read, the queue, the last wake) is now kept in state and restored on load.
+
+### Added
+
+- sessions (#44): each presence record carries the plugin version its session loaded. `/sessions` marks a live session on older code (`tare X (old)`) and adds a note with the fix (update the plugin, then restart that session), and names this session when another runs newer code; `/tare doctor` warns the same. A record from before this field reads as "may be on old tare code", not an error.
+
 ## [1.7.13] 2026-12-18: scratch in the repo sits where a bare test run does not walk
 
 ### Fixed

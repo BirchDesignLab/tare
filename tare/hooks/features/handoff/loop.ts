@@ -63,7 +63,7 @@ export function registerLoop(on: On, cfg: LoopConfig, ctx: Ctx): void {
     const compacted = await next(e)
     if (e.agentId !== undefined || e.trigger === 'precompute' || compacted.skip !== undefined) return compacted
     if (e.trigger !== 'auto') {
-      // A manual compaction: the person is there.
+      // Anything but the engine's own `auto`: a typed or sent /compact (`manual`) or a plugin's $.session.compact() (`plugin`). The person is there.
       run = 0
     } else {
       run = run > 0 && calls < cfg.calls ? run + 1 : 1
