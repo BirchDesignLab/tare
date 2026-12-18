@@ -38,7 +38,7 @@ Above the prompt, the band at rest draws the same context on one scale, 0 to 400
 
 ## Three levels
 
-<img src="assets/brand/levels.svg" alt="Three levels as nested dimension lines: core spans 5 features, flow adds 8 to make 13, fleet adds 4 to make 17" width="100%">
+<img src="assets/brand/levels.svg" alt="Three levels as nested dimension lines: core spans 6 features, flow adds 8 to make 14, fleet adds 4 to make 18" width="100%">
 
 Each level holds the one before it. Change it with `/tare level flow`; tare reloads with the new level (if the change does not show, `/reload-plugins`). Every feature also has its own `auto`, `on` or `off` in the plugin's options, which wins over the level.
 
@@ -51,6 +51,7 @@ Each level holds the one before it. Change it with `/tare level flow`; tare relo
 | <img src="docs/features/assets/tiering-guard/icon.svg" width="40" alt="tiering-guard icon"> | **[tiering-guard](docs/features/tiering-guard.md)**<br>Subagents run on the model and effort you meant. | `find loader [lookup: haiku]` |
 | <img src="docs/features/assets/sessions/icon.svg" width="40" alt="sessions icon"> | **[sessions](docs/features/sessions.md)**<br>Every session leaves a presence file; `/sessions` lists the live and the recent, most urgent first, with Keep warm and Hand off where they apply. | `demo · lane-a · ctx 268k · cools in 7m · idle 1m · PR #12 CI failed 2` |
 | <img src="docs/features/assets/look/icon.svg" width="40" alt="look icon"> | **[look](docs/features/look.md)**<br>Optional looks for the desktop and mobile apps; the default is the app's own. `/tare theme` tries one. | `Tare has looks: Balance · Meniscus · Thermal · Keep the app's look` |
+| <img src="docs/features/assets/feedback/icon.svg" width="40" alt="feedback icon"> | **[feedback](docs/features/feedback.md)**<br>Writes what went wrong in a session as small records on your machine; `/gripe <words>` notes a complaint. Nothing is sent. | `/gripe the band hid the prompt` → `Noted.` |
 
 ### flow: fewer wasted round trips
 

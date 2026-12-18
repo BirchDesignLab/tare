@@ -2,7 +2,7 @@
 import type { CatalogEntry } from './levels'
 
 /** tare's version, from .claude-plugin/plugin.json (bump it there). */
-export const VERSION = '1.7.24'
+export const VERSION = '1.7.25'
 
 export const CATALOG: readonly CatalogEntry[] = [
   { name: 'look', id: 'look', title: 'Look', level: 'core', blurb: 'optional looks for the desktop and mobile apps: Balance, Meniscus, Thermal; /tare theme. The default is the app\'s own look.', options: ['theme'], shared: [], skills: [] },
@@ -10,6 +10,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   { name: 'lean-gate', id: 'leanGate', title: 'Lean gate', level: 'core', blurb: 'hard off switch for MCP servers, plugin skills, agents and other mods; /lean to manage.', options: [], shared: [], skills: [] },
   { name: 'tiering-guard', id: 'tieringGuard', title: 'Tiering guard', level: 'core', blurb: 'a subagent with no model is routed by its task; a fan-out at xhigh or max asks first; tiered agent types.', options: ['noModel', 'typeModels', 'blockFable', 'highEffort', 'fanOutAsk', 'router', 'routeModels', 'stagger'], shared: [], skills: [] },
   { name: 'sessions', id: 'sessions', title: 'Sessions', level: 'core', blurb: 'each session keeps a small presence file; /sessions lists the live ones and how to resume the recent ones.', options: ['prompts', 'sayChars'], shared: [], skills: [] },
+  { name: 'feedback', id: 'feedback', title: 'Feedback', level: 'core', blurb: 'writes what went wrong in a session (a papercut, a missed Keep warm, a compaction, a denied tool call) as small local signal records, and /gripe <words> notes a complaint. Nothing leaves the machine; the file format is docs/feedback-format.md.', options: [], shared: [], skills: [] },
   { name: 'radar', id: 'radar', title: 'Radar', level: 'flow', blurb: 'zero-token watcher for git, the PR and CI: a status segment, a line to the model, a wake-up turn; /radar.', options: ['gitSeconds', 'ghSeconds', 'provider', 'wake', 'stakeHours', 'wakeIdleMinutes', 'wakeContextK', 'answerInPlace', 'awayMinutes', 'overlap', 'overlapBase'], shared: [], skills: [] },
   { name: 'turf', id: 'turf', title: 'Turf', level: 'flow', blurb: 'notes when a live session in the same work tree touched the file you edit, or when a git command can take its work; asks only if set.', options: ['edits', 'git', 'minutes'], shared: [], skills: [] },
   { name: 'fanout', id: 'fanout', title: 'Fan-out', level: 'flow', blurb: 'counts the main thread\'s subagents and what their reports cost the context; warns before a fan-out floods it; caps are opt-in.', options: ['lineK', 'returnWarnTokens', 'maxConcurrent', 'maxPerTurn'], shared: [], skills: [] },
@@ -65,6 +66,7 @@ export const OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {
   sessions: "auto",
   sessionsPrompts: false,
   sessionsSayChars: 160,
+  feedback: "auto",
   radar: "auto",
   radarGitSeconds: 30,
   radarGhSeconds: 60,

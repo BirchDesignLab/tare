@@ -4,6 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ModelUsage, TurnUsage } from 'claude-code'
 
+import { emit } from '../../shared/feedback'
 import { guard, log } from '../../shared/guard'
 import { HELD_CAP, STOPPED, isUsualHour, keeperOf, leadOf, missOf, planPing, ttlMsOf } from './cache'
 import type { HoldStop, Plan, Shape } from './cache'
@@ -175,10 +176,17 @@ export async function keeperTick($: Engine, now: number): Promise<Plan | undefin
 
 const SKIPPED = 'a turn is running'
 
+/** A Keep warm that did not hold, as a feedback signal (docs/feedback-format.md: keeper:<result>). */
+async function keeperSignal($: Engine, result: 'nothing-to-fork' | 'missed' | 'busy' | 'error'): Promise<void> {
+  const t = ttl()
+  await emit($, S.ctx, { signature: `keeper:${result}`, ...(t === undefined ? {} : { detail: { ttlMin: t === '1h' ? 60 : 5 } }) })
+}
+
 async function skipped($: Engine, sessionId: string, now: number): Promise<void> {
   await updateKeeper($, sessionId, k => ({ ...k, lastPing: { at: now, result: 'skipped', detail: SKIPPED, isHeld: true } }))
   log($, S.ctx, `ping due (kept warm): skipped, ${SKIPPED}`)
   $.ui.toast(`Couldn't keep warm: ${SKIPPED}. It pings when the turn ends.`, { timeoutMs: 8000 })
+  await keeperSignal($, 'busy')
 }
 
 /** The ping's outcome, kept on the keeper; a Keep warm's is also said in a toast, and any ping's failure is. */
@@ -193,6 +201,7 @@ async function outcome($: Engine, sessionId: string, isHeld: boolean, at: number
   if (result === 'held' && isHeld) $.ui.toast(`Kept warm (${usd(cost ?? 0)}).`, { timeoutMs: 8000 })
   else if (result === 'missed' && isHeld) $.ui.toast('Ping missed the cache.', { timeoutMs: 8000 })
   else if (failed !== undefined) $.ui.toast(`${isHeld ? "Couldn't keep warm" : "The keeper's ping failed"}: ${failed}`, { timeoutMs: 8000 })
+  if (isHeld && (result === 'nothing-to-fork' || result === 'missed' || result === 'failed')) await keeperSignal($, result === 'failed' ? 'error' : result)
   // A Keep warm that stopped shows its stop and the way out in the band now, not at the next tick.
   if (isHeld) await evaluateAlerts($, await $.clock.now())
 }

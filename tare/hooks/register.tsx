@@ -33,6 +33,7 @@ import { band as usageMeterBand, bandRest as usageMeterBandRest, register as usa
 import { register as leanGateFeature } from './features/lean-gate/index'
 import { register as tieringGuardFeature } from './features/tiering-guard/index'
 import { register as sessionsFeature } from './features/sessions/index'
+import { register as feedbackFeature } from './features/feedback/index'
 import { register as radarFeature } from './features/radar/index'
 import { register as turfFeature } from './features/turf/index'
 import { register as fanoutFeature } from './features/fanout/index'
@@ -248,6 +249,11 @@ export const register: Register = (on, options) => {
     if (wants('sessions')) sessionsFeature(on, own('sessions'), ctx('sessions'))
   } catch (err) {
     fail('sessions', err)
+  }
+  try {
+    if (wants('feedback')) feedbackFeature(on, own('feedback'), ctx('feedback'))
+  } catch (err) {
+    fail('feedback', err)
   }
   try {
     if (wants('radar')) radarFeature(on, own('radar'), ctx('radar'))

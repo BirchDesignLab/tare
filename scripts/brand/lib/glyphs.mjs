@@ -19,6 +19,7 @@ const GLYPH = {
   'tiering-guard': (I, A) => `<path d="M15 33h20M18 27h14M21 21h8M24.5 15v3" stroke="${I}"/><path d="M10.5 24l4.5 3-4.5 3z" fill="${A}" stroke="none"/>`,
   sessions: (I, A) => `<circle cx="14" cy="26" r="3.2" stroke="${I}"/><circle cx="24" cy="26" r="3.2" fill="${A}" stroke="${A}"/><circle cx="34" cy="26" r="3.2" stroke="${I}"/><path d="M19.5 18.5a6.5 6.5 0 0 1 9 0M17 15.5a10 10 0 0 1 14 0" stroke="${A}" stroke-width="1.3"/>`,
   look: (I, A) => `<rect x="12" y="14" width="24" height="20" rx="2.5" stroke="${I}"/><path d="M12 27c4-3 8 3 12 0s8 3 12 0" stroke="${I}"/><circle cx="29" cy="20.5" r="2.4" fill="${A}" stroke="none"/>`,
+  feedback: (I, A) => `<path d="M13 14h22v16H25l-6 6v-6h-6z" stroke="${I}"/><path d="M18 20h12M18 25h7" stroke="${A}"/>`,
   radar: (I, A) => `<path d="M14 34h20M14 34V14" stroke="${I}" stroke-width="1"/><path d="M14 27A7 7 0 0 1 21 34M14 21A13 13 0 0 1 27 34M14 15A19 19 0 0 1 33 34" stroke="${I}"/><path d="M14 34L29 19" stroke="${A}" stroke-width="2"/><circle cx="25.5" cy="26" r="1.9" fill="${A}" stroke="none"/>`,
   turf: (I, A) => `<path d="M17 13v22M11 35h22" stroke="${I}"/><path d="M17 14.5L33 18.5L17 23z" stroke="${A}" stroke-width="1.8"/>`,
   fanout: (I, A) => `<circle cx="14" cy="24" r="3" fill="${A}" stroke="${A}"/><path d="M17 24L30.5 15.5M17 24h13.5M17 24L30.5 32.5" stroke="${I}"/><circle cx="33" cy="15" r="2.5" stroke="${I}"/><circle cx="33" cy="24" r="2.5" stroke="${I}"/><circle cx="33" cy="33" r="2.5" stroke="${I}"/>`,

@@ -140,4 +140,4 @@ Tare draws one band row at a time, in this order: over the line and cooling toge
 </details>
 
 ---
-<sub>← <a href="check-and-doctor.md">check and doctor</a> &nbsp;·&nbsp; <b>core</b>: <b>usage-meter</b> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> · <a href="look.md">look</a> &nbsp;·&nbsp; <a href="lean-gate.md">lean gate</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>
+<sub>← <a href="check-and-doctor.md">check and doctor</a> &nbsp;·&nbsp; <b>core</b>: <b>usage-meter</b> · <a href="lean-gate.md">lean-gate</a> · <a href="tiering-guard.md">tiering-guard</a> · <a href="sessions.md">sessions</a> · <a href="look.md">look</a> · <a href="feedback.md">feedback</a> &nbsp;·&nbsp; <a href="lean-gate.md">lean gate</a> →<br>Part of <a href="../../README.md">Tare</a> · <a href="../README.md">all docs</a></sub>

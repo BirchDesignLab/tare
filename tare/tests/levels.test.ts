@@ -39,11 +39,11 @@ describe('levels', () => {
     expect(featuresAt('fleet', SAMPLE)).toEqual(['usage-meter', 'radar', 'inbox-batcher'])
   })
 
-  test('the real catalog: core five, flow thirteen, fleet seventeen', () => {
-    expect(featuresAt('core', CATALOG)).toEqual(['look', 'usage-meter', 'lean-gate', 'tiering-guard', 'sessions'])
-    expect(featuresAt('flow', CATALOG)).toEqual(['look', 'usage-meter', 'lean-gate', 'tiering-guard', 'sessions', 'radar', 'turf', 'fanout', 'papercut', 'checks', 'shadow-undo', 'condense', 'handoff'])
-    expect(featuresAt('fleet', CATALOG)).toHaveLength(17)
-    expect(featuresAt('fleet', CATALOG).slice(13)).toEqual(['inbox-batcher', 'board', 'fleet-skills', 'sdd'])
+  test('the real catalog: core six, flow fourteen, fleet eighteen', () => {
+    expect(featuresAt('core', CATALOG)).toEqual(['look', 'usage-meter', 'lean-gate', 'tiering-guard', 'sessions', 'feedback'])
+    expect(featuresAt('flow', CATALOG)).toEqual(['look', 'usage-meter', 'lean-gate', 'tiering-guard', 'sessions', 'feedback', 'radar', 'turf', 'fanout', 'papercut', 'checks', 'shadow-undo', 'condense', 'handoff'])
+    expect(featuresAt('fleet', CATALOG)).toHaveLength(18)
+    expect(featuresAt('fleet', CATALOG).slice(14)).toEqual(['inbox-batcher', 'board', 'fleet-skills', 'sdd'])
   })
 
   test('levelOf defaults to core for unset and unknown values', () => {
@@ -108,6 +108,7 @@ describe('option names', () => {
       'leanGate',
       'tieringGuard',
       'sessions',
+      'feedback',
       'radar',
       'turf',
       'fanout',

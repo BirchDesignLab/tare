@@ -1,0 +1,7 @@
+{
+  "name": "feedback",
+  "title": "Feedback",
+  "level": "core",
+  "order": 36,
+  "blurb": "writes what went wrong in a session (a papercut, a missed Keep warm, a compaction, a denied tool call) as small local signal records, and /gripe <words> notes a complaint. Nothing leaves the machine; the file format is docs/feedback-format.md."
+}

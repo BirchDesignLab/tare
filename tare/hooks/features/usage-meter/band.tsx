@@ -18,6 +18,7 @@ import type { RenderElement, RenderInput } from 'claude-code'
 import { activeLook, lookState, themeGauge } from '../look/active'
 import { gaugeAlt, gaugeSvg, restText, textGauge } from '../../shared/gauge'
 import { DEMO_TAG } from '../../shared/demo'
+import { emit } from '../../shared/feedback'
 import { log } from '../../shared/guard'
 import { NEUTRAL } from '../../shared/modecss'
 import { LINE, callsToLine, coolingMs, growthPerCall } from '../../shared/scale'
@@ -162,6 +163,11 @@ async function say($: Engine, text: string): Promise<void> {
   }
 }
 
+/** A refused Compact, as a feedback signal. The reason stays out: it can be anything a hook said. */
+async function refusedSignal($: Engine): Promise<void> {
+  await emit($, S.ctx, { signature: 'toast:compact-refused' })
+}
+
 /** The usage-meter's session.compact hook reports a main-thread compaction here (`skip` is a hook's veto). Every ask
  * still waiting is answered once, `Compacted.` or `Compact refused: <why>`; with none waiting (a typed /compact) nothing is said. */
 export async function sawCompaction($: Engine, skip: string | undefined): Promise<void> {
@@ -170,6 +176,7 @@ export async function sawCompaction($: Engine, skip: string | undefined): Promis
   asked.clear()
   const said = skip === undefined ? 'Compacted.' : `Compact refused: ${skip}`
   for (const a of waiting) if (skip !== undefined) log($, S.ctx, `${a.what}: ${said}`)
+  if (skip !== undefined) await refusedSignal($)
   await say($, said)
 }
 
@@ -206,6 +213,7 @@ export async function compactNow($: Engine, what: string, held = false): Promise
         if (!asked.delete(mine)) return
         const said = `Compact refused: ${String(err)}`
         log($, S.ctx, `${what}: ${said}`)
+        await refusedSignal($)
         await say($, said)
       },
     )

@@ -4,6 +4,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.25] 2026-12-18: Feedback signals, written on your machine
+
+### Added
+
+- **feedback**, a core feature (`feedback` overrides it: `auto`, `on`, `off`). Tare writes what went wrong in a session as small JSON lines under `<config>/tare/feedback/<YYYY-MM>/` (`docs/feedback-format.md`, format v1): papercut's edit rescues, shell-guard refusals and loop-breaker trips (`papercut:<rule>`), a Keep warm that did not hold (`keeper:nothing-to-fork`, `missed`, `busy`, `error`), a rebuild of $0.50 or more after a resume, a lapsed TTL or a model switch (`cache:resume`, `ttl`, `model-switch`), a refused Compact (`toast:compact-refused`), each compaction (`compaction`) and each denied tool call (`permission:denied`, where Claude Code raises it). Nothing is sent anywhere, and no command, path or file content goes in a record. `/gripe <words>` notes a complaint (the first 200 characters, kept locally) and says `Noted.`. Off, no feature writes a record.
+- **The feedback digest**, `node scripts/feedback/digest.mjs`. It reads tare's records (and Centimanus's, from the folders listed under `dirs` in `<config>/tare/feedback.json`), plus memories of `type: feedback`. It groups them by signature and compares with the last run, then writes a local report and an issue draft for each group that crosses the threshold. A client repo's name shows as `private-<n>` unless it is on your `public` list. A fixed issue's `fixed-in:` or `fixed-at:` line is checked against later records. Nothing reaches GitHub until you run `--file <signature>`, which files that draft and adds it to the board.
+
 ## [1.7.24] 2026-12-18: Compact runs at idle, and fills the box when background work holds the queue
 
 ### Fixed
