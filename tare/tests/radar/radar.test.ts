@@ -1251,3 +1251,128 @@ test('a PR opened with --head from master stakes its head branch, never master: 
   expect(text).toContain('Stake: feat/y, PR #41 (opened PR #41)')
   expect(text).not.toContain('Stake: master')
 })
+
+// ---- a reload (an option write, Keep on a look): the module loads again, $.state stays ----
+// The kit has no reload: a new test is a new load of radar (its register runs again). So each case is a pair of tests,
+// the second starting from what the first left in `$.state` (`loads`). The first of a pair must run before the second.
+
+type Held = { value: unknown; version: number }
+const kept = new Map<string, Held>()
+/** What `$.state` held when each first-load test ended. */
+const loads = new Map<string, Map<string, Held>>()
+
+/** `$.state` held in `kept` instead of the kit's own, seeded from what the load named `from` left. */
+const keepState = (on: On, from?: string): void => {
+  kept.clear()
+  for (const [k, v] of loads.get(from ?? '') ?? []) kept.set(k, v)
+  on('state.get', (_, e) => ({ value: kept.get(e.key) ?? { value: undefined, version: 0 } }))
+  on('state.set', (_, e) => {
+    const was = kept.get(e.key)?.version ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== was) return { value: { isSet: false, version: was } }
+    kept.set(e.key, { value: e.value, version: was + 1 })
+    return { value: { isSet: true, version: was + 1 } }
+  })
+}
+const endLoad = (name: string): void => {
+  loads.set(name, new Map(kept))
+}
+/** When the module loads again: past the first load's five minutes. */
+const RELOADED = T0 + 5 * 60_000 + 20_000
+
+test('reload, load 1: the session pushed and CI is running', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  keepState(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  await clock.advance(5 * 60_000)
+  expect(w.submits).toEqual([])
+  endLoad('running')
+})
+
+test('reload: the stake is still there, and CI finishing after the load wakes the pusher once', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: RELOADED })
+  const w = world(on)
+  keepState(on, 'running')
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(30_000)
+  expect((await $.command.run(radarCmd(''))).text).toContain('Stake: feat/x (pushed feat/x)')
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('CI on PR #41 (feat/x at c81aad2) finished: 1 passed.')
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toHaveLength(1)
+})
+
+test('reload: CI that finished while the module was loading again wakes the pusher once', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: RELOADED })
+  const w = world(on)
+  keepState(on, 'running')
+  // The first read of this load already finds the checks done.
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('CI on PR #41 (feat/x at c81aad2) finished: 1 passed.')
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toHaveLength(1)
+})
+
+test('reload, load 1: CI finished and the news waits out its few seconds before the wake-up', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  keepState(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  await clock.advance(5 * 60_000)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  // Stop the moment a read has seen it: the news is not yet old enough to wake.
+  for (let i = 0; i < 60 && !((await $.command.run(radarCmd(''))).text ?? '').includes('Waiting to tell the model'); i++) await clock.advance(1_000)
+  expect(w.submits).toEqual([])
+  expect((await $.command.run(radarCmd(''))).text).toContain('Waiting to tell the model: CI on PR #41')
+  endLoad('queued')
+})
+
+test('reload: news waiting for its wake-up when the module loaded again still wakes the pusher once', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: RELOADED })
+  const w = world(on)
+  keepState(on, 'queued')
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  expect(w.submits[0]).toContain('CI on PR #41 (feat/x at c81aad2) finished: 1 passed.')
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toHaveLength(1)
+})
+
+test('reload, load 1: the pusher was woken once for CI finishing', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  keepState(on)
+  w.setPr(pr({ checks: [check('test', 'pending')] }))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', PUSH)
+  await clock.advance(5 * 60_000)
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await clock.advance(2 * 60_000)
+  expect(w.submits).toHaveLength(1)
+  endLoad('woken')
+})
+
+test('reload: a pusher already woken for CI finishing is not woken again by the new load', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: RELOADED + 2 * 60_000 })
+  const w = world(on)
+  keepState(on, 'woken')
+  w.setPr(pr({ checks: [check('test', 'pass')] }))
+  await $.session.start(START)
+  await clock.advance(10 * 60_000)
+  expect(w.submits).toEqual([])
+})
