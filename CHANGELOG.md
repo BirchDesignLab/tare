@@ -4,6 +4,17 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.22] 2026-12-18: Keep warm says what it did
+
+### Fixed
+
+- Pressing **Keep warm** showed nothing, and a ping that never ran or failed left no trace (an owner pressed it on a cooling session, waited, and had to prompt it by hand). Now:
+  - The press says what happens next: `Keeping warm: pinging now (~$0.09).`, `Keeping warm: a ping at 13:47 (~$0.09), up to 12.`, or why it cannot: `Can't keep warm: cache TTL unknown`. Another session's Keep warm says its keeper picks it up.
+  - Each ping for a Keep warm says how it went: `Kept warm ($0.09).`, `Ping missed the cache.`, `Couldn't keep warm: nothing to fork (an app restart or resume leaves no snapshot). Send a message to warm it.`, or `Couldn't keep warm: <error>.` Pings the keeper sends on its own policy stay quiet unless they fail.
+  - A ping that is due while a turn is running is no longer dropped without a word: `Couldn't keep warm: a turn is running. It pings when the turn ends.`
+  - The last ping's outcome stays on the session and shows in the Meter (`last ping 12:49 nothing to fork`); the next tick no longer erases it.
+- While a cache is kept, the clock beside the prompt says `kept 52m` in place of `cache 52m`; the footer drops `cache ... kept` while that clock is drawn, so `kept` had gone from view.
+
 ## [1.7.21] 2026-12-18: the Compact button no longer spins at idle
 
 ### Fixed

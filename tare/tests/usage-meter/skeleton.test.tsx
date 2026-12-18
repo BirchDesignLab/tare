@@ -35,7 +35,13 @@ const BAND = {
 const PANE_PROPS = { title: 'Usage meter', isFocused: false, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } as const
 const BESIDE = { plugin: 'tare', component: 'BesidePrompt', requestId: 'beside', props: { maxColumns: 30, floatRows: 5, floatColumns: 30, isWorking: false, view: {} } } as const
 
+// What the fork answers; a test sets it.
+type Forked = { deny: string } | { value: { isAnswered: false; reason: 'nothing-to-fork' } | { isAnswered: true; text: string; usage: ModelUsage } }
+const NO_FORK = (): Forked => ({ value: { isAnswered: false, reason: 'nothing-to-fork' } })
+let forkAs: () => Forked = NO_FORK
+
 const world = (on: On, files = new Map<string, string>(), toasts: string[] = [], logs: string[] = [], statuses: string[] = []) => {
+  forkAs = NO_FORK
   mock.store(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -62,7 +68,7 @@ const world = (on: On, files = new Map<string, string>(), toasts: string[] = [],
   on('fs.list', () => ({ value: [] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('command.list', () => ({ value: [{ name: 'handoff', description: 'Hand off', source: 'plugin' as const }] }))
-  on('model.fork', () => ({ value: { isAnswered: false, reason: 'nothing-to-fork' as const } }))
+  on('model.fork', () => forkAs())
   on('ui.status', (_, e) => {
     statuses.push(e.text ?? '')
 
@@ -493,6 +499,124 @@ describe('what is not an alarm leaves the gauge in place', () => {
     expect(await ui.find({ key: 'hand-off-handover' })).toBeDefined()
     expect(await ui.find({ key: 'release-cache' })).toBeUndefined()
     await ui.unmount()
+  })
+})
+
+describe('Keep warm says what it did', () => {
+  const ledgerFile = (files: Map<string, string>): Ledger => JSON.parse([...files.entries()].find(([k]) => k.endsWith('sess-1.json') && k.includes('2026-12'))?.[1] ?? '{}') as Ledger
+  const press = async ($: Engine, clock: { advance: (ms: number) => Promise<void> }) => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'keep-warm-cache' })
+    await ui.unmount()
+    await clock.advance(1)
+  }
+  const KEEP = also(solo('usage-meter', {}, { timeoutMs: 15_000 }), 'handoff')
+
+  test('the press says when the ping goes', KEEP, async ($, on) => {
+    const { toasts } = world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(52 * MINUTE)
+    await press($, clock)
+    expect(toasts.filter(t => t.startsWith('Keeping warm'))).toEqual([expect.stringMatching(/^Keeping warm: a ping at \d\d:\d\d \(~\$0\.\d\d\), up to 12\.$/)])
+  })
+
+  test('pressed once the ping is due, it says it is pinging now', KEEP, async ($, on) => {
+    const { toasts } = world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(56 * MINUTE)
+    await press($, clock)
+    expect(toasts.filter(t => t.startsWith('Keeping warm'))).toEqual([expect.stringMatching(/^Keeping warm: pinging now \(~\$0\.\d\d\)\.$/)])
+  })
+
+  test('a ping that finds nothing to fork says so, and the outcome stays on the keeper and in the Meter', KEEP, async ($, on) => {
+    const { toasts, files } = world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(56 * MINUTE)
+    await press($, clock)
+    await clock.advance(MINUTE)
+    expect(toasts).toContain("Couldn't keep warm: nothing to fork (an app restart or resume leaves no snapshot). Send a message to warm it.")
+    expect(ledgerFile(files).keeper?.lastPing).toMatchObject({ result: 'nothing-to-fork' })
+    // a later tick rewrites the reason but not the outcome
+    await clock.advance(5 * MINUTE)
+    expect(ledgerFile(files).keeper?.lastPing).toMatchObject({ result: 'nothing-to-fork' })
+    const pane = await $.ui.mount({ plugin: 'tare', component: 'Pane', requestId: 'usage-meter', surface: 'desktop', props: PANE_PROPS })
+    expect(await pane.find({ type: 'Text', text: /last ping \d\d:\d\d nothing to fork/ })).toBeDefined()
+    await pane.unmount()
+  })
+
+  for (const [result, answer, toast] of [
+    ['held', () => ({ value: { isAnswered: true as const, text: 'ok', usage: usageOf(268_000) } }), /^Kept warm \(\$0\.\d\d\)\.$/],
+    ['missed', () => ({ value: { isAnswered: true as const, text: 'ok', usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 268_000 } } }), /^Ping missed the cache\.$/],
+    ['failed', () => ({ deny: 'overloaded' }), /^Couldn't keep warm: .*overloaded.*\.$/],
+  ] as const) {
+    test(`a ping that ${result} says so and keeps the outcome`, KEEP, async ($, on) => {
+      const { toasts, files } = world(on)
+      const clock = mock.clock(on, { now: DEC_2 })
+      answering(on, [usageOf(268_000)])
+      forkAs = answer
+      await $.session.start(START)
+      await turn($, 't1')
+      await clock.advance(56 * MINUTE)
+      await press($, clock)
+      await clock.advance(MINUTE)
+      expect(toasts.some(t => toast.test(t))).toBe(true)
+      expect(ledgerFile(files).keeper?.lastPing).toMatchObject({ result, isHeld: true })
+    })
+  }
+
+  test('a due ping skipped because a turn is running is recorded, not dropped', KEEP, async ($, on) => {
+    const { toasts, files } = world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(52 * MINUTE)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'keep-warm-cache' })
+    await ui.unmount()
+    // a turn starts and never ends: isWorking stays true past the ping's due time
+    await $.turn.start({ text: 'go', turnId: 't2' })
+    await clock.advance(6 * MINUTE)
+    expect(ledgerFile(files).keeper?.lastPing).toMatchObject({ result: 'skipped', detail: 'a turn is running' })
+    expect(toasts.some(t => t.startsWith("Couldn't keep warm: a turn is running"))).toBe(true)
+  })
+})
+
+describe('Keep warm stays visible beside the prompt', () => {
+  test('the cache clock says kept in its label while kept, and cold stays cold', () => {
+    const p = { view: 'beside', coldAt: 100 * MINUTE, cooling: 10 * MINUTE, next: '$0.11', cold: '$2.60', isKept: true } as const
+    expect(linesAt(48 * MINUTE, p).top).toBe('kept 52m'.padEnd(WIDTH))
+    expect(linesAt(96 * MINUTE + 21_000, p).top).toBe('kept 3:39'.padEnd(WIDTH))
+    expect(linesAt(101 * MINUTE, p).top).toBe('cache cold'.padEnd(WIDTH))
+    expect(linesAt(48 * MINUTE, { ...p, isKept: false }).top).toBe('cache 52m'.padEnd(WIDTH))
+  })
+
+  test('the cell is drawn with isKept once Keep warm is pressed', also(solo('usage-meter', {}, { timeoutMs: 15_000 }), 'handoff'), async ($, on) => {
+    world(on)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(52 * MINUTE)
+    const before = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+    expect((await before.find({ type: 'Client' }))?.props?.props).toMatchObject({ isKept: false })
+    await before.unmount()
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'keep-warm-cache' })
+    await band.unmount()
+    await clock.advance(1)
+    const after = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+    expect((await after.find({ type: 'Client' }))?.props?.props).toMatchObject({ isKept: true })
+    await after.unmount()
   })
 })
 

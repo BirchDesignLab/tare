@@ -109,6 +109,14 @@ export type Keeper = {
   dayPings: number
   day?: string
   lastPingAt?: number
+  /** How the last ping, or the last one due, ended: a later tick rewrites `reason`, not this. */
+  lastPing?: {
+    at: number
+    result: 'held' | 'missed' | 'nothing-to-fork' | 'failed' | 'skipped'
+    detail?: string
+    /** Whether a Keep warm asked for it. */
+    isHeld?: boolean
+  }
   /** Why the keeper pings or will ping, or why it will not: the band and the switchboard show it. */
   reason?: string
   /** When the planned ping goes out. */

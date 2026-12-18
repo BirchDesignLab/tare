@@ -161,9 +161,9 @@ export const STOPPED = 99
 // Pings while something says the session will be back: one an hour for up to 12 hours. A Keep warm gets these 12
 // once, not once per idle gap: a call nobody typed (a wake-up, a digest) ends the gap but is not the person coming
 // back, and must not hand an abandoned session another 12.
-const HELD_CAP = 12
+export const HELD_CAP = 12
 
-const leadOf = (ttl: CacheTtl): number => (ttl === '1h' ? 5 * MINUTE : 60_000)
+export const leadOf = (ttl: CacheTtl): number => (ttl === '1h' ? 5 * MINUTE : 60_000)
 
 /** Whether the keeper pings now, and what it plans for this idle gap. */
 export const planPing = (p: PlanInput): Plan => {

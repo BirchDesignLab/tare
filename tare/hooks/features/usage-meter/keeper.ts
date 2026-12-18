@@ -5,9 +5,9 @@ import { atom, read, update } from 'claude-code'
 import type { ModelUsage, TurnUsage } from 'claude-code'
 
 import { guard, log } from '../../shared/guard'
-import { STOPPED, isUsualHour, keeperOf, missOf, planPing } from './cache'
+import { HELD_CAP, STOPPED, isUsualHour, keeperOf, leadOf, missOf, planPing, ttlMsOf } from './cache'
 import type { Plan, Shape } from './cache'
-import { dur, mainContext, tok, usd } from './format'
+import { dur, mainContext, nextCallCost, tok, usd } from './format'
 import { evaluateAlerts } from './band'
 import { markDirty } from './disk'
 import { applyStep, dayKey } from './ledger'
@@ -24,6 +24,11 @@ const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as Stat
 /** When the main thread's cache was last written or read: its last call, or a ping since. */
 export const cacheAtOf = (l: Ledger): number | undefined => keeperOf(l).cacheAt ?? l.last.mainAt
 
+/** Whether this session's cache is held: a Keep warm in force, or a ping the keeper has planned. */
+export async function isKeptNow($: Engine, l: Ledger): Promise<boolean> {
+  return keeperOf(l).nextAt !== undefined || (await read($, holdAtom))?.hold === 'warm'
+}
+
 export const workNow = (now: number): { agents: number; shells: number } => {
   // Nothing that ran this long is still waited on: a lost end is forgotten after 3 hours.
   for (const [id, at] of S.runningAgents) if (now - at > 3 * 60 * MINUTE) S.runningAgents.delete(id)
@@ -32,7 +37,18 @@ export const workNow = (now: number): { agents: number; shells: number } => {
   return { agents: S.runningAgents.size, shells: S.shells.length }
 }
 
-/** Keep warm, Let go, or neither, for any live session: its own keeper reads the file on its next tick. */
+const hhmm = (ms: number): string => new Date(ms - S.tzOffset * MINUTE).toISOString().slice(11, 16)
+
+/** What a Keep warm press will do, from the keeper's plan: `Keeping warm: pinging now (~$0.09).`, `... a ping at 13:47 (~$0.09), up to 12.`, or why it cannot. */
+export const holdSays = (plan: Plan, price: number | undefined, now: number): string => {
+  if (!plan.willPing || plan.reason !== 'kept warm') return `Can't keep warm: ${plan.reason}`
+  const cost = price === undefined ? '' : ` (~${usd(price)})`
+  if (plan.ping || plan.at === undefined || plan.at <= now) return `Keeping warm: pinging now${cost}.`
+
+  return `Keeping warm: a ping at ${hhmm(plan.at)}${cost}, up to ${HELD_CAP}.`
+}
+
+/** Keep warm, Let go, or neither, for any live session: its own keeper reads the file on its next tick. Keep warm says what happens next. */
 export async function setHold($: Engine, sessionId: string, hold: Hold['hold']): Promise<void> {
   const now = await $.clock.now()
   const value: Hold = { hold, at: now }
@@ -40,9 +56,18 @@ export async function setHold($: Engine, sessionId: string, hold: Hold['hold']):
   const own = await read($, ledgerAtom)
   if (own?.sessionId === sessionId) {
     await update($, holdAtom, () => value)
-    await keeperTick($, now)
+    const plan = await keeperTick($, now)
     await evaluateAlerts($, now)
+    if (hold === 'warm' && plan !== undefined) {
+      const ctx = mainContext(own) ?? 0
+      const t = ttl()
+      const price = t === undefined ? undefined : nextCallCost(S.prices, own.last.mainModel ?? '', ctx, t).warm
+      const said = holdSays(plan, price, now)
+      log($, S.ctx, `keep warm: ${said} (plan: ${plan.reason})`)
+      $.ui.toast(said, { timeoutMs: 8000 })
+    }
   } else {
+    if (hold === 'warm') $.ui.toast("Keep warm sent: that session's keeper picks it up on its next tick.", { timeoutMs: 8000 })
     await update($, holdsAtom, holds => {
       const { [sessionId]: _old, ...rest } = holds
 
@@ -66,9 +91,9 @@ export async function updateKeeper($: Engine, sessionId: string, fn: (k: Keeper)
 }
 
 /** The keeper's plan for this moment: written to the ledger for the band and the switchboard, and the ping when it is due. */
-export async function keeperTick($: Engine, now: number): Promise<void> {
+export async function keeperTick($: Engine, now: number): Promise<Plan | undefined> {
   const l = await read($, ledgerAtom)
-  if (l === null || l.last.mainAt === undefined) return
+  if (l === null || l.last.mainAt === undefined) return undefined
   const k = keeperOf(l)
   const day = dayKey(now, S.tzOffset)
   const hours = ((await $.store.get('hours')) as number[] | undefined) ?? []
@@ -115,12 +140,55 @@ export async function keeperTick($: Engine, now: number): Promise<void> {
       }
     })
   }
+  const cacheAt = cacheAtOf(l)
+  const t2 = ttl()
+  // A Keep warm whose ping is due while a turn runs sends nothing: say so, once, where the owner can find it.
+  if (
+    hold?.hold === 'warm' &&
+    plan.reason === 'a turn is running' &&
+    cacheAt !== undefined &&
+    t2 !== undefined &&
+    now >= cacheAt + ttlMsOf(t2) - leadOf(t2) &&
+    !(k.lastPing?.result === 'skipped' && k.lastPing.at >= hold.at)
+  ) {
+    await skipped($, l.sessionId, now)
+  }
   if (plan.ping && !S.isPinging) $.clock.after(0, () => void guard($, S.ctx, 'ping', () => ping($, l.sessionId, plan.reason)))
+
+  return plan
+}
+
+const SKIPPED = 'a turn is running'
+
+async function skipped($: Engine, sessionId: string, now: number): Promise<void> {
+  await updateKeeper($, sessionId, k => ({ ...k, lastPing: { at: now, result: 'skipped', detail: SKIPPED, isHeld: true } }))
+  log($, S.ctx, `ping due (kept warm): skipped, ${SKIPPED}`)
+  $.ui.toast(`Couldn't keep warm: ${SKIPPED}. It pings when the turn ends.`, { timeoutMs: 8000 })
+}
+
+/** The ping's outcome, kept on the keeper; a Keep warm's is also said in a toast, and any ping's failure is. */
+async function outcome($: Engine, sessionId: string, isHeld: boolean, at: number, result: NonNullable<Keeper['lastPing']>['result'], detail?: string, cost?: number): Promise<void> {
+  await updateKeeper($, sessionId, k => ({ ...k, lastPing: { at, result, isHeld, ...(detail === undefined ? {} : { detail }) } }))
+  const failed =
+    result === 'nothing-to-fork'
+      ? 'nothing to fork (an app restart or resume leaves no snapshot). Send a message to warm it.'
+      : result === 'failed'
+        ? `${detail ?? 'error'}.`
+        : undefined
+  if (result === 'held' && isHeld) $.ui.toast(`Kept warm (${usd(cost ?? 0)}).`, { timeoutMs: 8000 })
+  else if (result === 'missed' && isHeld) $.ui.toast('Ping missed the cache.', { timeoutMs: 8000 })
+  else if (failed !== undefined) $.ui.toast(`${isHeld ? "Couldn't keep warm" : "The keeper's ping failed"}: ${failed}`, { timeoutMs: 8000 })
 }
 
 /** One fork over the session's own transcript: the cache serves it, and the read restarts the cache's TTL clock. */
 export async function ping($: Engine, sessionId: string, reason: string): Promise<void> {
-  if (S.isPinging || S.isWorking) return
+  const isHeld = reason === 'kept warm'
+  if (S.isPinging || S.isWorking) {
+    // Due, and not sent: a Keep warm says so (the owner pressed it and waits); the auto policy tries again next tick.
+    if (isHeld) await skipped($, sessionId, await $.clock.now())
+
+    return
+  }
   S.isPinging = true
   try {
     const held = await read($, ledgerAtom)
@@ -133,6 +201,7 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
       // A fork that fails (an API error, an overload) would be sent again every tick until the cache went cold.
       await updateKeeper($, sessionId, k => ({ ...k, gapPings: STOPPED, reason: 'the ping failed' }))
       log($, S.ctx, `ping failed: ${String(err)}`)
+      await outcome($, sessionId, isHeld, await $.clock.now(), 'failed', err instanceof Error ? err.message : String(err))
 
       return
     }
@@ -142,6 +211,7 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
       // A host that keeps no snapshot (a desktop session after an app restart, a resume) has nothing to ping with.
       await updateKeeper($, sessionId, k => ({ ...k, gapPings: STOPPED, reason: 'nothing to fork' }))
       log($, S.ctx, 'ping: nothing to fork')
+      await outcome($, sessionId, isHeld, now, 'nothing-to-fork')
 
       return
     }
@@ -180,6 +250,7 @@ export async function ping($: Engine, sessionId: string, reason: string): Promis
       lastPingAt: now,
       ...(isRefreshed ? { cacheAt: now } : { reason: 'the ping missed the cache' }),
     }))
+    await outcome($, sessionId, isHeld, now, isRefreshed ? 'held' : 'missed', undefined, cost)
     log($, S.ctx, `ping (${reason}): ${isRefreshed ? 'cache held' : 'missed the cache'}, read ${tok(usage.cache_read_input_tokens)}, ${usd(cost)}`)
   } finally {
     S.isPinging = false

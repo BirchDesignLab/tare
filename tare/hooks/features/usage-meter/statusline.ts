@@ -10,7 +10,7 @@ import { keeperOf } from './cache'
 import { readHold } from './disk'
 import { statusEtas } from './forecast'
 import { mainContext, statusParts, ttlMs } from './format'
-import { cacheAtOf, keeperTick } from './keeper'
+import { cacheAtOf, isKeptNow, keeperTick } from './keeper'
 import { monthKey } from './ledger'
 import { PANE, S, WASTE_PANE, ttl } from './live'
 import type { Engine } from './live'
@@ -71,7 +71,7 @@ export async function showStatus($: Engine, now: number): Promise<void> {
     monthKey: monthKey(now, S.tzOffset),
     budget: S.cfg.budget,
     isWorking: S.isWorking,
-    isKept: keeperOf(l).nextAt !== undefined || (await read($, holdAtom))?.hold === 'warm',
+    isKept: await isKeptNow($, l),
     ...(t === undefined || cacheAtOf(l) === undefined ? {} : { cacheLeftMs: (cacheAtOf(l) ?? 0) + ttlMs(t) - now }),
     ...(S.cfg.forecast ? { etas: statusEtas(l, month, now, S.tzOffset) } : {}),
   })
