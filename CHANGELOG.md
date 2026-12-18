@@ -4,6 +4,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.11] 2026-12-18: Compact and the cold-send ask work in the desktop app
+
+### Fixed
+
+- usage-meter: in the desktop app (an SDK session) the engine refuses a plugin's compaction, so the band's Compact and the cold-send ask's Compact first said `Compact refused: ... not available in a headless (-p / SDK) session yet` (refs #29). Where the engine rejects it, they now send `/compact` as if typed; a hook's veto still stands.
+- usage-meter: Cancel, Compact first and Hand off instead in the cold-send ask hold the prompt back and put it in the box, but the desktop app draws its own box, which a plugin cannot fill, so the prompt was lost while the message said it was back. Where the box cannot be refilled, the message carries the prompt.
+
 ## [1.7.10] 2026-12-18: branch-review does not excuse a deferred break
 
 ### Fixed
