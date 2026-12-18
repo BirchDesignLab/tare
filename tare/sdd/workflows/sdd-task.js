@@ -31,6 +31,8 @@ export const meta = {
  *                                               // tier, else the profile, else "standard"
  *     tier: "<a key of profile.tiers>",        // optional: adds that tier's critic focus and the
  *                                               // guarded ruler rule; may set budget and roles
+ *     waveBase: "<full sha>",                  // optional: the wave's base (sdd-wave passes it); a
+ *                                               // defect changed since it is this branch's to fix
  *     ui: false, criticFocus: "...",           // optional: shape the reviewer's critic lens
  *     ticket: "ABC-12", ids: "FR-1, FR-2", specRefs: "spec 4.1 lines 140-260",
  *     requirementsDoc,                         // optional; default profile.requirements.doc
@@ -60,8 +62,9 @@ export const meta = {
  * xhigh or max; an override that asks for one is logged. Models: haiku, sonnet, opus.
  *
  * Returns { task, status, base, head, commits, rounds, budget, rulings (in force, one per item, each
- * with source "ruler" | "checker" | "controller"), supersededRulings, carryForward, deferredMinors,
- * parked, controllerActions (a fixer's needsDeveloper items, to relay to the developer), questions,
+ * with source "ruler" | "checker" | "controller"), supersededRulings, carryForward, deferredMinors
+ * (strings, minors only, ordered by kind), parked (with any critical or important finding older
+ * than waveBase), controllerActions (a fixer's needsDeveloper items, to relay to the developer), questions,
  * concerns, agents, answersUnconsumed?, ledgerLines } and, when status is "stopped", also stopped:
  *   "implementer"     -> implementer-continue finishes on top of the existing commits
  *   "committer"       -> retry the commit or the empty-tree check after the controller intervenes
@@ -152,6 +155,10 @@ for (const k of REQUIRED) {
 if (!nonEmpty(globalConstraints)) throw new Error('sdd-task: globalConstraints is missing or empty (args.globalConstraints or profile.globalConstraints)')
 if (!nonEmpty(trailerText)) throw new Error('sdd-task: trailer is missing or empty (args.trailer or profile.trailer)')
 const N = A.task
+// The wave's base (sdd-wave passes it; a task run alone is its own wave). Anything changed since it is
+// this branch's, so a defect an earlier task caused is never read as pre-existing (centimanus#83).
+if (A.waveBase !== undefined && A.waveBase !== null && !/^[0-9a-f]{40}$/i.test(String(A.waveBase))) throw new Error('sdd-task: waveBase must be a full 40-hex sha when given')
+const WAVE_BASE = A.waveBase ? String(A.waveBase) : A.base
 const SPEC = nonEmpty(A.specRefs) ? A.specRefs : ''
 const SPEC_TEXT = SPEC ? `the spec sections ${SPEC}` : 'the brief (no spec sections given)'
 
@@ -459,6 +466,7 @@ const COMMITTED = {
   },
   required: ['committed', 'sha', 'subject', 'problem', 'ignored', 'failed', 'committedFiles'],
 }
+const ORIGIN = { type: 'string', enum: ['task', 'branch', 'older'], description: 'where the cause is: task = this task\'s diff; branch = outside it but changed on this branch since the wave base; older = before the wave base' }
 const FINDING = {
   type: 'object',
   properties: {
@@ -470,8 +478,9 @@ const FINDING = {
     fix: { type: 'string' },
     planMandated: { type: 'boolean' },
     contestsRuling: { type: 'string', description: 'id of the ruling in force this finding contradicts; "" if none' },
+    origin: ORIGIN,
   },
-  required: ['id', 'severity', 'file', 'line', 'summary', 'fix', 'planMandated', 'contestsRuling'],
+  required: ['id', 'severity', 'file', 'line', 'summary', 'fix', 'planMandated', 'contestsRuling', 'origin'],
 }
 // The reviewer tags each finding and cannot-verify item with its kind; ids become spec:<id>,
 // quality:<id> or critic:<id>.
@@ -563,7 +572,15 @@ const REREVIEW = {
       },
     },
     newFindings: { type: 'array', items: FINDING },
-    outOfScope: { type: 'array', items: { type: 'string' } },
+    // Each is routed like a finding (centimanus#83): only a minor is deferred.
+    outOfScope: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { severity: FINDING.properties.severity, origin: ORIGIN, file: FINDING.properties.file, line: FINDING.properties.line, summary: { type: 'string' }, fix: { type: 'string' } },
+        required: ['severity', 'origin', 'file', 'line', 'summary', 'fix'],
+      },
+    },
   },
   required: ['verdicts', 'newFindings', 'outOfScope'],
 }
@@ -670,7 +687,7 @@ function diffStep(base, head, out, scope = DIFF_SCOPE) {
   return [`First build your diff file (${SHELL_NAME}), then read it once. It is your view of the change:`, ...diffCommand(base, head, out), scope].join('\n')
 }
 const COST_LIMIT = 'only for a concrete risk you can name, one focused check per risk'
-const DIFF_SCOPE = `Diff scope: after the diff, read outside the diff only files that call or are called by the changed code, and ${COST_LIMIT}; ${SPEC ? `the spec lines in ${SPEC} and ` : ''}the rulings in force still apply; do not read unrelated files. Read a changed file separately only when a hunk you must judge is cut off; say so. Name each file you read outside the diff and the risk that sent you there.`
+const DIFF_SCOPE = `Diff scope: after the diff, read outside the diff only files that call, are called by or read what the changed code changes, and ${COST_LIMIT}; ${SPEC ? `the spec lines in ${SPEC} and ` : ''}the rulings in force still apply; do not read unrelated files. Read a changed file separately only when a hunk you must judge is cut off; say so. Name each file you read outside the diff and the risk that sent you there.`
 const REREVIEW_SCOPE = `Re-review scope: the fix diff. Read a caller or callee of the changed code ${COST_LIMIT}; ${SPEC ? `the spec lines in ${SPEC} and ` : ''}the rulings in force still apply; do not read unrelated files. Name each file you read outside the fix diff and the risk that sent you there.`
 const TESTS_RULE = `The implementer already ran the tests and put the evidence in the report. Do not re-run the suite (an independent gate runs ${CMDS} on this same head). Run a focused test only for a specific doubt no existing run answers. Warnings or noise in reported test output are findings. Missing or garbled evidence is a gap to report, not a reason to re-run.`
 const CALIBRATION = [
@@ -679,6 +696,15 @@ const CALIBRATION = [
   'Treat the implementer report as unverified claims. A stated rationale ("YAGNI", "kept simple") never lowers a severity.',
   'Every finding cites file:line. id: short and unique within your review (e.g. S1, Q1, C1). contestsRuling: the id of a ruling in force that your finding contradicts, else "". A contested finding goes to the ruler, not the fixer.',
 ].join('\n')
+// centimanus#83 (mambo w3): Task 10's reviewer saw that a deploy reader no longer matched the shape
+// Task 9 changed, called it "already broken at the base" in prose, and filed only a minor.
+const originText = (head) => [
+  `Origin: ${WAVE_BASE.toLowerCase() === String(A.base).toLowerCase() ? `the branch base for this run is ${A.base}` : `this task's base is ${A.base}; this wave started at ${WAVE_BASE}`}. Anything changed since ${WAVE_BASE} is this branch's, in this task's diff or not (git log ${WAVE_BASE}..${head} -- <file> shows it). Set origin: task when this task's diff caused the defect, branch when an earlier commit since ${WAVE_BASE} did, older only when its cause predates ${WAVE_BASE}. "Already broken at this task's base" never makes a defect older, and never minor.`,
+  'A defect with a concrete failure path that breaks a deploy, a build or a data path is critical or important wherever its cause lies, including a reader elsewhere in the repo that no longer matches what the branch changed. Report it at that severity with its origin; never leave it only in the prose of your review file. Every issue your review file names is in your reply.',
+].join('\n')
+// The same wave's second miss: a minified file broke a CI script that text-matched it.
+const READERS_IMPL = 'Readers: when you change a shape, a format, a key, an exported name or a file\'s text that other code may read (a config or JSON shape, a generated or minified file, a string another script matches), git grep the repo for its readers (a repo search, not a filesystem-wide one) and update every reader your change breaks, with a test where one fits. List each reader you checked (file:line, and whether it needed a change) under "Readers" in your report. A broken reader you cannot fix within the brief is a correctness concern, never an observation.'
+const READERS_REVIEW = 'Readers: for each shape, format, key, name or file text the diff changes, check that its readers elsewhere in the repo still match (the implementer report lists those it found; git grep for the key, name or literal to find any it missed). A reader the change breaks is a finding at its real severity, with its failure path.'
 const reqText = () => (REQ_DOC ? `the requirements doc "${REQ_DOC}"${A.ids ? ` for IDs ${A.ids}` : ''}` : '')
 const findingsText = (fs) => fs.map((f) => `- [${f.id}] ${f.severity.toUpperCase()} ${f.file}${f.line ? ':' + f.line : ''}: ${f.summary}${f.fix ? ' Fix: ' + f.fix : ''}${f.lastVerdict ? ` (last re-review: ${f.lastVerdict})` : ''}`).join('\n')
 const ticket = A.ticket ? ` (${A.ticket})` : ''
@@ -760,6 +786,26 @@ function rulingsText() {
 }
 
 // ---------- ledger + return ----------
+// Deferred minors by kind, review findings first and observations last, so a manager scanning twenty
+// lines reads the review's own minors first (centimanus#83). Stable within a kind.
+const DEFER_KINDS = [
+  ['review minor', /^critic:/],
+  ['review minor', /^spec:/],
+  ['review minor', /^quality:/],
+  ['review minor', /^r\d+:/],
+  ['out of scope', /^r\d+ out of scope:/],
+  ['observation', /./],
+]
+const deferKind = (m) => DEFER_KINDS.findIndex(([, re]) => re.test(m))
+const deferredSorted = () => state.deferredMinors.map((m, i) => [deferKind(m), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2])
+function deferredCounts(list) {
+  const n = new Map()
+  for (const m of list) {
+    const k = DEFER_KINDS[deferKind(m)][0]
+    n.set(k, (n.get(k) || 0) + 1)
+  }
+  return [...n].map(([k, c]) => `${c} ${k}${c === 1 ? '' : 's'}`).join(', ')
+}
 // Ruling line format: "- Task N: Ruling: <what> {U+2014} <decision>: <why> {U+2014} <cost if wrong>".
 function ledgerLines(result) {
   const out = []
@@ -769,7 +815,9 @@ function ledgerLines(result) {
   for (const s of state.superseded) out.push(`- Task ${N}: Ruling superseded: ${s.item} (${s.old.decision}) by ${s.new.item} (${s.new.decision}${s.new.source === 'controller' ? ', controller' : ''}): ${s.new.reason}`)
   for (const c of state.carryForward) out.push(`- Task ${N}: carry forward: ${c}`)
   for (const l of state.roundLog) out.push(`- Task ${N}: ${l}`)
-  for (const m of state.deferredMinors) out.push(`- Task ${N}: minor (deferred): ${m}`)
+  const deferred = deferredSorted()
+  if (deferred.length) out.push(`- Task ${N}: deferred: ${deferred.length} (${deferredCounts(deferred)}); none critical or important`)
+  for (const m of deferred) out.push(`- Task ${N}: minor (deferred): ${m}`)
   for (const a of state.controllerActions) out.push(`- Task ${N}: developer action: ${a.id} (ruled ${a.ruling}): ${a.reason}`)
   const ag = `; ${agentsUsed} agent${agentsUsed === 1 ? '' : 's'}, budget ${BUDGET}`
   if (result.skipped) out.push(`- Task ${N}: complete (${result.skipped}${ag})`)
@@ -807,7 +855,7 @@ function build(status, extra) {
       rulings: inForce(),
       supersededRulings: state.superseded,
       carryForward: state.carryForward,
-      deferredMinors: state.deferredMinors,
+      deferredMinors: deferredSorted(),
       parked: state.parked,
       controllerActions: state.controllerActions,
       questions: state.questions,
@@ -1165,7 +1213,8 @@ async function runReReview(findings, gateFindings, label, roundBase, headNow, r)
       diffStep(roundBase, headNow, join(scratch(label), 'fix.diff'), REREVIEW_SCOPE),
       READONLY,
       'Tests: the fixer appended RED/GREEN evidence. Confirm it names the covering tests and shows output; do not re-run the suite; a focused test only for a named doubt.',
-      'Scope: verdict every finding (ADDRESSED only when the specific defect no longer exists; "attempted" is NOT ADDRESSED), with file:line evidence. List anything the fix itself broke as newFindings (severity by the usual rubric; planMandated false; contestsRuling set when it contradicts a ruling in force). Issues entirely outside the fix diff go in outOfScope; they do not block.',
+      'Scope: verdict every finding (ADDRESSED only when the specific defect no longer exists; "attempted" is NOT ADDRESSED), with file:line evidence. List anything the fix itself broke as newFindings (severity by the usual rubric; planMandated false; contestsRuling set when it contradicts a ruling in force). Issues entirely outside the fix diff go in outOfScope, each with its severity, origin and fix: a minor one is deferred; a critical or important one is fixed in the next round when its origin is task or branch, and goes to the controller when it is older.',
+      originText(headNow),
       `Write your full re-review to ${out}: Finding Verdicts, New Breakage in the Fix Diff, Out-of-Scope Observations, Verdict. No preamble.`,
       HOUSE,
       'Return one verdict per finding id, exactly as given.',
@@ -1255,9 +1304,10 @@ const implPrompt = [
   '',
   'Stop and report BLOCKED or NEEDS_CONTEXT (with specific questions) when the task needs an architectural decision the brief does not make, when you are unsure your approach is right, or when you keep reading files without progress. Bad work is worse than no work.',
   'Concerns: kind planVsSpec when the brief conflicts with the spec or requirements; kind correctness when you doubt your result is right; kind observation for anything else worth noting. A planVsSpec or correctness concern goes to a ruler before review.',
+  READERS_IMPL,
   '',
   'Before reporting, self-review your diff: completeness against the brief, names, YAGNI, existing patterns, tests that verify behaviour, pristine test output. Fix what you find.',
-  `Write your full report to ${A.reportPath}: what you implemented, files changed, TDD evidence (RED: command, failing output, why expected; GREEN: command, passing output), the results of ${CMDS}, self-review findings, concerns.`,
+  `Write your full report to ${A.reportPath}: what you implemented, files changed, readers checked, TDD evidence (RED: command, failing output, why expected; GREEN: command, passing output), the results of ${CMDS}, self-review findings, concerns.`,
   'Return: status, commits (full sha + subject), head (git rev-parse HEAD), a one-line test summary, concerns, questions.',
 ].filter(Boolean).join('\n')
 // The implementer, its precondition retry and its continuation. Returns { impl } or { stop }.
@@ -1469,14 +1519,16 @@ const reviewPrompt = [
   READONLY,
   TESTS_RULE,
   CALIBRATION,
+  originText(reviewHead),
   `cannotVerify: requirements you cannot verify from the diff alone, each with the check to run. Do not broaden your search to settle them. The gate independently runs ${CMDS} on this same head: never list those checks, tests, coverage or the report's test counts as cannotVerify.`,
   HOUSE,
   '',
   ...SPEC_CHECKS,
   QUALITY_CHECKS,
+  READERS_REVIEW,
   `Critic lens: read the whole diff adversarially; assume something is wrong and try to find it. Focus: ${focusParts.join('; ')}. Report only real defects with a concrete failure path; say how it fails.`,
   'Tag every finding and every cannotVerify item with kind: spec (spec compliance: requirements, IDs, fixtures, RED evidence), kind: quality (code quality) or kind: critic (a defect the critic lens found, with its failure path). Use S1, Q1 and C1 style ids.',
-  'Minor findings never start a fix round: they are deferred to the controller. Spend your effort on critical and important defects.',
+  'Minor findings never start a fix round: they are deferred to the controller. Spend your effort on critical and important defects. A critical or important finding with origin task or branch is fixed in this task; one with origin older goes to the controller.',
   `Write your full review to ${REVIEW_FILE}: Spec Compliance (verdict, file:line per finding, per-ID verdicts), Code Quality and Critic (Strengths; Issues by severity with file:line, failure path, how to fix), Cannot verify, Assessment. No preamble.`,
   'verdict: pass only with no critical or important finding of any kind.',
 ].filter(Boolean).join('\n')
@@ -1500,6 +1552,14 @@ open = []
 const toRule = []
 const cannotVerify = []
 const where = (f) => `${f.file}${f.line ? ':' + f.line : ''}`
+// A critical or important defect older than the wave base is the controller's, never a deferred
+// minor and never this task's fixer's (centimanus#83). One the branch caused stays open here.
+function parkOlder(g) {
+  if (g.origin !== 'older') return false
+  log(`origin: ${g.id} (${g.severity}) predates the wave base ${String(WAVE_BASE).slice(0, 7)}; parked for the controller`)
+  state.parked.push(g)
+  return true
+}
 log(`review: ${review.verdict}, ${review.findings.length} finding(s), ${review.cannotVerify.length} cannot-verify`)
 for (const f of review.findings) {
   const g = Object.assign({}, f, { id: `${f.kind}:${f.id}` })
@@ -1509,6 +1569,7 @@ for (const f of review.findings) {
   else if (CONTROLLER.has(g.id)) toRule.push({ id: g.id, kind: 'finding with a controller decision', severity: g.severity, text, finding: g })
   else if (g.severity === 'minor') state.deferredMinors.push(`${g.id} ${where(g)} ${g.summary}`)
   else if (g.planMandated) toRule.push({ id: g.id, kind: 'plan-mandated finding', severity: g.severity, text, finding: g })
+  else if (parkOlder(g)) continue
   else open.push(g)
 }
 const cvCount = {}
@@ -1728,9 +1789,13 @@ while (!gatePassed) {
           log(`fix: ${g.id} contests ruling ${g.contestsRuling}; parked for the controller, not sent to the fixer`)
           state.parked.push(g)
         } else if (g.severity === 'minor') state.deferredMinors.push(`${g.id} ${where(g)} ${g.summary}`)
-        else next.push(g)
+        else if (!parkOlder(g)) next.push(g)
       })
-      for (const o of rr.outOfScope) state.deferredMinors.push(`r${r} out of scope: ${o}`)
+      rr.outOfScope.forEach((o, k) => {
+        const g = Object.assign({ planMandated: false, contestsRuling: '' }, o, { id: `r${r}:O${k + 1}` })
+        if (g.severity === 'minor') state.deferredMinors.push(`r${r} out of scope: ${where(g)} ${g.summary}`)
+        else if (!parkOlder(g)) next.push(g)
+      })
     }
     // A gate-weakening hit is a review matter: it makes the next round non-mechanical.
     next.push(...guardFindings(guardHits, `progress-r${r}`))

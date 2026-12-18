@@ -4,6 +4,19 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.9] 2026-12-17: a break the branch caused is never a deferred minor
+
+### Fixed
+
+- sdd: a task's reviewer saw that a deploy script no longer read the shape an earlier task in the same wave had changed, wrote it up as "already broken at the base" in prose, and only a minor reached `deferredMinors` (centimanus#83). Every finding now has an `origin`: `task`, `branch` (changed since the wave's base, outside this task's diff) or `older` (before the wave). A critical or important finding with origin `task` or `branch` is fixed in this task wherever the file is; one that is `older` is parked for the controller; only a minor is deferred. The reviewer is told that a defect breaking a deploy, build or data path is critical or important wherever its cause lies and is never left only in the review file's prose.
+- sdd: the re-review's out-of-scope items carry a severity, an origin and a fix and follow the same rule, instead of all going to `deferredMinors`.
+
+### Added
+
+- sdd-wave passes its base to each task as `waveBase` (sdd-task args; a task run alone uses its own base). A task entry may not set it.
+- sdd: the implementer searches the repo for readers of any shape, key, name or file text it changes, updates the ones it breaks and lists them in its report; a broken reader it cannot fix is a correctness concern. The reviewer checks those readers. The same wave also minified a file a CI script text-matched.
+- sdd: `deferredMinors` (still strings) is ordered by kind: review minors, then out-of-scope items, then observations. The ledger gives a count line by kind before them.
+
 ## [1.7.8] 2026-12-15: leftovers from the 1.7.7 review
 
 ### Fixed
