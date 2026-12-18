@@ -154,6 +154,20 @@ describe('changedFiles and the command', () => {
     assert.deepEqual(changedFiles(repo, 'HEAD'), ['tare/hooks/features/a/state.ts', 'tare/hooks/features/zzz/x.ts', 'tare/tests/c/fresh.test.ts'])
   })
 
+  test('a version bump alone in catalog.ts or plugin.json is not a change; anything else in them is', () => {
+    write(repo, 'tare/hooks/catalog.ts', "export const VERSION = '1.0.0'\nexport const CATALOG = []\n")
+    write(repo, 'tare/.claude-plugin/plugin.json', '{\n  "name": "t",\n  "version": "1.0.0"\n}\n')
+    git('add', 'tare/hooks/catalog.ts', 'tare/.claude-plugin/plugin.json')
+    git('commit', '-q', '-m', 'versions')
+    write(repo, 'tare/hooks/catalog.ts', "export const VERSION = '1.0.1'\nexport const CATALOG = []\n")
+    write(repo, 'tare/.claude-plugin/plugin.json', '{\n  "name": "t",\n  "version": "1.0.1"\n}\n')
+    assert.ok(!changedFiles(repo, 'HEAD').some(f => f === 'tare/hooks/catalog.ts' || f === 'tare/.claude-plugin/plugin.json'))
+    write(repo, 'tare/hooks/catalog.ts', "export const VERSION = '1.0.1'\nexport const CATALOG = [1]\n")
+    write(repo, 'tare/.claude-plugin/plugin.json', '{\n  "name": "u",\n  "version": "1.0.1"\n}\n')
+    assert.ok(['tare/.claude-plugin/plugin.json', 'tare/hooks/catalog.ts'].every(f => changedFiles(repo, 'HEAD').includes(f)))
+    git('checkout', '--', 'tare/hooks/catalog.ts', 'tare/.claude-plugin/plugin.json')
+  })
+
   test('--list prints the selection and why, and runs nothing', () => {
     const r = spawnSync(process.execPath, [script, '--list', '--base', 'HEAD'], { cwd: repo, encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr)

@@ -16,6 +16,7 @@
 //     imports it, through the whole graph (every test, if none does); register, catalog, levels, plugin.json, tsconfig.json and
 //     hooks.json are loaded by the engine, not imported by tests, and select every test;
 //   - tare/skills and tare/sdd select the tests of the fleet skills and sdd.
+//   - a diff of tare/hooks/catalog.ts or plugin.json that only changes the version line is no change (a release bump).
 // The tests run on a copy of tare/ with the other test files deleted, so the working tree is left as it is.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -186,8 +187,18 @@ export function baseCommit(root, ref) {
 }
 
 // Repo-relative posix paths: the diff against `base` (committed and in the working tree, renames as delete plus add) and untracked files.
+// A release bump touches the version in these two files, and both are read by the engine (a change to them selects every test).
+// A diff of only the version line is not a change.
+const VERSION_LINES = { 'tare/hooks/catalog.ts': /^export const VERSION = /, 'tare/.claude-plugin/plugin.json': /^\s*"version":/ }
+
+function isVersionOnly(root, base, file) {
+  const edits = lines(git(root, 'diff', '-U0', '--no-renames', base, '--', file)).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l))
+
+  return edits.length > 0 && edits.every(l => VERSION_LINES[file].test(l.slice(1).trimStart()) || VERSION_LINES[file].test(l.slice(1)))
+}
+
 export function changedFiles(root, base) {
-  const tracked = lines(git(root, 'diff', '--name-only', '--no-renames', base))
+  const tracked = lines(git(root, 'diff', '--name-only', '--no-renames', base)).filter(f => !(f in VERSION_LINES && isVersionOnly(root, base, f)))
   const untracked = lines(git(root, 'ls-files', '--others', '--exclude-standard'))
   return [...new Set([...tracked, ...untracked])].sort()
 }
