@@ -133,32 +133,59 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
   return alerts
 }
 
-/** Compacts the main thread and says how it went in a toast: `Compacted.` or `Compact refused: <why>` (#29: a refusal
- * used to show nothing, so the button looked dead). Never throws.
- *
- * Where the engine rejects a plugin's compaction outright (the desktop app is an SDK session, where compaction runs only
- * as a /compact prompt; or a turn is running), it sends `/compact` as if typed, which the engine queues until idle. A
- * hook's veto (`skip`) stands: that is a refusal, not a missing door. */
-export async function compactNow($: Engine, what: string): Promise<void> {
-  const tried = await $.session.compact().then(
-    done => ({ why: 'skip' in done && done.skip !== undefined ? done.skip : undefined, rejected: false }),
-    err => ({ why: String(err), rejected: true }),
-  )
-  let said = tried.why === undefined ? 'Compacted.' : `Compact refused: ${tried.why}`
-  if (tried.rejected) {
-    log($, S.ctx, `${what}: ${tried.why}; sending /compact instead`)
-    const ran = await $.command.run({ command: 'compact', args: '' }).then(
-      () => undefined,
-      err => String(err),
-    )
-    said = ran === undefined ? 'Compacting: sent /compact.' : `Compact refused: ${ran}`
-  }
-  if (said !== 'Compacted.' && said !== 'Compacting: sent /compact.') log($, S.ctx, `${what}: ${said}`)
+/** Compactions this plugin asked for that the engine has not run yet: `/compact` is queued, and runs at idle. */
+const asked = new Set<{ what: string }>()
+
+/** An ask nobody compacted for in this long is dropped, so a typed /compact later does not toast for an old press. */
+const ASK_EXPIRES_MS = 10 * 60_000
+
+async function say($: Engine, text: string): Promise<void> {
   try {
-    await $.ui.toast(said)
+    await $.ui.toast(text)
   } catch {
-    // no toast to show it in: the log line above has the reason
+    // no toast to show it in: the log line has the reason
   }
+}
+
+/** The usage-meter's session.compact hook reports a main-thread compaction here (`skip` is a hook's veto). Every ask
+ * still waiting is answered once, `Compacted.` or `Compact refused: <why>`; with none waiting (a typed /compact) nothing is said. */
+export async function sawCompaction($: Engine, skip: string | undefined): Promise<void> {
+  if (asked.size === 0) return
+  const waiting = [...asked]
+  asked.clear()
+  const said = skip === undefined ? 'Compacted.' : `Compact refused: ${skip}`
+  for (const a of waiting) if (skip !== undefined) log($, S.ctx, `${a.what}: ${said}`)
+  await say($, said)
+}
+
+/** Sends `/compact` as if typed and says how it went in a toast: `Compacted.` or `Compact refused: <why>` (#29: a
+ * refusal used to show nothing, so the button looked dead). Never throws.
+ *
+ * `$.session.compact()` is not the same compaction: the engine runs it with trigger `plugin` (a typed /compact is
+ * `manual`), passes it no instructions, and refuses it in the desktop app (an SDK session) and while a turn runs. A queued
+ * `/compact` waits for idle, takes the same road as a typed one, and a hook's veto (`skip`) stands.
+ *
+ * `$.command.run` settles when the command is queued, not when it has run. So this returns once it is queued, with the
+ * ask left waiting: the session.compact hook (`sawCompaction`) says how the compaction went when it runs. Only a
+ * rejection of the queueing is toasted here. An ask no compaction answers within ten minutes is dropped. */
+export async function compactNow($: Engine, what: string): Promise<void> {
+  const mine = { what }
+  asked.add(mine)
+  const ran = await $.command.run({ command: 'compact', args: '' }).then(
+    () => undefined,
+    err => String(err),
+  )
+  if (ran !== undefined) {
+    if (asked.delete(mine)) {
+      const said = `Compact refused: ${ran}`
+      log($, S.ctx, `${what}: ${said}`)
+      await say($, said)
+    }
+    return
+  }
+  if (!asked.has(mine)) return // the compaction already ran and said so
+  await say($, 'Sent /compact.')
+  $.clock.after(ASK_EXPIRES_MS, () => void asked.delete(mine))
 }
 
 export async function evaluateAlerts($: Engine, now: number): Promise<void> {
