@@ -7,7 +7,7 @@ import { evaluateAlerts } from './band'
 import { keeperOf } from './cache'
 import { readHold } from './disk'
 import { statusEtas } from './forecast'
-import { statusText, ttlMs } from './format'
+import { mainContext, statusParts, ttlMs } from './format'
 import { cacheAtOf, keeperTick } from './keeper'
 import { monthKey } from './ledger'
 import { PANE, S, WASTE_PANE, ttl } from './live'
@@ -20,23 +20,27 @@ const monthAtom = atom({ plugin: 'tare', key: 'month' } as const, null as State[
 
 export async function showStatus($: Engine, now: number): Promise<void> {
   const l = await read($, ledgerAtom)
-  if (l === null) return status($, S.ctx, undefined)
+  if (l === null) {
+    status($, S.ctx, undefined, 'limits')
+    return status($, S.ctx, undefined)
+  }
   const t = ttl()
   const month = await read($, monthAtom)
-  status(
-    $,
-    S.ctx,
-    statusText({
-      ledger: l,
-      month,
-      monthKey: monthKey(now, S.tzOffset),
-      budget: S.cfg.budget,
-      isWorking: S.isWorking,
-      isKept: keeperOf(l).nextAt !== undefined || (await read($, holdAtom))?.hold === 'warm',
-      ...(t === undefined || cacheAtOf(l) === undefined ? {} : { cacheLeftMs: (cacheAtOf(l) ?? 0) + ttlMs(t) - now }),
-      ...(S.cfg.forecast ? { etas: statusEtas(l, month, now, S.tzOffset) } : {}),
-    }),
-  )
+  const parts = statusParts({
+    // The band (its gauge and words) says the context whenever there is one to say (restTree in band.tsx).
+    hasBand: (mainContext(l) ?? 0) > 0,
+    ledger: l,
+    month,
+    monthKey: monthKey(now, S.tzOffset),
+    budget: S.cfg.budget,
+    isWorking: S.isWorking,
+    isKept: keeperOf(l).nextAt !== undefined || (await read($, holdAtom))?.hold === 'warm',
+    ...(t === undefined || cacheAtOf(l) === undefined ? {} : { cacheLeftMs: (cacheAtOf(l) ?? 0) + ttlMs(t) - now }),
+    ...(S.cfg.forecast ? { etas: statusEtas(l, month, now, S.tzOffset) } : {}),
+  })
+  // The limits lead the whole entry and the rest follows the repo's (shared/status.ts); the band shows the context.
+  status($, S.ctx, parts.limits, 'limits')
+  status($, S.ctx, parts.rest)
 }
 
 export async function tick($: Engine): Promise<void> {

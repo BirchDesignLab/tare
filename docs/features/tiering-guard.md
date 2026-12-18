@@ -14,7 +14,7 @@
 
 | Surface | What it shows |
 |---|---|
-| Status segment | Its part of Tare's one status entry: `agents haiku 3 · sonnet 1 · 2 routed · 1 defaulted` |
+| Status segment | Its part of Tare's one status entry: `haiku×3 · sonnet×1 · 2 routed · 1 defaulted` |
 | Toast at launch | Where a dispatch with no model went: `find loader: haiku (lookup)` |
 | Agent row | A routed agent's description says how it was classified: `review the diff [research: sonnet medium]`. When its report lands, the row shows the report's weight: `report 2.4k` |
 | Effort dialog | A fan-out at xhigh or max asks first: `10 agents × ~46k cold prefix ≈ $2.30 on opus` |

@@ -1,27 +1,33 @@
 // One status entry for the whole plugin. The engine keeps one status line per plugin ($.ui.status: "One per plugin;
 // undefined removes it"), so tare composes it: each feature sets a segment of its own (usage-meter, lean-gate, tiering-guard, radar,
 // inbox-batcher); the composer joins the segments in STATUS_RANK order
-// and sets the plugin's one entry. A segment is the text the feature passes, unchanged.
+// and sets the plugin's one entry. A segment is the text the feature passes, unchanged. A feature may set more than one
+// segment, each a named slot (`usage-meter/limits`), when what it says belongs in two places in the order.
 
 import type { EngineInterface } from 'claude-code'
 
 export const SEPARATOR = ' · '
 
 /**
- * The segments' fixed order, most important first: the desktop footer cuts a long entry at its right end, and past
- * MAX_CHARS the composer drops from the right, so what a person acts on leads.
- *   usage-meter    context, cost and the cache countdown: the line that says hand off or keep warm now
- *   radar          git, the PR and CI: news that changes while you wait
- *   inbox-batcher  messages held for a manager
- *   tiering-guard  the session's agent mix: a summary
- *   lean-gate      how much is kept out: set at the start, rarely changes
+ * The segments' fixed order, most important first: the desktop footer cuts a long entry at its right end (side by
+ * side, a pane shows about 60 characters), and past MAX_CHARS the composer drops from the right, so what a person
+ * acts on leads.
+ *   usage-meter/limits  the shared 5h and 7d limits: one number for every session on the account
+ *   radar/state         dirty files, conflicts, the PR and CI: news that changes while you wait
+ *   radar               the branch
+ *   usage-meter         per call, session, month, the cache countdown (the context too, when the band is not showing it)
+ *   inbox-batcher       messages held for a manager
+ *   tiering-guard       the session's agent mix: a summary
+ *   lean-gate           how much is kept out: set at the start, rarely changes
  * Features not named here follow in catalog order.
  */
-export const STATUS_RANK: readonly string[] = ['usage-meter', 'radar', 'inbox-batcher', 'tiering-guard', 'lean-gate']
+export const STATUS_RANK: readonly string[] = ['usage-meter/limits', 'radar/state', 'radar', 'usage-meter', 'inbox-batcher', 'tiering-guard', 'lean-gate']
 
-/** The composer's order for these features (catalog order): STATUS_RANK first, the rest after as given. */
+const featureOf = (key: string): string => key.split('/')[0] ?? key
+
+/** The composer's order for these features (catalog order): STATUS_RANK first (a slot only when its feature is on), the rest after as given. */
 export const statusOrder = (catalogOrder: readonly string[]): string[] => [
-  ...STATUS_RANK.filter(name => catalogOrder.includes(name)),
+  ...STATUS_RANK.filter(key => catalogOrder.includes(featureOf(key))),
   ...catalogOrder.filter(name => !STATUS_RANK.includes(name)),
 ]
 /**
@@ -95,11 +101,13 @@ export const resetStatus = (featureOrder: readonly string[], maxChars: number = 
 
 /**
  * In place of `$.ui.status(text)`: sets the calling feature's segment (undefined or blank clears it) and the
- * plugin's one entry to the composed line, when that line changed. Pass the feature's ctx as `who`.
+ * plugin's one entry to the composed line, when that line changed. Pass the feature's ctx as `who`. `slot` names one
+ * of the feature's other segments (`status($, ctx, text, 'limits')`), placed where STATUS_RANK puts `feature/slot`.
  */
-export function status($: Pick<EngineInterface, 'ui'>, who: { readonly feature: string }, text: string | undefined): void {
-  if (text === undefined || text.trim() === '') parts.delete(who.feature)
-  else parts.set(who.feature, text)
+export function status($: Pick<EngineInterface, 'ui'>, who: { readonly feature: string }, text: string | undefined, slot?: string): void {
+  const key = slot === undefined ? who.feature : `${who.feature}/${slot}`
+  if (text === undefined || text.trim() === '') parts.delete(key)
+  else parts.set(key, text)
   const line = compose(parts, order, max)
   if (hasSet && line === last) return
   hasSet = true

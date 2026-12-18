@@ -127,8 +127,8 @@ describe('policy', () => {
 
   test('the status text shows the mix in tier order', solo('tiering-guard'), () => {
     expect(statusText({ models: {}, defaulted: 0, refused: 0 })).toBeUndefined()
-    expect(statusText({ models: { opus: 1, haiku: 3 }, defaulted: 2, refused: 1 })).toBe('agents haiku 3 · opus 1 · 2 defaulted · 1 refused')
-    expect(statusText({ models: { sonnet: 2 }, defaulted: 0, routed: 2, refused: 0 })).toBe('agents sonnet 2 · 2 routed')
+    expect(statusText({ models: { opus: 1, haiku: 3 }, defaulted: 2, refused: 1 })).toBe('haiku×3 · opus×1 · 2 defaulted · 1 refused')
+    expect(statusText({ models: { sonnet: 2 }, defaulted: 0, routed: 2, refused: 0 })).toBe('sonnet×2 · 2 routed')
   })
 })
 
@@ -247,7 +247,7 @@ test('a spawn with no model runs on its default and the status counts it', solo(
   expect(r.model).toBe('haiku')
   await $.agent.spawn({ ...SPAWN, subagentType: 'general-purpose', model: 'opus' })
   expect(w.spawned).toEqual(['haiku', 'opus'])
-  expect(w.statuses.at(-1)).toBe('agents haiku 1 · opus 1 · 1 defaulted')
+  expect(w.statuses.at(-1)).toBe('haiku×1 · opus×1 · 1 defaulted')
 })
 
 test('refuse mode and blockFable deny the spawn', solo('tiering-guard', { noModel: 'refuse', blockFable: true }), async ($, on) => {
@@ -342,7 +342,7 @@ test('the router: the classification picks model and effort, shows in the descri
   kind = 'nonsense'
   await $.agent.spawn({ ...SPAWN, subagentType: 'Explore', tool_use_id: 'tu3' })
   expect(w.spawned.at(-1)).toBe('haiku')
-  expect(w.statuses.at(-1)).toBe('agents haiku 1 · sonnet 1 · opus 1 · 2 routed · 1 defaulted')
+  expect(w.statuses.at(-1)).toBe('haiku×1 · sonnet×1 · opus×1 · 2 routed · 1 defaulted')
 
   expect(w.toasts.at(-1)).toBe('find loader: haiku (type default)')
 

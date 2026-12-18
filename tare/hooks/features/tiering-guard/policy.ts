@@ -169,13 +169,13 @@ export const refusedOne = (mix: Mix): Mix => ({ ...mix, refused: mix.refused + 1
 const ORDER = ['haiku', 'sonnet', 'opus', 'fable']
 const rank = (m: string): number => (ORDER.indexOf(m) + 1 || 99)
 
-/** `agents haiku 3 · sonnet 1 · 2 routed · 1 defaulted · 1 refused`; undefined before the session's first dispatch. */
+/** `haiku×3 · sonnet×1 · 2 routed · 1 defaulted · 1 refused` (`agents 2 refused` when no model was named); undefined before the session's first dispatch. */
 export const statusText = (mix: Mix): string | undefined => {
   const models = Object.entries(mix.models).sort(([a], [b]) => rank(a) - rank(b))
   if (models.length === 0 && mix.refused === 0) return undefined
-  const parts = models.map(([m, n]) => `${m} ${n}`)
+  const parts = models.map(([m, n]) => `${m}×${n}`)
   if ((mix.routed ?? 0) > 0) parts.push(`${mix.routed} routed`)
   if (mix.defaulted > 0) parts.push(`${mix.defaulted} defaulted`)
   if (mix.refused > 0) parts.push(`${mix.refused} refused`)
-  return `agents ${parts.join(' · ')}`
+  return `${models.length === 0 ? 'agents ' : ''}${parts.join(' · ')}`
 }

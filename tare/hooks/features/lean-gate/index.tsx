@@ -413,7 +413,7 @@ const statusOf = (view: GateView): string | undefined =>
       ? `${view.offCount} off · prompt trimmed from next session`
       : view.offChars + view.trimmedChars === 0
         ? `${view.offCount} off`
-        : `${view.offCount} off · ~${tokens(view.offChars + view.trimmedChars)} tok kept out`
+        : `${view.offCount} off · ${tokens(view.offChars + view.trimmedChars)} kept`
 
 /** The one-time toast naming what lean-gate hid that it never named before, and how to turn it on. */
 const hiddenTip = (rows: readonly GroupRow[]): string => {

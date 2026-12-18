@@ -367,8 +367,9 @@ export async function restTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   const { Box, Button, Text } = els
   const words = restText(ctx, calls)
   let gauge
+  const isDesktop = e.surface !== 'terminal' && 'Svg' in els
   // The terminal draws no Svg: its gauge is Text.
-  if (e.surface !== 'terminal' && 'Svg' in els) {
+  if (isDesktop) {
     const { Svg } = els
     // The showing look's own gauge (a hairline, posterized bands, a dial), else the shared ruler in the look's colors.
     const own = await themeGauge($, { ...(await lookState($)), ctx, calls: pips })
@@ -390,7 +391,8 @@ export async function restTree($: Engine, e: RenderInput<'AbovePrompt'>) {
     <Box flexDirection="row" gap={1}>
       {gauge}
       <Text wrap="wrap">{words}</Text>
-      <Button key="meter" label="Meter" plain dimColor onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))} />
+      {/* The desktop's panes sit side by side, 490 px wide: the label wrapped onto a row of its own. There /meter and "What did this cost?" open the Meter. */}
+      {!isDesktop && <Button key="meter" label="Meter" plain dimColor onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))} />}
     </Box>
   )
 }

@@ -632,7 +632,7 @@ test('PR found, pipeline running, pipeline failed: the model is told and an idle
     'az repos pr policy',
     'az devops invoke --area',
   ])
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 2 dirty · PR #7 checks 0/1 0m')
+  expect(w.statuses.at(-1)).toBe('2 dirty · PR #7 checks 0/1 0m · feat/x +2 -1')
   expect((await $.command.run(radarCmd)).text).toContain('az on as Dana Rivera (Azure DevOps contoso/Fabrikam Web)')
   await $.command.run({ ...radarCmd, args: 'watch' })
 
@@ -649,7 +649,7 @@ test('PR found, pipeline running, pipeline failed: the model is told and an idle
   expect(w.submits).toHaveLength(1)
   expect(w.submits[0]).toContain(`radar: CI on PR #7 (feat/x at c81aad2) finished: 1 failed (CI build). First failure: ${RESULTS}311.`)
   expect(w.notifies[0]).toContain('CI on PR #7')
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 2 dirty · PR #7 checks 1/1 · 1 failed')
+  expect(w.statuses.at(-1)).toBe('2 dirty · PR #7 checks 1/1 · 1 failed · feat/x +2 -1')
   // Azure reads no more often than every 60 seconds while something runs.
   const reads = w.argvs.filter(a => head(a) === 'az repos pr list').length
   expect(reads).toBeLessThanOrEqual(10)
@@ -687,7 +687,7 @@ test('a PR that leaves the active list is read once by id: merged', solo('radar'
   expect(w.argvs.some(a => head(a) === 'az repos pr show')).toBe(true)
   const r = await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(r.context?.join(' ')).toContain('PR #7 was merged.')
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 2 dirty · PR #7 merged')
+  expect(w.statuses.at(-1)).toBe('2 dirty · PR #7 merged · feat/x +2 -1')
 })
 
 test('provider azure, no PR: pipeline runs on HEAD are watched, and the model’s plain az polls are answered in place', solo('radar', { provider: 'azure' }), async ($, on) => {
@@ -697,7 +697,7 @@ test('provider azure, no PR: pipeline runs on HEAD are watched, and the model’
   await $.session.start(START)
   await clock.advance(5_000)
   expect(w.argvs.some(a => a[0] === 'gh')).toBe(false)
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 2 dirty · CI running 0m')
+  expect(w.statuses.at(-1)).toBe('2 dirty · CI running 0m · feat/x +2 -1')
 
   const runs = await $.tool.call({ tool: 'Bash', command: 'az pipelines runs list --branch feat/x' })
   expect((runs.result as { stdout: string }).stdout).toBe(j([build(311, 'inProgress', null), build(309, 'completed', 'failed', OLD)]))
@@ -744,7 +744,7 @@ test('az missing: az.cmd is tried, then git only, and /radar says why', solo('ra
   await $.session.start(START)
   await clock.advance(3 * 60_000)
   expect(w.argvs.filter(a => a[0] === 'az' || a[0] === 'az.cmd').map(a => a[0])).toEqual(['az', 'az.cmd'])
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 2 dirty')
+  expect(w.statuses.at(-1)).toBe('2 dirty · feat/x +2 -1')
   expect((await $.command.run(radarCmd)).text).toContain('az off (az not found): git only')
 })
 

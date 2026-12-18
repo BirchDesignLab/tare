@@ -159,6 +159,11 @@ describe('the status string', () => {
     expect(statusText(glance(332_000))).toStartWith('332k ctx ▲ line · $0.11/call')
   })
 
+  test('the band shows the context, so the status leaves it out, ▲ line too', () => {
+    expect(statusText({ ...glance(214_000), hasBand: true })).toBe('$0.11/call · session $3.80 · cache 52m')
+    expect(statusText({ ...glance(332_000), hasBand: true })).toBe('$0.11/call · session $3.80 · cache 52m')
+  })
+
   test('the buttons use the same words everywhere: no "Let it go", no "Let go"', () => {
     expect(Object.values(ACTION_LABELS)).toEqual(['Keep warm', 'Let it cool', 'Let it cool', 'Hand off', 'Compact', 'Hide'])
   })
@@ -226,7 +231,7 @@ describe('the tool-row chip', () => {
 })
 
 describe('at rest the band is the gauge', () => {
-  test('desktop: an Svg gauge, the words with the calls to the line, Meter', solo('usage-meter'), async ($, on) => {
+  test('desktop: an Svg gauge and the words with the calls to the line, in one row', solo('usage-meter'), async ($, on) => {
     world(on)
     const clock = mock.clock(on, { now: DEC_2 })
     // nine calls of +9.5k up to 214k
@@ -239,7 +244,9 @@ describe('at rest the band is the gauge', () => {
     expect(svg?.props?.alt).toBe('Context 214k of 300k, 86k to the line')
     expect(String(svg?.props?.source)).toContain('prefers-color-scheme: dark')
     expect(String(svg?.props?.source)).not.toContain('slice')
-    expect(await ui.find({ key: 'meter' })).toBeDefined()
+    // one row, gauge and figures: no label row beneath (the Meter opens with /meter, or What did this cost?)
+    expect(await ui.find({ key: 'meter' })).toBeUndefined()
+    expect(await ui.find({ type: 'Button', label: 'Meter' })).toBeUndefined()
     await ui.unmount()
   })
 
@@ -253,6 +260,7 @@ describe('at rest the band is the gauge', () => {
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
     expect((await ui.find({ type: 'Text', text: /to the line/ }))?.text).toContain('86k to the line · ≈ 9 calls to the line')
     expect(await ui.find({ type: 'Text', text: /^█+$/ })).toBeDefined()
+    expect(await ui.find({ key: 'meter' })).toBeDefined()
     await ui.unmount()
   })
 
