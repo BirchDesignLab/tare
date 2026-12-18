@@ -16,7 +16,7 @@ rows: 17
 
 
 {err}332k{/} · 32k past the line · {btn}Hand off · $0.15{/}  {key}Compact{/}  {key}Hide{/}
-{rule}
+{dim}───────────────────────────────────────────────── cache 1h  
 ❯
-{rule}
-{dim}  332k ctx ▲ line · $0.15/call · session $4.10 · cache 1h
+{dim}───────────────────────────────────────────────── next $0.15
+{dim}  session $4.10

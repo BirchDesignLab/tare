@@ -22,19 +22,25 @@ typeMs: 24
 
 
 ███████{dim}░░░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 71k of 300k · 229k to the line · ≈ 76 calls to the line  {key}Meter{/}
-{rule}
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  
 ❯
-{rule}
-{dim}  71k ctx · $0.04/call · session $0.84 · cache 1h · feat/parser · clean · PR #41 checks 0/6 0m
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04
+{dim}  clean · PR #41 checks 0/6 0m · feat/parser · session $0.84
 
 --- 1000ms patch
-21| {dim}  71k ctx · $0.04/call · session $0.84 · cache 59m · feat/parser · clean · PR #41 checks 2/6 1m
+18| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 59m 
+20| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04
+21| {dim}  clean · PR #41 checks 2/6 1m · feat/parser · session $0.84
 
 --- 1000ms patch
-21| {dim}  71k ctx · $0.04/call · session $0.84 · cache 57m · feat/parser · clean · PR #41 checks 4/6 3m
+18| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 57m 
+20| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04
+21| {dim}  clean · PR #41 checks 4/6 3m · feat/parser · session $0.84
 
 --- 1300ms patch
-21| {dim}  71k ctx · $0.04/call · session $0.84 · cache 56m · feat/parser · clean · PR #41 checks 5/6 4m · 1 failed
+18| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 56m 
+20| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04
+21| {dim}  clean · PR #41 checks 5/6 4m · 1 failed · feat/parser · session $0.84
 
 --- 2200ms patch fade
 5| {bold}❯ radar: CI on PR #41 (feat/parser at c81aad2) finished: 1 failed (test), 5 passed. First failure:
@@ -43,17 +49,21 @@ typeMs: 24
 8| {bold}  (radar starts a turn only when CI, a review or the PR it watches changes. If the work here was waiting
 9| {bold}  on this, carry on; otherwise tell the user in a line and stop.)
 16| {dim}✻ Pondering…
-21| {dim}  71k ctx · $0.04/call · session $0.84 · feat/parser · clean · PR #41 checks 6/6 · 1 failed
+18| {rule}
+20| {rule}
+21| {dim}  clean · PR #41 checks 6/6 · 1 failed · feat/parser · session $0.84
 
 --- 1300ms patch
 11| ● Bash(gh run view --log-failed)
 12| {dim}  ⎿  FAIL test/parser.test.ts › keeps a trailing comma
 16| {dim}✻ Pondering… · 1 call · $0.04 this turn
 17| ███████{dim}░░░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 74k of 300k · 226k to the line · ≈ 75 calls to the line  {key}Meter{/}
-21| {dim}  74k ctx · $0.04/call · session $0.88 · feat/parser · clean · PR #41 checks 6/6 · 1 failed
+21| {dim}  clean · PR #41 checks 6/6 · 1 failed · feat/parser · session $0.88
 
 --- 2400ms patch
 14| ● CI fails one test: the parser drops a trailing comma on Node 20. Fixing it now.
 16|
 17| ████████{dim}░░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 76k of 300k · 224k to the line · ≈ 75 calls to the line  {key}Meter{/}
-21| {dim}  76k ctx · $0.04/call · session $0.92 · cache 1h · feat/parser · clean · PR #41 checks 6/6 · 1 failed
+18| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  
+20| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04
+21| {dim}  clean · PR #41 checks 6/6 · 1 failed · feat/parser · session $0.92

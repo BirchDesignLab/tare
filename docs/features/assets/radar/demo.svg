@@ -33,7 +33,9 @@ text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:1
 @keyframes k7{0%,9.209%{opacity:0}9.211%{opacity:1}15.787%{opacity:1}15.789%,100%{opacity:0}}.k7{animation-name:k7}
 @keyframes k8{0%,15.787%{opacity:0}15.789%{opacity:1}22.366%{opacity:1}22.368%,100%{opacity:0}}.k8{animation-name:k8}
 @keyframes k9{0%,22.366%{opacity:0}22.368%{opacity:1}30.919%{opacity:1}30.921%,100%{opacity:0}}.k9{animation-name:k9}
-@keyframes k10{0%{opacity:0}1.974%,96.053%{opacity:1}100%{opacity:0}}.k10{animation-name:k10}
+@keyframes k10{0%,30.921%{opacity:0}33.684%{opacity:1}53.945%{opacity:1}53.947%,100%{opacity:0}}.k10{animation-name:k10}
+@keyframes k11{0%{opacity:1}30.919%{opacity:1}30.921%,100%{opacity:0}}.k11{animation-name:k11}
+@keyframes k12{0%{opacity:0}1.974%,96.053%{opacity:1}100%{opacity:0}}.k12{animation-name:k12}
 @media (prefers-reduced-motion:reduce){.a{animation:none!important}.cv{display:none}}
 </style>
 <rect x="0.5" y="0.5" width="1039" height="523" rx="12" fill="#0b0906" stroke="#2e281e"/>
@@ -43,7 +45,7 @@ text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:1
 <circle cx="37" cy="17" r="5" fill="#4a4030"/>
 <circle cx="54" cy="17" r="5" fill="#4a4030"/>
 <text class="tt" x="520" y="21.5" text-anchor="middle">Claude Code · acme/app</text>
-<g class="a k10">
+<g class="a k12">
 <g><text x="22" y="64" textLength="866.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">● Pushed feat/parser and opened PR #41. radar will start a turn when CI finishes; ending here.</tspan></text></g>
 <g><text x="22" y="108" textLength="147.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">✻ Worked for 31s</tspan></text></g>
 <g class="a k0"><text x="22" y="152" textLength="903.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="bold">❯ radar: CI on PR #41 (feat/parser at c81aad2) finished: 1 failed (test), 5 passed. First failure:</tspan></text></g>
@@ -59,15 +61,22 @@ text{font-family:ui-monospace, 'SF Mono', Menlo, Consolas, monospace;font-size:1
 <g class="a h k5"><rect class="ck" x="920.8" y="402" width="56.1" height="18" rx="4"/><text x="22" y="416" textLength="949.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">███████</tspan><tspan class="dim">░░░░░░░░░░░░░░░░░░░░░░░</tspan><tspan class="err">┃</tspan><tspan class="dim">░░░░░░░░░</tspan><tspan class="plain"> 71k of 300k · 229k to the line · ≈ 76 calls to the line  </tspan><tspan class="key">Meter</tspan></text></g>
 <g class="a h k4"><rect class="ck" x="920.8" y="402" width="56.1" height="18" rx="4"/><text x="22" y="416" textLength="949.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">███████</tspan><tspan class="dim">░░░░░░░░░░░░░░░░░░░░░░░</tspan><tspan class="err">┃</tspan><tspan class="dim">░░░░░░░░░</tspan><tspan class="plain"> 74k of 300k · 226k to the line · ≈ 75 calls to the line  </tspan><tspan class="key">Meter</tspan></text></g>
 <g class="a k2"><rect class="ck" x="920.8" y="402" width="56.1" height="18" rx="4"/><text x="22" y="416" textLength="949.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">████████</tspan><tspan class="dim">░░░░░░░░░░░░░░░░░░░░░░</tspan><tspan class="err">┃</tspan><tspan class="dim">░░░░░░░░░</tspan><tspan class="plain"> 76k of 300k · 224k to the line · ≈ 75 calls to the line  </tspan><tspan class="key">Meter</tspan></text></g>
-<g><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+<g class="a h k6"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  </tspan></text></g>
+<g class="a h k7"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── cache 59m </tspan></text></g>
+<g class="a h k8"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── cache 57m </tspan></text></g>
+<g class="a h k9"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── cache 56m </tspan></text></g>
+<g class="a h k10"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+<g class="a k2"><text x="22" y="438" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  </tspan></text></g>
 <g><text x="22" y="460" textLength="9.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="plain">❯</tspan></text></g>
-<g><text x="22" y="482" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
-<g class="a h k6"><text x="22" y="504" textLength="866.9" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  71k ctx · $0.04/call · session $0.84 · cache 1h · feat/parser · clean · PR #41 checks 0/6 0m</tspan></text></g>
-<g class="a h k7"><text x="22" y="504" textLength="876.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  71k ctx · $0.04/call · session $0.84 · cache 59m · feat/parser · clean · PR #41 checks 2/6 1m</tspan></text></g>
-<g class="a h k8"><text x="22" y="504" textLength="876.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  71k ctx · $0.04/call · session $0.84 · cache 57m · feat/parser · clean · PR #41 checks 4/6 3m</tspan></text></g>
-<g class="a h k9"><text x="22" y="504" textLength="977.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  71k ctx · $0.04/call · session $0.84 · cache 56m · feat/parser · clean · PR #41 checks 5/6 4m · 1 failed</tspan></text></g>
-<g class="a h k3"><text x="22" y="504" textLength="839.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  71k ctx · $0.04/call · session $0.84 · feat/parser · clean · PR #41 checks 6/6 · 1 failed</tspan></text></g>
-<g class="a h k4"><text x="22" y="504" textLength="839.2" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  74k ctx · $0.04/call · session $0.88 · feat/parser · clean · PR #41 checks 6/6 · 1 failed</tspan></text></g>
-<g class="a k2"><text x="22" y="504" textLength="940.7" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  76k ctx · $0.04/call · session $0.92 · cache 1h · feat/parser · clean · PR #41 checks 6/6 · 1 failed</tspan></text></g>
+<g class="a h k11"><text x="22" y="482" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04</tspan></text></g>
+<g class="a h k10"><text x="22" y="482" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text></g>
+<g class="a k2"><text x="22" y="482" textLength="996" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">───────────────────────────────────────────────────────────────────────────────────────────────── next $0.04</tspan></text></g>
+<g class="a h k6"><text x="22" y="504" textLength="553.3" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 0/6 0m · feat/parser · session $0.84</tspan></text></g>
+<g class="a h k7"><text x="22" y="504" textLength="553.3" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 2/6 1m · feat/parser · session $0.84</tspan></text></g>
+<g class="a h k8"><text x="22" y="504" textLength="553.3" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 4/6 3m · feat/parser · session $0.84</tspan></text></g>
+<g class="a h k9"><text x="22" y="504" textLength="654.8" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 5/6 4m · 1 failed · feat/parser · session $0.84</tspan></text></g>
+<g class="a h k3"><text x="22" y="504" textLength="627.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 6/6 · 1 failed · feat/parser · session $0.84</tspan></text></g>
+<g class="a h k4"><text x="22" y="504" textLength="627.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 6/6 · 1 failed · feat/parser · session $0.88</tspan></text></g>
+<g class="a k2"><text x="22" y="504" textLength="627.1" lengthAdjust="spacing" xml:space="preserve"><tspan class="dim">  clean · PR #41 checks 6/6 · 1 failed · feat/parser · session $0.92</tspan></text></g>
 </g>
 </svg>

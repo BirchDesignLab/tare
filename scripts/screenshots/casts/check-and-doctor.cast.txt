@@ -42,8 +42,8 @@ rows: 30
 {pane}{bold}tare check · terminal · 4 of 45 checked · 1 wrong
 {pane}{bold}usage-meter
 {pane}✓ Status segment{right}OK  Wrong
-{pane}{dim}  the footer: context, cost, month, limits, cache; first in tare's entry; past 300k the context
-{pane}{dim}  reads ▲ line
+{pane}{dim}  the footer: limits, then session cost and month; the context and cache are the band's and
+{pane}{dim}  the clock's beside the prompt
 {pane}✓ Band at rest: the context gauge{right}OK  Wrong
 {pane}{dim}  send a prompt: the band above the prompt box is a gauge on a 0-400k scale with the 300k line
 {pane}{dim}  in red, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`; an alarm row

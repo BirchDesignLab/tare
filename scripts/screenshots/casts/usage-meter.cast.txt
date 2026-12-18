@@ -17,45 +17,49 @@ rows: 17
 
 
 █████████████████████{dim}░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 214k of 300k · 86k to the line · ≈ 9 calls to the line  {key}Meter{/}
-{rule}
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 52m 
 ❯ {type}Fix the failing parser test, then run the suite.
-{rule}
-{dim}  214k ctx · $0.11/call · session $3.80 · Dec $41.2 · 5h 38%→15:40 · cache 52m · 6 off · ~4.1k tok kept out
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.11
+{dim}  5h 38%→15:40 · session $3.80 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 700ms patch
 1| {bold}❯ Fix the failing parser test, then run the suite.
 3| {dim}✻ Pondering…
+14| {rule}
 15| ❯
-17| {dim}  214k ctx · $0.11/call · session $3.80 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
+16| {rule}
+17| {dim}  5h 38%→15:40 · session $3.80 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 1000ms patch
 3| ● Read(src/parser.ts) {dim}7.8k{/}
 4| {dim}  ⎿  Read 640 lines
 12| {dim}✻ Pondering… · 1 call · $0.11 this turn
 13| ██████████████████████{dim}░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 222k of 300k · 78k to the line · ≈ 9 calls to the line  {key}Meter{/}
-17| {dim}  222k ctx · $0.11/call · session $3.91 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
+17| {dim}  5h 38%→15:40 · session $3.91 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 1100ms patch
 5| ● Update(src/parser.ts)
 6| {dim}  ⎿  Updated src/parser.ts with 2 additions and 1 removal
 12| {dim}✻ Pondering… · 2 calls · $0.23 this turn
 13| ███████████████████████{dim}░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 226k of 300k · 74k to the line · ≈ 11 calls to the line  {key}Meter{/}
-17| {dim}  226k ctx · $0.11/call · session $4.03 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
+17| {dim}  5h 38%→15:40 · session $4.03 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 1300ms patch
 7| ● Bash(npm test)
 8| {dim}  ⎿  Tests: 48 passed, 48 total
 12| {dim}✻ Pondering… · 3 calls · $0.34 this turn
 13| ███████████████████████{dim}░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 231k of 300k · 69k to the line · ≈ 11 calls to the line  {key}Meter{/}
-17| {dim}  231k ctx · $0.11/call · session $4.14 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
+17| {dim}  5h 38%→15:40 · session $4.14 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 1200ms patch
 10| ● Fixed: the tokenizer dropped a trailing comma. All 48 tests pass.
 12| {dim}✻ Pondering… · 4 calls · $0.46 this turn
 13| ████████████████████████{dim}░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 237k of 300k · 63k to the line · ≈ 11 calls to the line  {key}Meter{/}
-17| {dim}  237k ctx · $0.11/call · session $4.26 · Dec $41.2 · 5h 38%→15:40 · 6 off · ~4.1k tok kept out
+17| {dim}  5h 38%→15:40 · session $4.26 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 2600ms patch fade
 11| {dim}usage-meter: 5 calls · $0.58
 12|
-17| {dim}  237k ctx · $0.11/call · session $4.38 · Dec $41.2 · 5h 38%→15:40 · cache 1h · 6 off · ~4.1k tok kept out
+14| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  
+16| {dim}───────────────────────────────────────────────────────────────────────────────────────────────── next $0.11
+17| {dim}  5h 38%→15:40 · session $4.38 · Dec $41.2 · 6 off · 4.1k kept

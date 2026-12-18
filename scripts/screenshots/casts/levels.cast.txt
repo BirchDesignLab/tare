@@ -16,14 +16,14 @@ typeMs: 40
 
 
 ██████{dim}░░░░░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 58k of 300k · 242k to the line · ≈ 80 calls to the line  {key}Meter{/}
-{rule}
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 52m 
 ❯ {type}/tare level flow
-{rule}
-{dim}  58k ctx · $0.04/call · session $0.99 · Dec $41.2 · 5h 16% · cache 52m · 6 off · ~4.1k tok kept out
+{dim}───────────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.04
+{dim}  5h 16% · session $0.99 · Dec $41.2 · 6 off · 4.1k kept
 
 --- 4200ms patch fade
 1| ❯ /tare level flow
 2| {dim}  ⎿  tare: level set to flow; tare reloads with it.
 13| ❯
-15| {dim}  58k ctx · $0.04/call · session $0.99 · Dec $41.2 · 5h 16% · cache 52m · feat/parser · clean · 6 off · ~4.1k tok kept out
+15| {dim}  5h 16% · clean · feat/parser · session $0.99 · Dec $41.2 · 6 off · 4.1k kept
 16| {info}  tare: now on: radar, turf, fanout, papercut, checks, shadow-undo, condense, handoff. /tare says what each does.

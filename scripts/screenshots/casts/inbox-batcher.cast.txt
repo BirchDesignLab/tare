@@ -26,10 +26,10 @@ rows: 27
 
 
 ██████████{dim}░░░░░░░░░░░░░░░░░░░░{/}{err}┃{/}{dim}░░░░░░░░░{/} 96k of 300k · 204k to the line · ≈ 68 calls to the line  {key}Meter{/}
-{rule}
+{dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 52m 
 ❯
-{rule}
-{dim}  96k ctx · $0.05/call · session $0.81 · cache 52m · main · clean · inbox batching · 6 off · ~4.1k tok kept out
+{dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.05
+{dim}  clean · main · session $0.81 · inbox batching · 6 off · 4.1k kept
 
 --- 1600ms patch
 13| ● lane-a takes T4; lane-b: key by repo and branch; lane-c: the port is taken by a stale run, kill it and
@@ -43,4 +43,6 @@ rows: 27
 
 --- 3200ms patch fade
 22| {info}2 messages held (lane-a, lane-b), digest in 7m.  {btn}Deliver now{/}
-26| {dim}  98k ctx · $0.05/call · session $0.85 · cache 1h · main · clean · inbox 2 held · digest 7m · 6 off · ~4.1k tok kept out
+23| {dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────── cache 1h  
+25| {dim}─────────────────────────────────────────────────────────────────────────────────────────────────────────────── next $0.05
+26| {dim}  clean · main · digest 7m · session $0.85 · inbox 2 held · 6 off · 4.1k kept
