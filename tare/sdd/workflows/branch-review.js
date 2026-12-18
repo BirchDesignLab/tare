@@ -51,6 +51,9 @@ export const meta = {
  * answersUnconsumed?, stopped?, stopPoint?, problem?, escalated?, questions? }.
  * Shas come only from verifyHead (Haiku: git rev-parse and git cat-file), never from a reviewer,
  * fixer or progress checker field; a reported sha that differs is logged.
+ * It reviews whatever is on base..head (a branch holds commits of many hands), so it has no foreign-commit
+ * range guard like sdd-task. Its one fix pass checks only that HEAD is the fixer's own; a stray beneath
+ * the fixer's commit shows in the fix diff the re-reviewer reads.
  *   verdict "approve" with artifactWritten (or with no artifact configured): done; commit the
  *     artifact if there is one (it records reviewedSha, so the artifact commit sits on top).
  *   verdict "approve" without artifactWritten when an artifact is configured: re-run the review;

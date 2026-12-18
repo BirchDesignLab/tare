@@ -99,10 +99,22 @@ class Git {
   constructor() {
     this.n = 0
     this.head = BASE
+    this.log = [] // every commit, oldest first: { sha, parent, subject }
   }
-  commit() {
+  commit(subject) {
+    const parent = this.head
     this.head = sha(++this.n)
-    return { sha: this.head, subject: `commit ${this.n}` }
+    const c = { sha: this.head, subject: subject || `commit ${this.n}` }
+    this.log.push({ ...c, parent })
+    return c
+  }
+  // git log --reverse --topo-order --format=%H@%P@%s <base>..HEAD, as the verify-head agent copies it.
+  // A head set by hand (not through commit) shows as one commit on the base.
+  range(base) {
+    let i = this.log.findIndex((c) => c.sha === this.head)
+    if (i < 0) return this.head === base ? '' : `${this.head}@${base}@(set by hand)\n`
+    const from = this.log.findIndex((c) => c.parent === base)
+    return this.log.slice(Math.max(from, 0), i + 1).map((c) => `${c.sha}@${c.parent}@${c.subject}\n`).join('')
   }
 }
 const itemIds = (prompt) => [...prompt.matchAll(/^- \[([^\]]+)\]/gm)].map((m) => m[1])
@@ -111,7 +123,7 @@ function responder(git, over = {}) {
   return (label, prompt, opts) => {
     const key = label in over ? label : Object.keys(over).find((k) => k.endsWith('*') && label.startsWith(k.slice(0, -1)))
     if (key) return over[key](prompt, git, opts)
-    if (/^verify-head/.test(label)) return { revParse: `${git.head}\n`, catFile: `EXISTS ${git.head}\n` }
+    if (/^verify-head/.test(label)) return { revParse: `${git.head}\n`, catFile: `EXISTS ${git.head}\n`, range: git.range(prompt.match(/log --reverse --topo-order --format=%H@%P@%s (\S+)\.\.HEAD/)?.[1] || BASE) }
     // branch-review roles
     if (/^reviewer/.test(label)) return { verdict: 'approve', reviewedSha: git.head, preconditionFailed: '', findings: [], answers: [], declined: [], artifactWritten: false }
     if (label === 're-reviewer') return { verdict: 'approve', reviewedSha: git.head, verdicts: itemIds(prompt).map((id) => ({ id, verdict: 'ADDRESSED', evidence: 'a.ts:1' })), acceptedStands: [], newFindings: [], artifactWritten: false }
@@ -379,11 +391,11 @@ scenario('implementer stop, answered: the implementer replays from cache, implem
 
 scenario('verifyHead: a fabricated head stops at precondition:verifyHead', async () => {
   const git = new Git()
-  const { res } = await run(task, baseArgs(), responder(git, { 'verify-head-impl': () => ({ revParse: 'deadbeef', catFile: 'MISSING' }) }))
+  const { res } = await run(task, baseArgs(), responder(git, { 'verify-head-impl': () => ({ revParse: 'deadbeef', catFile: 'MISSING', range: '' }) }))
   assert.equal(res.status, 'stopped')
   assert.equal(res.stopPoint, 'precondition:verifyHead')
   // a full sha that cat-file did not confirm is refused too
-  const b = await run(task, baseArgs(), responder(new Git(), { 'verify-head-impl': (p, g) => ({ revParse: g.head, catFile: 'MISSING' }) }))
+  const b = await run(task, baseArgs(), responder(new Git(), { 'verify-head-impl': (p, g) => ({ revParse: g.head, catFile: 'MISSING', range: g.range(BASE) }) }))
   assert.equal(b.res.stopPoint, 'precondition:verifyHead')
 })
 
@@ -423,6 +435,157 @@ scenario('foreign commit: a head no agent of the task reported stops at precondi
   )
   assert.equal(f.res.stopPoint, 'precondition:verifyHead')
   assert.ok(!f.labels.includes('re-review-r1'))
+})
+
+// ---------- foreign commits anywhere in the task's range (#37) ----------
+const implDone = (g, c) => ({ status: 'DONE', commits: [c], head: g.head, testSummary: 'x', concerns: [], questions: [] })
+const stopNames = (res, ...c) => {
+  assert.equal(res.status, 'stopped')
+  assert.equal(res.stopPoint, 'precondition:verifyHead')
+  for (const x of c) assert.ok(res.problem.includes(x), `${x} not in: ${res.problem}`)
+}
+const strayUnder = (p, g) => {
+  g.commit('wip from another lane') // lands before the implementer's own commit
+  return implDone(g, g.commit('feat: the widget'))
+}
+
+scenario("foreign commit under the implementer's commit: HEAD is its own, the range is not; stops naming the sha and subject", async () => {
+  const a = await run(task, baseArgs(), responder(new Git(), { implementer: strayUnder }))
+  stopNames(a.res, sha(1), 'wip from another lane', 'under')
+  assert.ok(!a.res.problem.includes('"feat: the widget"'))
+  assert.ok(!a.labels.includes('review') && !a.labels.includes('gate-0'))
+  assert.ok(a.find('verify-head-impl').prompt.includes(`log --reverse --topo-order --format=%H@%P@%s ${BASE}..HEAD`))
+})
+
+scenario("foreign commit between gate-0 and a fix round: HEAD is the fixer's own, the stop names the stray at verify-head-r1", async () => {
+  const resp = responder(new Git(), {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    'gate-0': (p, g) => {
+      g.commit('manager: tweak config') // after gate-0 started, before the fixer
+      return { ok: true, head: g.head, problems: [], guardHits: [] }
+    },
+  })
+  const a = await run(task, baseArgs(), resp)
+  stopNames(a.res, sha(2), 'manager: tweak config', "under the task's commit")
+  assert.ok(a.labels.includes('fixer-r1') && !a.labels.includes('re-review-r1') && !a.labels.includes('gate-r1'))
+})
+
+scenario("foreign commit inside a fix round, under or on top of the fixer's commit, stops at verify-head-r1", async () => {
+  for (const where of ['under', 'on top']) {
+    const resp = responder(new Git(), {
+      review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+      'fixer-r1': (p, g) => {
+        if (where === 'under') g.commit('stray')
+        const r = implDone(g, g.commit('fix: Q1'))
+        if (where === 'on top') g.commit('stray')
+        return r
+      },
+    })
+    const a = await run(task, baseArgs(), resp)
+    stopNames(a.res, 'stray')
+    assert.ok(!a.labels.includes('re-review-r1'), where)
+  }
+})
+
+scenario("foreign commit: keep adopts it as the task's own and goes on; a later round does not stop again", async () => {
+  const git = new Git()
+  const cache = new Map()
+  const resp = responder(git, {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    implementer: strayUnder,
+  })
+  const a = await run(task, baseArgs(), resp, { cache, git })
+  stopNames(a.res, sha(1))
+  const b = await run(task, baseArgs({ answers: [{ at: 'precondition:verifyHead', text: 'keep' }] }), resp, { cache, git })
+  assert.equal(b.res.status, 'complete', b.res.problem)
+  assert.ok(b.find('implementer').cached && b.find('verify-head-impl').cached && !b.find('verify-head-impl-retry').cached)
+  assert.ok(b.res.commits.some((c) => c.sha === sha(1) && /foreign, kept/.test(c.subject)), JSON.stringify(b.res.commits))
+  assert.ok(b.labels.includes('fixer-r1') && b.labels.includes('verify-head-r1') && !b.labels.includes('verify-head-r1-retry'))
+  assert.equal(b.res.head, git.head)
+})
+
+scenario('foreign commit: abort stops the task cleanly with the shas, no retry read, nothing reset', async () => {
+  const git = new Git()
+  const cache = new Map()
+  const resp = responder(git, { implementer: strayUnder })
+  const a = await run(task, baseArgs(), resp, { cache, git })
+  stopNames(a.res, sha(1))
+  const b = await run(task, baseArgs({ answers: [{ at: 'precondition:verifyHead', text: 'abort: not ours' }] }), resp, { cache, git })
+  assert.equal(b.res.status, 'stopped')
+  assert.equal(b.res.stopped, 'aborted')
+  assert.ok(b.res.problem.includes(sha(1)) && /Nothing was reset or rebased/.test(b.res.problem))
+  assert.ok(!b.labels.includes('verify-head-impl-retry') && !b.labels.includes('review'))
+  assert.equal(git.head, sha(2))
+  assert.ok(b.res.ledgerLines.some((l) => /stopped at aborted/.test(l)))
+})
+
+scenario('foreign commit: a further stray after the stop is not adopted by keep; it stops again', async () => {
+  const git = new Git()
+  const cache = new Map()
+  const resp = responder(git, {
+    implementer: strayUnder,
+    'verify-head-impl-retry': (p, g) => {
+      g.commit('second stray')
+      return { revParse: `${g.head}\n`, catFile: `EXISTS ${g.head}\n`, range: g.range(BASE) }
+    },
+  })
+  await run(task, baseArgs(), resp, { cache, git })
+  const b = await run(task, baseArgs({ answers: [{ at: 'precondition:verifyHead', text: 'keep' }] }), resp, { cache, git })
+  stopNames(b.res, 'second stray', 'further')
+  assert.ok(!b.res.problem.includes('wip from another lane'))
+})
+
+scenario('foreign commit: an unreadable range stops, a merge commit is named as one, an omitted own sha is not trusted', async () => {
+  const vh = (range) => ({ 'verify-head-impl': (p, g) => ({ revParse: g.head, catFile: `EXISTS ${g.head}`, range: typeof range === 'function' ? range(g) : range }) })
+  // no range at all while HEAD moved
+  const a = await run(task, baseArgs(), responder(new Git(), vh('')))
+  assert.equal(a.res.stopPoint, 'precondition:verifyHead')
+  assert.ok(/commits of .*\.\.HEAD/.test(a.res.problem), a.res.problem)
+  // a range that does not include HEAD
+  const b = await run(task, baseArgs(), responder(new Git(), vh(`${sha(77)}@${BASE}@x\n`)))
+  assert.equal(b.res.stopPoint, 'precondition:verifyHead')
+  // a merge commit nobody of the task reported
+  const c = await run(task, baseArgs(), responder(new Git(), vh((g) => `${sha(60)}@${BASE} ${sha(61)}@merge x\n${g.head}@${sha(60)}@feat\n`)))
+  stopNames(c.res, sha(60), 'a merge')
+  // an own commit the fixer left out of its report: not trusted, the controller decides
+  const d = await run(task, baseArgs(), responder(new Git(), {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    'fixer-r1': (p, g) => {
+      g.commit('fix: part one (not reported)')
+      return implDone(g, g.commit('fix: part two'))
+    },
+  }))
+  stopNames(d.res, 'part one (not reported)')
+  assert.ok(!d.res.problem.includes('part two'))
+})
+
+scenario("no false positive: commit controller (the committer's commits are the task's own) and commit none", async () => {
+  const resp = responder(new Git(), {
+    review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }),
+    implementer: () => seatWork(['src/a.ts']),
+    committer: (p, g) => committed(g, ['src/a.ts']),
+    'fixer-r1': (p, g) => seatWork(['src/a.ts'], { head: g.head }),
+    'committer-r1': (p, g) => committed(g, ['src/a.ts']),
+  })
+  const a = await run(task, baseArgs({ commit: 'controller' }), resp)
+  assert.equal(a.res.status, 'complete', a.res.problem)
+  assert.equal(a.res.head, sha(2), a.labels.join())
+  // a stray under the committer's commit is still caught
+  const b = await run(task, baseArgs({ commit: 'controller' }), responder(new Git(), {
+    implementer: () => seatWork(['src/a.ts']),
+    committer: (p, g) => {
+      g.commit('stray')
+      return committed(g, ['src/a.ts'])
+    },
+  }))
+  stopNames(b.res, 'stray')
+  // commit none: no commits, an empty range
+  const none = (g) => ({ status: 'DONE', commits: [], head: BASE, testSummary: 'x', concerns: [], questions: [] })
+  const n = await run(task, baseArgs({ commit: 'none' }), responder(new Git(), { implementer: none }))
+  assert.equal(n.res.status, 'complete')
+  // commit none with a stray commit is caught like any other
+  const s = await run(task, baseArgs({ commit: 'none' }), responder(new Git(), { implementer: (p, g) => (g.commit('stray'), none()) }))
+  stopNames(s.res, 'stray')
 })
 
 scenario('implementer that moves no head stops at implementer (git decides, not its list)', async () => {
@@ -1698,7 +1861,7 @@ scenario('review: a precondition stop, answered, re-runs the reviewer once as re
 
 scenario('review: shas come from git: a fabricated read stops; a reviewer sha that differs voids its artifact', async () => {
   const r = await mod('branch-review.js')
-  const a = await run(r, reviewArgs(), responder(atHead(), { 'verify-head-review': () => ({ revParse: HEAD, catFile: 'MISSING' }) }))
+  const a = await run(r, reviewArgs(), responder(atHead(), { 'verify-head-review': () => ({ revParse: HEAD, catFile: 'MISSING', range: '' }) }))
   assert.equal(a.res.stopPoint, 'precondition:verifyHead')
   const resp = responder(atHead(), { reviewer: () => ({ verdict: 'approve', reviewedSha: sha(55), preconditionFailed: '', findings: [], answers: [], declined: [], artifactWritten: true }) })
   const b = await run(r, reviewArgs({ artifactPath: 'docs/r.md' }), resp)

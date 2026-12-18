@@ -4,6 +4,19 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.18] 2026-12-18: sdd stops on a commit it did not make
+
+### Fixed
+
+- sdd (#37): a commit someone else made on the task's branch while it ran (another session, a manager, a lane in the wrong worktree) was reviewed, gated and recorded as the task's own. Known since 1.1.2.
+  - verify-head now also returns `git log --reverse --topo-order --format=%H@%P@%s <base>..HEAD`, a new required `range` field that the script parses.
+  - At every verify-head call (after the implementer, the committer's partial commit, a pre-review fix and every fix round), any commit in `base..HEAD` that the implementer, committer or a fixer did not report stops the task at `precondition:verifyHead`. The stop names each sha, its subject, whether it sits under the task's commit or on top of it, and whether it is a merge.
+  - Answer `abort` to end the run (`stopped: "aborted"`). Any other answer keeps the commits: they become the task's own, recorded as "(foreign, kept by the controller)", and a later stray stops the task again.
+  - Nothing is ever reset or rebased.
+  - Gates, the checker and the ruler still check HEAD only, so a commit made while they run fails their HEAD precondition as before.
+  - A fixer that made a commit and left it out of its report, or an amended own commit, is also flagged, because git can't tell them apart from a foreign commit. `keep` resolves both.
+  - branch-review reviews whatever is on `base..head`, documented, with no new guard. CONTROLLER.md covers the stop and its answers.
+
 ## [1.7.17] 2026-12-18: mounted tests get 15 s, so three suites at once pass
 
 ### Changed
