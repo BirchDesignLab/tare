@@ -40,7 +40,7 @@ import { OVERLAP_FIRST_MS, forgetOverlapTold, overlapDue, overlapLine, overlapRe
 import { AZURE, GITHUB, hostedSeconds, providerOf } from './provider'
 import { publishRemote, resetPub } from './pub'
 import type { ProviderChoice, ProviderId } from './provider'
-import type { Told } from './state'
+import type { Seen, Told } from './state'
 import {
   GIT_ARGV,
   NO_STAKE,
@@ -116,6 +116,12 @@ const toldAtom = atom({ plugin: 'tare', key: 'told' } as const, { noted: false, 
 /** What this session has a stake in: only news on it starts a turn of its own (state.d.ts Stake). */
 const stakeAtom = atom({ plugin: 'tare', key: 'stake' } as const, NO_STAKE as Stake)
 
+/**
+ * What was read and not yet told, kept across a reload (state.d.ts Seen): the load that follows compares its first read
+ * with it (CI finishing in between is news, not a baseline) and tells what was still waiting for its wake-up.
+ */
+const seenAtom = atom({ plugin: 'tare', key: 'seen' } as const, { remote: null, lanes: [], queue: [], queuedAt: 0, lastWake: 0 } as Seen)
+
 const TICK_MS = 5_000
 const SLEEPY_MS = 30 * 60_000
 const SLEEPY_HOST_MS = 600_000
@@ -141,9 +147,16 @@ let nextGit = 0
 
 let remote: Remote | null = null
 let remoteAt = 0
-type Watch = { lane: Lane; remote?: string; snapshot: Remote | null; at: number; failures: number; retryAt: number }
+/** `prior`: what the load before read of this lane, until this load has read it once. */
+type Watch = { lane: Lane; remote?: string; snapshot: Remote | null; prior: Remote | null; at: number; failures: number; retryAt: number }
 const watches = new Map<string, Watch>()
 let stake: Stake = NO_STAKE
+/** What the load before read of the checked-out branch, until this load has read it once (a read of another branch drops it). */
+let priorRemote: Remote | null = null
+/** What the load before read of each staked lane (by its key), taken by the lane's watch when it starts. */
+const priorLanes = new Map<string, Remote>()
+/** What was last written to the seen atom, so an unchanged state is not written again. */
+let seenJson = ''
 
 /** A reset also retires any reads still in flight. */
 function invalidate(): void {
@@ -161,10 +174,39 @@ function syncWatches(s: Stake, now: number): void {
       if (lane.branch && (!validBranch(lane.branch) || (lane.branch === git.branch && folderReady(git)))) continue
       const key = JSON.stringify(lane)
       live.add(key)
-      if (!watches.has(key)) watches.set(key, { lane, snapshot: null, at: 0, failures: 0, retryAt: 0 })
+      if (!watches.has(key)) {
+        watches.set(key, { lane, snapshot: null, prior: priorLanes.get(key) ?? null, at: 0, failures: 0, retryAt: 0 })
+        priorLanes.delete(key)
+      }
     }
   }
   for (const key of watches.keys()) if (!live.has(key)) watches.delete(key)
+}
+
+/**
+ * Writes what was read and not yet told to the seen atom, when it changed: a reload at any point after this loses
+ * neither a finish that lands before the new load's first read nor news still gathering for its wake-up.
+ */
+async function keepSeen($: EngineInterface): Promise<void> {
+  const seen: Seen = {
+    remote: remote ?? priorRemote,
+    lanes: [...watches.values()].flatMap(w => {
+      const snapshot = w.snapshot ?? w.prior
+      return snapshot === null ? [] : [{ lane: w.lane, snapshot }]
+    }),
+    queue,
+    queuedAt: stakeQueuedAt,
+    lastWake,
+  }
+  const json = JSON.stringify(seen)
+  if (json === seenJson) return
+  seenJson = json
+  try {
+    await update($, seenAtom, () => seen)
+  } catch (err) {
+    seenJson = ''
+    log($, me, `seen: ${String(err)}`)
+  }
 }
 
 async function changeStake($: EngineInterface, change: (s: Stake) => Stake, now: number): Promise<Stake> {
@@ -340,13 +382,16 @@ const stakeMs = (): number => cfg.stakeHours * 3_600_000
  * it (and is dropped when this session did it). News on the stake raises a notification when the user is away.
  */
 async function absorb($: EngineInterface, next: Remote): Promise<void> {
-  const found = eventsBetween(remote, next, self)
+  // A first read of this load is compared with the last one the load before made, when there was one.
+  const found = eventsBetween(remote ?? priorRemote, next, self)
   const now = await $.clock.now()
   const first = remote === null
   remote = next
+  priorRemote = null
   remoteAt = now
   if (first && !(await read($, toldAtom)).noted) noteDue = true
   await queueNews($, found, now)
+  await keepSeen($)
   await showStatus($)
 }
 
@@ -454,16 +499,18 @@ async function pollLane($: EngineInterface, w: Watch, heads: ReturnType<typeof p
   if (!current(w, now)) return
   if (next === undefined) return failedRead(w, now)
   if (next === null || (next.pr && next.pr.state !== 'OPEN')) {
-    const found = next ? eventsBetween(w.snapshot, next, login) : []
+    const found = next ? eventsBetween(w.snapshot ?? w.prior, next, login) : []
     if (found.some(f => f.kind === 'pr')) return queueNews($, found, now)
     await changeStake($, s => endStake(s, lane.pr ?? null, branch), now)
     return
   }
-  const found = eventsBetween(w.snapshot, next, login)
+  const found = eventsBetween(w.snapshot ?? w.prior, next, login)
   w.snapshot = next
+  w.prior = null
   w.at = now
   w.failures = w.retryAt = 0
   await queueNews($, found, now)
+  await keepSeen($)
 }
 
 async function pollLanes($: EngineInterface, now: number): Promise<void> {
@@ -610,7 +657,7 @@ async function readAzure($: EngineInterface, r: AzRepo, branch: string, oid: str
   if (ran.exitCode !== 0) return azFailed($, 'az repos pr list', ran.stderr, r)
   if (!w) azPrListRaw = ran.stdout
   let base: AzPr | null = parseAzPrList(ran.stdout, r)
-  const last = w ? w.snapshot?.pr?.number : azLastPr?.branch === branch ? azLastPr.id : undefined
+  const last = w ? (w.snapshot ?? w.prior)?.pr?.number : azLastPr?.branch === branch ? azLastPr.id : undefined
   if (base === null && last !== undefined) {
     // The PR radar watched left the active list: completed (merged) or abandoned.
     const shown = await runAz($, azPrShowArgv(r, last))
@@ -627,7 +674,8 @@ async function readAzure($: EngineInterface, r: AzRepo, branch: string, oid: str
     if (pol === null) return log($, me, 'az repos pr policy list did not start or timed out')
     if (pol.exitCode !== 0) return azFailed($, 'az repos pr policy list', pol.stderr, r)
     if (!w) azPolicyRaw = pol.stdout
-    let notes = w ? (w.snapshot?.pr?.number === base.id ? w.snapshot.pr.notes : []) : notesBefore(base.id)
+    const before = w ? (w.snapshot ?? w.prior) : null
+    let notes = w ? (before?.pr?.number === base.id ? before.pr.notes : []) : notesBefore(base.id)
     if (thr !== null && thr.exitCode === 0) {
       try {
         notes = parseAzThreads(thr.stdout, azSelf)
@@ -700,6 +748,7 @@ async function wake($: EngineInterface, now: number): Promise<void> {
   if (await overContext($)) return
   const lines = await takeLines($)
   lastWake = now
+  await keepSeen($)
   nextTurnIsRadar = true
   await $.prompt.submit({
     text:
@@ -750,6 +799,7 @@ async function takeLines($: EngineInterface): Promise<string[]> {
     stakeQueuedAt = 0
   }
   if (lines.length > 0) await update($, toldAtom, t => ({ ...t, remoteKey: newsKey(now) }))
+  await keepSeen($)
   return lines
 }
 
@@ -856,6 +906,14 @@ async function start($: EngineInterface): Promise<void> {
   ended = false
   userActivity = await $.clock.now()
   stake = await read($, stakeAtom)
+  // A reload: what the load before had read and not yet told.
+  const seen = await read($, seenAtom)
+  priorRemote = seen.remote as Remote | null
+  priorLanes.clear()
+  for (const { lane, snapshot } of seen.lanes) priorLanes.set(JSON.stringify(lane), snapshot as Remote)
+  queue = seen.queue as RadarEvent[]
+  stakeQueuedAt = seen.queuedAt
+  lastWake = seen.lastWake
   resetOverlap(userActivity + OVERLAP_FIRST_MS)
   const override = (await $.env.get('RADAR_GH'))?.trim() ?? ''
   ghCmd = override === '' ? ['gh'] : override.split(/\s+/)
@@ -1002,6 +1060,7 @@ async function stakeFrom($: EngineInterface, op: GitOp | undefined, azCreate: bo
     await showStatus($)
     queue = queue.filter(q => !(q.kind === 'pr' && q.pr === pr.number))
     if (queue.length === 0) stakeQueuedAt = 0
+    await keepSeen($)
   }
 }
 
@@ -1023,6 +1082,7 @@ async function cleared($: EngineInterface): Promise<void> {
   nextTurnIsRadar = false
   radarTurn = false
   userActivity = await $.clock.now()
+  await keepSeen($)
 }
 
 // A load (and a reload) starts the watch over: the first reads after it are baselines, not news.
@@ -1064,6 +1124,9 @@ const reset = (): void => {
   lastWake = 0
   noteDue = false
   selfEnded = []
+  priorRemote = null
+  priorLanes.clear()
+  seenJson = ''
   resetOverlap()
   resetPub()
 }
