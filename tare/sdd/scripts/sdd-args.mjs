@@ -217,7 +217,6 @@ export function build(o, git = gitDefault) {
   if (o.commit !== undefined && !COMMIT_MODES.includes(o.commit)) throw usage(`build: --commit must be one of ${COMMIT_MODES.join(', ')}`)
   const globalConstraints = textArg(o.globalConstraints)
   if (!globalConstraints && !view.globalConstraints) throw usage('build: no global constraints: pass --global-constraints <text|@file> or set profile.globalConstraints')
-  if (!o.trailer && !view.trailer) throw usage('build: no commit trailer: pass --trailer or set profile.trailer')
 
   const plan = path.resolve(o.plan)
   if (!fs.existsSync(plan)) throw usage(`build: no such plan file: ${fwd(plan)}`)

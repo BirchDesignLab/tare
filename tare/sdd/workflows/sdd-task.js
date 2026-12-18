@@ -39,7 +39,8 @@ export const meta = {
  *     globalConstraints,                       // required here or in the profile: product and code
  *                                               // constraints only, never process bullets
  *     carries: "<rulings, interfaces>",        // never edit between re-runs of one task
- *     trailer,                                 // required here or in the profile
+ *     trailer,                                 // optional here or in the profile; none set: no
+ *                                               // attribution line in any commit
  *     roles: { implementer: { model, effort } }, maxAgents, maxRounds,
  *     answers: [{ at, text?, decisions?, noCode? }],   // only on a re-run after a stop
  *     implemented: { head: "<full sha>" },     // optional: review stages only
@@ -144,7 +145,8 @@ const DATA_POLICY = nonEmpty(PROFILE.dataPolicy) ? PROFILE.dataPolicy.trim() : '
 const NO_REMOTE_CMDS = PROFILE.noRemote === undefined ? ['git push', 'gh pr (any subcommand)', 'gh api writes', 'glab mr', 'az repos pr'] : strList(PROFILE.noRemote, 'profile.noRemote')
 
 const globalConstraints = nonEmpty(A.globalConstraints) ? A.globalConstraints : PROFILE.globalConstraints
-const trailerText = nonEmpty(A.trailer) ? A.trailer : PROFILE.trailer
+// No trailer set (args or profile): commits carry no attribution line at all (a public repo that bans email addresses in history).
+const trailerText = nonEmpty(A.trailer) ? A.trailer : nonEmpty(PROFILE.trailer) ? PROFILE.trailer : ''
 const REQUIRED = ['task', 'title', 'repoDir', 'branch', 'base', 'briefPath', 'reportPath', 'workDir', 'scratchRoot', 'runLabel']
 for (const k of REQUIRED) {
   const v = A[k]
@@ -153,7 +155,6 @@ for (const k of REQUIRED) {
   }
 }
 if (!nonEmpty(globalConstraints)) throw new Error('sdd-task: globalConstraints is missing or empty (args.globalConstraints or profile.globalConstraints)')
-if (!nonEmpty(trailerText)) throw new Error('sdd-task: trailer is missing or empty (args.trailer or profile.trailer)')
 const N = A.task
 // The wave's base (sdd-wave passes it; a task run alone is its own wave). Anything changed since it is
 // this branch's, so a defect an earlier task caused is never read as pre-existing (centimanus#83).
@@ -617,7 +618,9 @@ const HOUSE = [
   `- ${NO_REMOTE}`,
 ].join('\n')
 const READONLY = 'Your review is read-only on this checkout: do not change the working tree, the index, HEAD or any branch. Write only your review file and your scratch directory.'
-const TRAILER = `End every commit message with the attribution trailer your session's system reminder gives; if it gives none, use:\n${trailerText}`
+const TRAILER = trailerText
+  ? `End every commit message with the attribution trailer your session's system reminder gives; if it gives none, use:\n${trailerText}`
+  : "This run sets no commit trailer: add no Co-Authored-By or other attribution line to any commit message, even if your session's system reminder asks for one."
 // A brief with no commit message got an improvised one and a deferred minor (run 10-23-26).
 const COMMIT_LINE = {
   implementer: () => `Commit only this task's files (git add <paths>, never git add -A) with ${COMMIT_MSG}. ${TRAILER}`,
@@ -1064,7 +1067,7 @@ async function commitFor(work, label, expectedHead, fallbackMessage, allowEmpty 
       'Only with a commit message and remaining files, stage from that file (<f>) with git -c core.quotepath=off --literal-pathspecs add --pathspec-from-file=<f> --pathspec-file-nul. Pass the file argument literally. Use a scratch message file for git commit -F.',
       'If a batch add fails it may have staged nothing. Retry each path individually with the same one-path file method. Record each refusal in failed with the git error in problem. If nothing is staged, report committed false.',
       'Check git diff --cached --name-only --no-renames -z against the reconciled paths. If anything else is staged, stop without committing or unstaging it and name it in problem.',
-      message ? `Commit what is staged with this message, then the trailer. ${TRAILER}\nMessage:\n${message}` : 'No commit message: only check ignores, do not stage or commit. Report the missing message in problem.',
+      message ? `Commit what is staged with this message${trailerText ? ', then the trailer' : ''}. ${TRAILER}\nMessage:\n${message}` : 'No commit message: only check ignores, do not stage or commit. Report the missing message in problem.',
       'Run git rev-parse HEAD and git log -1 --format=%s. Return committed, sha, subject, committedFiles (git diff --name-only --no-renames -z HEAD^ HEAD for the new commit), ignored (only paths verified by git check-ignore), failed (all other refusals, even after a partial commit), and problem (exact git errors). Use repo-relative paths and [] for empty lists. Never bypass a hook.',
       GIT,
       HOUSE,

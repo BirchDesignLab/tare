@@ -83,6 +83,9 @@ const MUTANTS = [
   ['branch-review excuses a deferred deploy break', REVIEW, ', and a deferred item that breaks a deploy, a build or a data path is a new finding at its real severity (critical or important), whatever the ledger called it', '', 'review: a deferred minor that breaks'],
   ['a CR byte in sdd-wave', WAVE, 'const W = String(A.wave)', `const W = String(A.wave)${CR}`, 'wave: a parked task parks'],
   // branch-review
+  ['sdd-task asks for the reminder trailer with none set', TASK, 'const TRAILER = trailerText\n  ?', 'const TRAILER = true\n  ?', 'trailer: none set'],
+  ['the committer still says "then the trailer" with none set', TASK, "${trailerText ? ', then the trailer' : ''}", ', then the trailer', 'trailer: none set'],
+  ['branch-review asks for the reminder trailer with none set', REVIEW, '${trailerText ? `End the message', '${true ? `End the message', 'trailer: none set'],
   ['branch-review drops the no-remote rule', REVIEW, '  `- ${NO_REMOTE}`,\n].join', "  '- omitted',\n].join", 'review: approve with no artifact configured'],
   ['branch-review drops the read-only rule', REVIEW, "const READONLY = 'Your review is read-only on this checkout:", "const READONLY = 'Your review is careful on this checkout:", 'review: approve with no artifact configured'],
   ['branch-review keeps a claimed artifact with none configured', REVIEW, 'if (!ARTIFACT) review.artifactWritten = review.rawArtifactWritten = false', '', 'review: approve with no artifact configured'],

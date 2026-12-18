@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.12] 2026-12-18: no trailer set means no attribution line
+
+### Changed
+
+- sdd: `trailer` is optional for sdd-task, sdd-wave, branch-review and `sdd-args build`. With none in the args or the profile, the implementer, fixers, the committer and branch-review's fixer are told to add no Co-Authored-By or other attribution line, even if their session's system reminder asks for one. A public repo that bans email addresses in history (mambo w4) flagged a seat's trailer; before, a missing trailer stopped the run, and a seat outside Claude Code would have been told to use the literal "undefined". With a trailer set, nothing changes.
+
 ## [1.7.10] 2026-12-18: branch-review does not excuse a deferred break
 
 ### Fixed

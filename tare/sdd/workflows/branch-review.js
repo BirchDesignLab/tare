@@ -23,7 +23,7 @@ export const meta = {
  *   base: "<merge-base sha>", head: "<branch head sha>", repoDir, branch,
  *   workDir, scratchRoot, runLabel,                       // required
  *   planPath,                                             // required unless contextPath is given
- *   trailer?,                                             // else profile.trailer (the fixer commits)
+ *   trailer?,                                             // else profile.trailer; neither: no attribution line
  *   pr?: 32,                                              // optional: named in prompts only
  *   ledgerPath?, specPath?, requirementsDoc?, questions?: ["..."], focusFiles?: ["..."],
  *   contextPath?,         // a controller-written excerpt that replaces the whole plan and ledger
@@ -103,8 +103,8 @@ for (const k of ['base', 'head', 'repoDir', 'branch', 'workDir', 'scratchRoot', 
 }
 const CONTEXT_PATH = nonEmpty(A.contextPath) ? A.contextPath : ''
 if (!CONTEXT_PATH && blank(A.planPath)) fail('required arg "planPath" is missing or empty (required unless contextPath is given)')
-const trailerText = nonEmpty(A.trailer) ? A.trailer : PROFILE.trailer
-if (!nonEmpty(trailerText)) fail('trailer is missing or empty (args.trailer or profile.trailer)')
+// No trailer set: the fixer's commit carries no attribution line at all.
+const trailerText = nonEmpty(A.trailer) ? A.trailer : nonEmpty(PROFILE.trailer) ? PROFILE.trailer : ''
 const strList = (v, what) => {
   if (v === undefined || v === null) return []
   if (!Array.isArray(v) || !v.every(nonEmpty)) fail(`${what} must be a list of non-empty strings, got ${JSON.stringify(v)}`)
@@ -885,7 +885,7 @@ if (mustFix.length || minors.length) {
     TIME_LINE,
     GATE_GUARD,
     `Write ${FIX_REPORT}: per finding id, the change (file:line), the covering tests, commands and RED/GREEN output, and the results of ${CMDS}.`,
-    `Commit only the files you changed (git add <paths>, never git add -A), message "fix: branch review findings for ${prLabel()}", body listing the finding ids. End the message with the attribution trailer your session's system reminder gives; if none, use:\n${trailerText}`,
+    `Commit only the files you changed (git add <paths>, never git add -A), message "fix: branch review findings for ${prLabel()}", body listing the finding ids. ${trailerText ? `End the message with the attribution trailer your session's system reminder gives; if none, use:\n${trailerText}` : "This run sets no commit trailer: add no Co-Authored-By or other attribution line to the message, even if your session's system reminder asks for one."}`,
     GIT,
     HOUSE,
     'Report any unfinished work in concerns with unfinished true regardless of kind. Use correctness for doubts about the fix. Use BLOCKED or NEEDS_CONTEXT with questions only when you cannot proceed at all.',
