@@ -149,5 +149,36 @@ export const gitRefused = (g: GitRisk, peer: Peer, more: number): string => `tur
 export const gitNobody = (g: GitRisk, peer: Peer, more: number): string =>
   `turf: ${live(g, peer, more)}, and nobody is here to ask (turfGit is ask). Leave it, or end the command with # turf-ok to run it once.`
 
+/** How long a `/turf allow` pass lasts. */
+export const PASS_MS = 2 * 60_000
+const PASS_MIN = PASS_MS / 60_000
+const AT_RISK_MAX = 8
+
+/** What a peer touched within the window, newest first: the files a git command could take. */
+export const atRisk = (peer: Peer, now: number, windowMs: number): string[] =>
+  Object.entries(touchedOf(peer))
+    .filter(([, at]) => now - at <= windowMs && at <= now + 60_000)
+    .sort((a, b) => b[1] - a[1])
+    .map(([rel]) => rel)
+
+const filesText = (files: readonly string[]): string => {
+  if (files.length === 0) return 'It has recorded no recent edit, but may hold uncommitted work turf cannot see'
+  const shown = files.slice(0, AT_RISK_MAX).join(', ')
+  return `Files at risk: ${shown}${files.length > AT_RISK_MAX ? ` and ${files.length - AT_RISK_MAX} more` : ''}`
+}
+
+/** The desktop app answers an ask unseen, so with turfGit ask there the call is refused, the model told to ask in chat. */
+export const gitBlocked = (g: GitRisk, peer: Peer, more: number, files: readonly string[]): string =>
+  `turf: BLOCKED, nobody was asked. ${live(g, peer, more)}. ${filesText(files)}. ` +
+  `Stop and ask the user in chat whether ${g.cmd} may run; do not retry it, and do not work around this block (another git form, another shell, a script, a comment on the command). ` +
+  `If the user agrees they type /turf allow themselves (you cannot): that lets the next such command through once, for ${PASS_MIN} minutes. Then run it again.`
+
+export const passGranted = (): string =>
+  `turf: pass granted. The next git command turf would block runs, once, within ${PASS_MIN} minutes. Ask Claude to run it again.`
+export const passNotNeeded = (why: string): string => `turf: no pass needed: ${why}.`
+export const passPeopleOnly = (): string => 'turf: only you can grant a pass: type /turf allow yourself. Nothing granted.'
+export const passUsage = (held: boolean): string =>
+  `turf: /turf allow lets the next git command turf blocked run, once, within ${PASS_MIN} minutes. ${held ? 'A pass is held now.' : 'No pass is held.'}`
+
 export const answered = (pick: string): string => `turf: the user answered instead: "${pick}". Follow that.`
 export const hereText = (n: number): string | undefined => (n === 0 ? undefined : `${n} peer${n === 1 ? '' : 's'} here`)
