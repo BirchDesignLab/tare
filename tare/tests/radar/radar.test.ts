@@ -25,7 +25,7 @@ import {
 } from '../../hooks/features/radar/watch'
 import type { Check, Pr, Remote } from '../../hooks/features/radar/watch'
 import { DEMO_NOTIFY_TEXT, demoStatusText, parseDemo } from '../../hooks/features/radar/demo'
-import { solo } from '../solo'
+import { also, solo } from '../solo'
 
 /** tare's own welcome toast (shared/welcome.ts), in place of radar's old `on: ...` welcome. */
 const isWelcome = (t: string): boolean => t.startsWith('on at ') || t.startsWith('now on: ')
@@ -227,6 +227,8 @@ type World = {
   notifies: string[]
   toasts: string[]
   engineCalls: string[]
+  /** When set, answers an engine tool call in place of the stub's `engine` result (whole record, as core hands it back). */
+  core?: (e: { tool: string; command?: string }) => unknown
   /** What `gh pr view` answers next; null: no PR for the branch. */
   setPr: (p: Pr | null) => void
   /** What `git status` prints next. */
@@ -267,7 +269,7 @@ const rawPr = (p: Pr): string =>
 
 const world = (
   on: On,
-  opts: { gh: GhMode; notify?: UiNotifyResult; usage?: boolean } = { gh: 'on' },
+  opts: { gh: GhMode; notify?: UiNotifyResult; usage?: boolean; env?: Record<string, string> } = { gh: 'on' },
 ): World => {
   const w: World = {
     argvs: [],
@@ -331,7 +333,7 @@ const world = (
   }
   if (opts.usage === true) on('session.usage', () => ({ value: { startedAt: 0, context: { tokens, window: 200_000 }, rateLimits: [] } }))
   mock.store(on)
-  mock.env(on, {})
+  mock.env(on, opts.env ?? {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('session.turns', () => ({ value: 1 }))
@@ -357,6 +359,7 @@ const world = (
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', (_, e) => {
     w.engineCalls.push(e.tool === 'Bash' ? e.command : e.tool)
+    if (w.core !== undefined) return w.core(e as never) as never
     const gitOperation = op
     op = undefined
     return { result: { stdout: 'engine', stderr: '', interrupted: false, ...(gitOperation === undefined ? {} : { gitOperation }) } as never }
@@ -748,6 +751,46 @@ test('git status after a write is never answered from a read that started before
   const st = await asked
   const out = (st.result as { stdout: string }).stdout
   expect(out).toMatch(/^(engine|## main)/)
+})
+
+// condense answers in place of core's record; core's read-only flag must ride along, or radar counts the run as a write.
+const condensedWorld = (on: On, flag: boolean | undefined): World => {
+  const w = world(on, { gh: 'signed-out', env: { USERPROFILE: 'C:\\Users\\dev' } })
+  on('session.id', () => ({ value: 'sess-1' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  const stdout = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join('\n')
+  w.core = () => ({
+    ref: 1,
+    result: { stdout, stderr: '', interrupted: false, isImage: false, noOutputExpected: false },
+    text: stdout,
+    ...(flag === undefined ? {} : { isReadOnly: flag }),
+  })
+  return w
+}
+const condensing = { ...also(solo('radar'), 'condense'), options: { ...(also(solo('radar'), 'condense').options as object), condenseMode: 'on' } }
+
+test('a condensed run core held read-only is not a write: git status is still answered in place', condensing, async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = condensedWorld(on, true)
+  await $.session.start(START)
+  await clock.advance(5_000)
+  const ran = await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  expect((ran.result as { stdout: string }).stdout.split('\n')).toHaveLength(26)
+  const st = await $.tool.call({ tool: 'Bash', command: 'git status -sb' })
+  expect(st.context?.[0]).toContain('the command did not run')
+  expect(w.engineCalls).toEqual(['npm test'])
+})
+
+test('a condensed run core did not hold read-only is a write: git status runs for real', condensing, async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = condensedWorld(on, false)
+  await $.session.start(START)
+  await clock.advance(5_000)
+  const ran = await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  expect((ran.result as { stdout: string }).stdout.split('\n')).toHaveLength(26)
+  await $.tool.call({ tool: 'Bash', command: 'git status -sb' })
+  expect(w.engineCalls).toEqual(['npm test', 'git status -sb'])
 })
 
 test('without gh, or signed out, radar watches git only', solo('radar'), async ($, on) => {
