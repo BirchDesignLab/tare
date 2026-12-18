@@ -3,6 +3,7 @@
 //   view 'beside'    BesidePrompt's cell, two rows of a steady width: `cache 52m` over `next $0.11`; within the cooling
 //                    window of the TTL (10 minutes of a 1h cache, 2 of a 5m one) `cache 3:39` over `cold $2.60`; cold,
 //                    `cache cold` over `cold $2.60`.
+//                    A kept cache says `kept 52m` in place of `cache 52m`.
 //   view 'countdown' one run of text for an alarm row: `cools in 3:39`; at zero `cold now`.
 // Self-contained: it runs on the drawing thread, with no `$` and none of the plugin's other files.
 
@@ -15,6 +16,8 @@ type Props = {
   /** The next call's price on a warm cache and on a cold one, as drawn (`$0.11`). */
   next: string
   cold: string
+  /** A Keep warm (or a planned ping) holds the cache: the label says `kept`, not `cache`, until it is cold. */
+  isKept?: boolean
 }
 
 type Clock = { at: number }
@@ -42,9 +45,10 @@ export type ClockLines = { top: string; bottom: string; stage: 'warm' | 'cooling
 export const linesAt = (now: number, p: Props): ClockLines => {
   const left = p.coldAt - now
   if (left <= 0) return { top: pad('cache cold'), bottom: pad(`cold ${p.cold}`), stage: 'cold' }
-  if (left <= p.cooling) return { top: pad(`cache ${mmss(left)}`), bottom: pad(`cold ${p.cold}`), stage: 'cooling' }
+  const word = p.isKept === true ? 'kept' : 'cache'
+  if (left <= p.cooling) return { top: pad(`${word} ${mmss(left)}`), bottom: pad(`cold ${p.cold}`), stage: 'cooling' }
 
-  return { top: pad(`cache ${minutes(left)}`), bottom: pad(`next ${p.next}`), stage: 'warm' }
+  return { top: pad(`${word} ${minutes(left)}`), bottom: pad(`next ${p.next}`), stage: 'warm' }
 }
 
 /** `cools in 3:39` (a minute-resolution `cools in 52m` before the cooling window); `cold now` once it is (the row says `Cache` before it). */

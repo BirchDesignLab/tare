@@ -340,8 +340,10 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
   rows.push(
     `cache TTL main ${p.ttl ?? 'unknown'} (${p.ttlSource}) · agents ${p.subagentTtl} (${p.subagentTtlSource}) · ${cacheState(k.cacheAt ?? l.last.mainAt, p.ttl, p.now)}`,
   )
-  if (k.pings > 0) rows.push(`${keeperRow(k)}${k.reason === undefined ? '' : ` · ${keeperPlan(k, p.now)}`}`)
-  else if (k.reason !== undefined) rows.push(`keeper: ${keeperPlan(k, p.now)}`)
+  const last = lastPingText(k, p.now, p.tzOffset)
+  if (k.pings > 0) rows.push(`${keeperRow(k)}${k.reason === undefined ? '' : ` · ${keeperPlan(k, p.now)}`}${last}`)
+  else if (k.reason !== undefined) rows.push(`keeper: ${keeperPlan(k, p.now)}${last}`)
+  else if (last !== '') rows.push(`keeper:${last.slice(2)}`)
   const w = wasteOf(l)
   if (Object.keys(w.misses).length > 0) rows.push(rebuildRows(w).join(' · '))
   rows.push(
@@ -363,6 +365,16 @@ const sessionSection = (l: Ledger, p: PaneInput): Section => {
   if (heavy.length > 0) rows.push(`heavy main calls: ${heavy.join(' · ')}`)
 
   return { heading: 'This session', rows }
+}
+
+/** ` · last ping 12:49 nothing to fork`: how the last ping ended, which a later tick does not erase. */
+const lastPingText = (k: Pick<Keeper, 'lastPing'>, now: number, tzOffset: number): string => {
+  const l = k.lastPing
+  if (l === undefined) return ''
+  const what = l.result === 'nothing-to-fork' ? 'nothing to fork' : l.result === 'failed' ? `failed${l.detail === undefined ? '' : `: ${l.detail}`}` : l.result === 'skipped' ? `skipped, ${l.detail ?? 'not sent'}` : l.result
+  const time = new Date(l.at - tzOffset * MINUTE).toISOString().slice(11, 16)
+
+  return ` · last ping ${dayKey(l.at, tzOffset) === dayKey(now, tzOffset) ? '' : `${dayName(dayKey(l.at, tzOffset))} `}${time} ${what}`
 }
 
 const keeperPlan = (k: Pick<Keeper, 'reason' | 'nextAt'>, now: number): string =>

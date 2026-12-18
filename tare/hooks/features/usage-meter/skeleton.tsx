@@ -10,7 +10,7 @@ import { weightText } from '../../shared/weight'
 import { tokensOfText } from './cache'
 import { WIDTH } from './cacheclock'
 import { mainContext, nextCallCost, ttlMs, usd } from './format'
-import { cacheAtOf } from './keeper'
+import { cacheAtOf, isKeptNow } from './keeper'
 import { S, ttl } from './live'
 import type { Engine } from './live'
 import { openPane } from './panes'
@@ -55,7 +55,7 @@ async function drawCell($: Engine, e: RenderInput<'BesidePrompt'>) {
       <Client
         key="cache-clock"
         module="./cacheclock.tsx"
-        props={{ view: 'beside', coldAt: cacheAt + ttlMs(t), cooling: coolingMs(t), next: usd(price.warm), cold: usd(price.cold) }}
+        props={{ view: 'beside', coldAt: cacheAt + ttlMs(t), cooling: coolingMs(t), next: usd(price.warm), cold: usd(price.cold), isKept: await isKeptNow($, l) }}
         width={WIDTH}
         height={2}
       />
