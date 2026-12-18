@@ -240,12 +240,13 @@ let waitingFresh: Fresh | undefined
 const FRESH_EXPIRES_MS = 10 * 60_000
 
 /**
- * /clear, then the resume prompt in the box: the person reads it and presses Enter (#79).
+ * Fills the box with `/clear` for the person to send, then the resume prompt once it has run (#79).
  *
- * The engine holds a queued command until the session's next submit, so `$.command.run` may not settle at idle (the same
- * queue as #29's Compact). This does not wait on it: it says `Queued: ...` and returns. A refusal is toasted when it comes.
- * The box is filled by `fillAfterClear`, from the `classic.SessionStart` with `source: 'clear'` that a /clear raises:
- * a fill made before the clear would not survive it. A wait no clear answers within ten minutes is dropped.
+ * Not `$.command.run`: the engine holds a queued command until the session's next submit, so whatever the person typed
+ * next would land in the cleared session without the handoff, or run under the clear, and a `/clear` they typed
+ * themselves could run the queued one a second time. Their Enter runs `/clear` as a typed command, at once. The box is
+ * then filled by `fillAfterClear`, from the `classic.SessionStart` with `source: 'clear'` that a /clear raises: a fill
+ * made before the clear would not survive it. A wait no clear answers within ten minutes is dropped.
  */
 async function startFresh($: Engine): Promise<void> {
   const d = await read($, draftAtom)
@@ -253,23 +254,11 @@ async function startFresh($: Engine): Promise<void> {
   await $.ui.close({ id: PANE }).catch(() => undefined)
   const mine: Fresh = { resume: d.resume, rel: d.rel }
   waitingFresh = mine
-  void $.command.run({ command: 'clear', args: '' }).then(
-    () => undefined,
-    err => {
-      if (waitingFresh !== mine) return
-      waitingFresh = undefined
-      log($, who, `start fresh: ${String(err)}`)
-      $.ui.toast(`Start fresh refused: ${String(err)}`, { timeoutMs: 8000 })
-    },
-  )
-  // A refusal the engine gives at once, and a clear that ran inline, come before the word "Queued": it is said from the clock's next turn.
-  $.clock.after(0, () => {
-    if (waitingFresh !== mine) return
-    $.ui.toast('Queued: /clear runs with your next message; the handoff prompt fills after.', { timeoutMs: 10_000 })
-    $.clock.after(FRESH_EXPIRES_MS, () => {
-      if (waitingFresh === mine) waitingFresh = undefined
-    })
+  $.clock.after(FRESH_EXPIRES_MS, () => {
+    if (waitingFresh === mine) waitingFresh = undefined
   })
+  const filled = await $.prompt.fill({ text: '/clear' }).catch(() => ({ isFilled: false }))
+  $.ui.toast(filled.isFilled ? 'Press Enter to clear; the handoff prompt fills after.' : 'Type /clear; the handoff prompt fills after.', { timeoutMs: 10_000 })
 }
 
 /** The session started again from a /clear: the resume prompt of a waiting Start fresh goes in the box, once. */

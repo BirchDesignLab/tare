@@ -179,57 +179,24 @@ test('a warm session hands off by fork: saved in the repo format, reviewed in th
     if (surface === 'desktop') await ui.press({ key: 'fresh' })
     await ui.unmount()
   }
-  expect(ran).toEqual(['clear'])
-  // The box is filled once /clear has run (the session starts again with source clear), not when it is queued.
-  expect(filled).toEqual([])
+  // Start fresh queues nothing: it puts /clear in the box, and the person's Enter runs it.
+  expect(ran).toEqual([])
+  expect(filled).toEqual(['/clear'])
   await $.classic.SessionStart({ source: 'clear' } as never)
-  expect(filled).toEqual(['Continue the cache pack. Read docs/handoffs/10-23-26-cache-pack.md first.'])
+  expect(filled).toEqual(['/clear', 'Continue the cache pack. Read docs/handoffs/10-23-26-cache-pack.md first.'])
 })
 
-// #79: the engine holds a queued command until the session's next submit, so at idle `$.command.run` never settles.
-test('Start fresh does not wait on /clear: it says what comes next, and fills the box when the clear has run', solo('handoff'), async ($, on) => {
-  const files = new Map<string, string>()
-  const toasts: string[] = []
-  const clock = mock.clock(on, { now: OCT_23 })
-  world(on, files, toasts)
-  on('model.fork', () => ({ value: { isAnswered: true, text: REPLY, usage: WARM } }))
-  on('command.run', { command: 'clear' }, () => new Promise<never>(() => undefined))
-  const filled: string[] = []
-  on('prompt.fill', (_, e) => {
-    filled.push(e.text)
-
-    return { isFilled: true }
-  })
-  on('classic.SessionStart', () => ({}))
-
-  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
-  await turn($, 't1')
-  await clock.advance(10 * MINUTE)
-  await $.command.run({ command: 'handoff', args: '', ...CMD })
-  await clock.advance(1)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'fresh' })
-  await ui.unmount()
-  await clock.advance(1)
-  expect(toasts).toContain('Queued: /clear runs with your next message; the handoff prompt fills after.')
-  expect(filled).toEqual([])
-  // a start that is not a clear (a resume) leaves the box alone
-  await $.classic.SessionStart({ source: 'resume' } as never)
-  expect(filled).toEqual([])
-  await $.classic.SessionStart({ source: 'clear' } as never)
-  expect(filled).toEqual(['Continue the cache pack. Read docs/handoffs/10-23-26-cache-pack.md first.'])
-  // once only
-  await $.classic.SessionStart({ source: 'clear' } as never)
-  expect(filled).toHaveLength(1)
-})
-
-test('a /clear the engine refuses is toasted, and the box is not filled later', solo('handoff'), async ($, on) => {
+// #79: a queued command runs with the next submit, whatever that is: Start fresh puts /clear in the box instead.
+test('Start fresh fills the box with /clear, never runs it, and fills the resume prompt only after a clear has started the session', solo('handoff'), async ($, on) => {
   const toasts: string[] = []
   const clock = mock.clock(on, { now: OCT_23 })
   world(on, new Map(), toasts)
   on('model.fork', () => ({ value: { isAnswered: true, text: REPLY, usage: WARM } }))
+  const ran: string[] = []
   on('command.run', { command: 'clear' }, () => {
-    throw new Error('busy')
+    ran.push('clear')
+
+    return new Promise<never>(() => undefined)
   })
   const filled: string[] = []
   on('prompt.fill', (_, e) => {
@@ -248,10 +215,69 @@ test('a /clear the engine refuses is toasted, and the box is not filled later', 
   await ui.press({ key: 'fresh' })
   await ui.unmount()
   await clock.advance(1)
-  expect(toasts.some(t => t.startsWith('Start fresh refused: '))).toBe(true)
-  expect(toasts).not.toContain('Queued: /clear runs with your next message; the handoff prompt fills after.')
+  expect(ran).toEqual([])
+  expect(filled).toEqual(['/clear'])
+  expect(toasts).toContain('Press Enter to clear; the handoff prompt fills after.')
+  // no fill without a clear: a resume does not count
+  await $.classic.SessionStart({ source: 'resume' } as never)
+  expect(filled).toEqual(['/clear'])
   await $.classic.SessionStart({ source: 'clear' } as never)
-  expect(filled).toEqual([])
+  expect(filled).toEqual(['/clear', 'Continue the cache pack. Read docs/handoffs/10-23-26-cache-pack.md first.'])
+  // once only
+  await $.classic.SessionStart({ source: 'clear' } as never)
+  expect(filled).toHaveLength(2)
+})
+
+test('where the box cannot be filled Start fresh says to type /clear, and keeps the wait', solo('handoff'), async ($, on) => {
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_23 })
+  world(on, new Map(), toasts)
+  on('model.fork', () => ({ value: { isAnswered: true, text: REPLY, usage: WARM } }))
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+
+    return { isFilled: e.text !== '/clear' }
+  })
+  on('classic.SessionStart', () => ({}))
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await turn($, 't1')
+  await clock.advance(10 * MINUTE)
+  await $.command.run({ command: 'handoff', args: '', ...CMD })
+  await clock.advance(1)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'fresh' })
+  await ui.unmount()
+  await clock.advance(1)
+  expect(toasts).toContain('Type /clear; the handoff prompt fills after.')
+  await $.classic.SessionStart({ source: 'clear' } as never)
+  expect(filled).toEqual(['/clear', 'Continue the cache pack. Read docs/handoffs/10-23-26-cache-pack.md first.'])
+})
+
+test('a wait no clear answers within ten minutes is dropped: a later /clear fills nothing', solo('handoff'), async ($, on) => {
+  const clock = mock.clock(on, { now: OCT_23 })
+  world(on, new Map(), [])
+  on('model.fork', () => ({ value: { isAnswered: true, text: REPLY, usage: WARM } }))
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+
+    return { isFilled: true }
+  })
+  on('classic.SessionStart', () => ({}))
+
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  await turn($, 't1')
+  await clock.advance(10 * MINUTE)
+  await $.command.run({ command: 'handoff', args: '', ...CMD })
+  await clock.advance(1)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'fresh' })
+  await ui.unmount()
+  await clock.advance(11 * MINUTE)
+  await $.classic.SessionStart({ source: 'clear' } as never)
+  expect(filled).toEqual(['/clear'])
 })
 
 test('a cold cache hands off from the condensed transcript with one completion, never a fork', solo('handoff'), async ($, on) => {
