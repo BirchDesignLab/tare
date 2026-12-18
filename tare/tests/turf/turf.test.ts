@@ -8,7 +8,7 @@ import { classifyGit } from '../../hooks/features/turf/git'
 import { canonical, inTree, namesPath, relPath, shellDir, touch } from '../../hooks/features/turf/policy'
 import { forgetPeers } from '../../hooks/shared/peers'
 import type { Peer } from '../../hooks/shared/peers'
-import { also, solo } from '../solo'
+import { also, CMD, solo } from '../solo'
 
 const MINUTE = 60_000
 const NOW = Date.UTC(2026, 11, 1, 18, 0)
@@ -16,6 +16,8 @@ const ROOT = 'C:/Users/dev/.claude/tare/sessions'
 const OWN = `${ROOT}/2026-12/sess-1.json`
 const TREE = 'C:/git/demo-wt'
 const START = { cwd: 'C:\\git\\demo-wt', surface: 'desktop', isInteractive: true } as const
+/** The terminal shows an ask; the desktop app answers it unseen, so turf blocks there instead. */
+const TERM = { ...START, surface: 'terminal' } as const
 const FILE = 'C:\\git\\demo-wt\\src\\a.ts'
 
 const turf = (opts: Parameters<typeof solo>[1] = {}) => also(solo('turf', opts), 'sessions')
@@ -384,7 +386,7 @@ test('git approvals and notes stay in their tree', turf({ git: 'ask' }), async (
   mock.clock(on, { now: NOW })
   const w = world(on, [peer({ sessionId: 'a', label: 'parent' }), peer({ sessionId: 'b', tree: NESTED, label: 'nested' })], () => 'Run')
   topOf = nestedTop
-  await $.session.start(START)
+  await $.session.start(TERM)
   expect(said(await bash($, 'git stash'))).toContain('parent')
   expect(said(await bash($, 'git -C sandbox/wt/orch stash'))).toContain('nested')
   expect(said(await bash($, 'git -C ./sandbox/wt/orch/ stash'))).toBe('')
@@ -497,7 +499,7 @@ test('git ask: the person picks; nobody to ask refuses naming the peer and # tur
   mock.clock(on, { now: NOW })
   let pick: string | null = "Don't run"
   const w = world(on, [peer({ sessionId: 'a' })], () => pick)
-  await $.session.start(START)
+  await $.session.start(TERM)
   expect((await bash($, 'git reset --hard')).deny).toContain("Don't run")
   pick = null
   const refused = (await bash($, 'git reset --hard')).deny ?? ''
@@ -527,10 +529,119 @@ test('edits ask: Skip refuses; nobody to ask refuses once, the retry on that pat
 test('ask lists the safe choice first: an answer given unseen picks the first option, and that refuses', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {
   mock.clock(on, { now: NOW })
   const w = world(on, [toucher(3 * MINUTE)], () => 'x')
-  await $.session.start(START)
+  await $.session.start(TERM)
   await edit($)
   await bash($, 'git stash')
   expect(w.options).toEqual([['Skip', 'Change it anyway'], ["Don't run", 'Run']])
+})
+
+describe('turfGit ask in the desktop app: a block, and a pass only the person can grant', () => {
+  const allow = ($: Engine, origin: string = 'composer') =>
+    $.command.run({ command: 'turf', args: 'allow', ...CMD, origin: { kind: origin } } as never)
+
+  test('blocks without asking: names the peer and the files at risk, tells the model to stop and ask in chat; # turf-ok does not lift it', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)], () => 'Run')
+    await $.session.start(START)
+    const out = (await bash($, 'git stash')).deny ?? ''
+    expect(out).toContain('lane-a')
+    expect(out).toContain('src/a.ts')
+    expect(out).toMatch(/stop and ask the user in chat/i)
+    expect(out).toMatch(/do not retry/i)
+    expect(out).toContain('/turf allow')
+    expect(out).not.toContain('# turf-ok')
+    expect((await bash($, 'git stash # turf-ok')).deny).toContain('lane-a')
+    expect(w.asked).toEqual([])
+    expect(w.ran).toEqual([])
+  })
+
+  test('the person’s /turf allow lets the next git command through once, with a note; a second is blocked again', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    expect((await bash($, 'git stash')).deny).toBeDefined()
+    expect((await allow($)).text ?? '').toMatch(/next/)
+    const passed = await bash($, 'git stash')
+    expect(passed.deny).toBeUndefined()
+    expect(said(passed)).toContain('lane-a')
+    expect((await bash($, 'git reset --hard')).deny).toContain('lane-a')
+    expect(w.ran).toEqual(['Bash git stash'])
+  })
+
+  test('typed in the desktop app (an sdk host) counts as the person', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    expect((await allow($, 'sdk')).text ?? '').toMatch(/granted/)
+    expect((await bash($, 'git stash')).deny).toBeUndefined()
+  })
+
+  test('a pass covers a whole chain and is spent by it', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    await allow($)
+    expect((await bash($, 'git stash && git reset --hard')).deny).toBeUndefined()
+    expect((await bash($, 'git stash')).deny).toBeDefined()
+    expect(w.ran).toEqual(['Bash git stash && git reset --hard'])
+  })
+
+  test('a pass expires after about two minutes', turf({ git: 'ask' }), async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    await allow($)
+    await clock.advance(2 * MINUTE + 5_000)
+    expect((await bash($, 'git stash')).deny).toContain('lane-a')
+    expect(w.ran).toEqual([])
+    await allow($)
+    await clock.advance(MINUTE)
+    expect((await bash($, 'git stash')).deny).toBeUndefined()
+  })
+
+  test('only the person can grant it: a model-run /turf allow grants nothing', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    expect(((await allow($, 'model')).text ?? '')).toMatch(/only/i)
+    expect((await bash($, 'git stash')).deny).toContain('lane-a')
+    expect(w.ran).toEqual([])
+  })
+
+  test('no peer at risk, no block', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [])
+    await $.session.start(START)
+    expect((await bash($, 'git stash')).deny).toBeUndefined()
+    expect(w.asked).toEqual([])
+    expect(w.ran).toEqual(['Bash git stash'])
+  })
+
+  test('note and off behave as before; /turf allow says it is not guarding', turf({ git: 'note' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    expect(said(await bash($, 'git stash'))).toContain('lane-a')
+    expect((await allow($)).text ?? '').toMatch(/turfGit/)
+    expect(w.ran).toEqual(['Bash git stash'])
+  })
+
+  test('off checks nothing', turf({ git: 'off' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)])
+    await $.session.start(START)
+    expect((await bash($, 'git stash')).deny).toBeUndefined()
+    expect(w.ran).toEqual(['Bash git stash'])
+  })
+
+  test('the terminal keeps the ask, and no /turf allow is needed there', turf({ git: 'ask' }), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const w = world(on, [toucher(3 * MINUTE)], () => 'Run')
+    await $.session.start(TERM)
+    expect((await bash($, 'git stash')).deny).toBeUndefined()
+    expect(w.asked).toHaveLength(1)
+    expect((await allow($)).text ?? '').toMatch(/no pass needed/i)
+  })
 })
 
 test('a throw inside turf fails open: the call runs', turf({ edits: 'ask', git: 'ask' }), async ($, on) => {

@@ -2,6 +2,8 @@
 // (publish('turf'), carried by sessions); before an Edit, Write, NotebookEdit or a writing shell command, a live peer in
 // the same tree that touched the path recently is named, and so is a git command that can take its work. By default
 // nothing is refused or asked: the result carries one line, once per path per turn. Needs sessions; inert without it.
+// turfGit ask: the terminal asks. The desktop app answers an ask unseen, so there the git command is refused with a
+// reason the model sees, and only the person lifts it: they type /turf allow, which the engine marks as typed by them.
 // Every path fails open: whatever goes wrong here, the call runs as it would without turf.
 
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
@@ -15,6 +17,7 @@ import { isReadOnlyCommand } from '../shadow-undo/classify'
 import type { GitRisk } from './git'
 import * as P from './policy'
 import type { Config, Hit } from './policy'
+import type { Peer } from '../../shared/peers'
 
 type Engine = EngineInterface
 type Decision = { deny: string } | { lines: string[] }
@@ -26,6 +29,8 @@ const SKIP = 'Skip'
 const RUN = 'Run'
 const DONT = "Don't run"
 const OK_MARK = /#\s*turf-ok\b/i
+/** Who typed a command: the terminal's prompt box, a remote client, the desktop app (an SDK host). As handoff's loop. */
+const PEOPLE = new Set(['composer', 'bridge', 'sdk'])
 const NONE: Decision = { lines: [] }
 const FRESH_MS = 1_000
 
@@ -33,6 +38,10 @@ let cfg: Config = P.configOf({})
 let who: Ctx | string = 'turf'
 let cwd: string | undefined
 let platform: P.Platform = 'unknown'
+/** The desktop app answers a plugin's ask unseen. */
+let desktop = false
+/** When the person's /turf allow pass ends; undefined when none is held. */
+let passUntil: number | undefined
 const id = (path: string): string => P.canonical(path, platform)
 type Tree = { root: string; prefix: string }
 const trees = new Map<string, { tree: Tree; at: number }>()
@@ -151,6 +160,25 @@ async function decideGit($: Engine, g: GitRisk, here: ReturnType<typeof P.treePe
   return { deny: pick === undefined ? P.gitNobody(g, peer, more) : P.answered(pick) }
 }
 
+/** turfGit ask where the ask cannot be seen: refuse, with the peer and the files at risk, until the person allows it. */
+const guarding = (): boolean => desktop && cfg.git === 'ask'
+
+function blockGit(g: GitRisk, here: ReturnType<typeof P.treePeers>, now: number): string {
+  const [peer] = here
+  const files = [...new Set(here.flatMap(p => P.atRisk(p, now, cfg.windowMs)))]
+  return P.gitBlocked(g, peer as Peer, here.length - 1, files)
+}
+
+/** The person's /turf allow. Refused unless the engine says they typed it; the model cannot produce that origin. */
+async function allow($: Engine, args: string, origin: string | undefined): Promise<string> {
+  const word = args.trim().toLowerCase()
+  if (word !== 'allow') return P.passUsage(passUntil !== undefined && passUntil > (await $.clock.now()))
+  if (!guarding()) return P.passNotNeeded(!desktop ? 'this is not the desktop app, where turf asks you itself' : 'turfGit is not ask')
+  if (origin === undefined || !PEOPLE.has(origin)) return P.passPeopleOnly()
+  passUntil = (await $.clock.now()) + P.PASS_MS
+  return P.passGranted()
+}
+
 const pathOf = (e: ToolCallInput): string | undefined => {
   if (e.tool === 'Edit' || e.tool === 'Write') return e.file_path
   if (e.tool === 'NotebookEdit') return e.notebook_path
@@ -176,15 +204,25 @@ async function check($: Engine, e: ToolCallInput): Promise<Decision> {
     return hit === undefined ? NONE : decidePath($, hit, now, false)
   }
   const command = commandOf(e)
-  if (OK_MARK.test(command)) return NONE
+  // Where turf refuses without asking, the mark would let the model lift the block itself: it skips only the other checks.
+  const marked = OK_MARK.test(command)
+  if (marked && !guarding()) return NONE
   const lines: string[] = []
+  const blocks: string[] = []
   for (const step of P.shellSteps(command, dir, platform)) {
     const g = cfg.git === 'off' ? null : step.git?.risk ?? null
+    if (marked && !g) continue
     if (!g && (cfg.edits === 'off' || isReadOnlyCommand(step.piece))) continue
     const at = step.dir === null ? own : (await treeAt($, step.dir))?.root
     if (at === undefined) continue
     const here = await peersHere($, at, at === own)
     let d: Decision
+    if (g && guarding()) {
+      if (here[0] === undefined) continue
+      blocks.push(blockGit(g, here, now))
+      lines.push(P.gitNote(g, here[0], here.length - 1))
+      continue
+    }
     if (g) d = await decideGit($, g, here)
     else {
       const hit = P.findHit(here, now, cfg.windowMs, r => P.namesPath(step.piece, r, platform))
@@ -193,6 +231,14 @@ async function check($: Engine, e: ToolCallInput): Promise<Decision> {
     }
     if ('deny' in d) return d
     lines.push(...d.lines)
+  }
+  if (blocks.length > 0) {
+    // One pass covers one command, whatever its links: spent only when the command runs.
+    if (passUntil === undefined || now >= passUntil) {
+      passUntil = undefined
+      return { deny: blocks[0] ?? '' }
+    }
+    passUntil = undefined
   }
   return { lines }
 }
@@ -217,6 +263,8 @@ export const register: Feature = (on, options, ctx) => {
   hits = 0
   told.clear()
   passed.clear()
+  desktop = false
+  passUntil = undefined
 
   if (!ctx.isOn('sessions')) {
     on('session.start', {}, async ($, e, next) => {
@@ -238,11 +286,20 @@ export const register: Feature = (on, options, ctx) => {
     const info = await $.session.info().catch(() => undefined)
     platform = info?.platform && info.platform !== 'unknown' ? info.platform : P.platformOf(e.cwd)
     cwd = e.cwd ? P.normalize(e.cwd, platform) : undefined
+    desktop = (e as { surface?: string }).surface === 'desktop'
+    passUntil = undefined
     trees.clear()
     told.clear()
     passed.clear()
+    await guard($, ctx, 'command', () =>
+      $.command.register({ name: 'turf', description: 'Turf: allow the git command turf blocked, once (desktop app, turfGit ask)', argumentHint: 'allow' }),
+    )
     return started
   })
+
+  on('command.run', { command: 'turf' }, async ($, e) => ({ text: await allow($, e.args, e.origin?.kind) })).catch(() => ({
+    text: 'the command failed; see the debug log.',
+  }))
 
   on('turn.start', {}, async ($, e, next) => {
     if (e.agentId === undefined) {
