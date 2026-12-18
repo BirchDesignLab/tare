@@ -48,6 +48,8 @@ let cfg: Config = configOf({})
 let me: Ctx = { plugin: 'tare', feature: 'inbox-batcher', level: 'fleet', isOn: () => false }
 let busy = false
 let delivering = false
+/** A digest in flight: out of the hold, not yet taken by the engine; the store keeps it until it is. */
+let inflight: Held[] = []
 /** The sender's hint for its next prompt, after a lane message went with a note. */
 let hint: string | null = null
 
@@ -67,12 +69,21 @@ const heldKey = (id: string): string => `inboxBatcherHeld:${id}`
 const heldOf = (v: unknown): Held[] =>
   Array.isArray(v) ? v.filter((h): h is Held => typeof h === 'object' && h !== null && typeof h.at === 'number' && typeof h.text === 'string') : []
 
-/** Writes what is held now to the store (a fresh read each time); nothing held deletes the key. */
+/** Writes what is held now, and any digest still in flight, to the store (a fresh read each time); nothing to keep deletes the key. Throws if the write fails. */
 async function keepHeld($: EngineInterface): Promise<void> {
-  const held = await read($, heldAtom)
+  const held = [...inflight, ...(await read($, heldAtom))]
   const key = heldKey(await $.session.id())
   if (held.length > 0) await $.store.set(key, held)
   else await $.store.delete(key)
+}
+
+// Atom reads are copies, so a held message is found again by its arrival and text, not by identity.
+const same = (a: Held, b: Held): boolean => a.at === b.at && a.text === b.text
+
+/** The list without its last entry equal to `item` (the one just added). */
+const without = (list: Held[], item: Held): Held[] => {
+  const i = list.map(h => same(h, item)).lastIndexOf(true)
+  return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1)]
 }
 
 const managersOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -91,22 +102,27 @@ async function deliver($: EngineInterface, why: string): Promise<number> {
   delivering = true
   try {
     const now = await $.clock.now()
+    // The store keeps the digest's messages (inflight) until the engine has taken the prompt: a kill before then loses nothing.
+    inflight = held
     await update($, heldAtom, () => [])
     await showStatus($)
     log($, me, `digest of ${held.length} (${why})`)
     const r = await $.prompt.submit({ text: digestText(held, now) })
     if ('drop' in r && r.drop !== undefined) throw new Error(`dropped: ${r.drop}`)
-    await keepHeld($)
-    return held.length
   } catch (err) {
+    inflight = []
     await update($, heldAtom, now => [...held, ...now])
-    await keepHeld($)
+    await guard($, me, 'keep', () => keepHeld($))
     await showStatus($)
     $.ui.toast(`digest not delivered (${String(err)}); still held.`)
     throw err
   } finally {
     delivering = false
   }
+  // Delivered. A store that will not update now is only a stale copy (a restart may repeat the digest), never a reason to hold it again.
+  inflight = []
+  await guard($, me, 'keep', () => keepHeld($))
+  return held.length
 }
 
 function deliverLater($: EngineInterface, why: string): void {
@@ -246,6 +262,7 @@ export const register: Feature = (on, options, ctx) => {
   me = ctx
   busy = false
   delivering = false
+  inflight = []
   hint = null
 
   on('session.start', {}, async ($, e, next) => {
@@ -289,9 +306,19 @@ export const register: Feature = (on, options, ctx) => {
     const now = await $.clock.now()
     const urgent = isUrgent(e.text)
     const item: Held = { at: now, text: e.text, label: labelOf(e.text), urgent }
-    const held = await update($, heldAtom, h => [...h, item])
-    await keepHeld($)
-    await showStatus($)
+    let held: Held[]
+    try {
+      held = await update($, heldAtom, h => [...h, item])
+      // On disk before it is taken: only then is the message consumed.
+      await keepHeld($)
+    } catch (err) {
+      // Not on disk. Held in memory alone a kill would lose it, so it comes out of the hold and goes through to the model now, once.
+      await update($, heldAtom, h => without(h, item))
+      log($, me, `store write failed, message passed through: ${String(err)}`)
+      return next(e)
+    }
+    // Written: nothing below may send it through as well.
+    await guard($, me, 'status', () => showStatus($))
     if (urgent) deliverLater($, 'urgent')
     else if (held.length >= cfg.maxHeld) deliverLater($, `${held.length} held`)
     return { consumed: 'inbox-batcher: held for the next digest' }
@@ -304,6 +331,7 @@ export const register: Feature = (on, options, ctx) => {
   // Any other prompt carries what is held, so a turn the user starts reads it with no wake of its own.
   on('prompt.submit', {}, async ($, e, next) => {
     const context: string[] = []
+    let carried: Held[] = []
     if (e.command === undefined && hint !== null) {
       context.push(hint)
       hint = null
@@ -312,12 +340,26 @@ export const register: Feature = (on, options, ctx) => {
       const held = await read($, heldAtom)
       if (held.length > 0) {
         context.push(contextText(held, await $.clock.now()))
-        await update($, heldAtom, () => [])
-        await keepHeld($)
-        await showStatus($)
+        carried = held
       }
     }
-    return next(context.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...context] })
+    const withContext = context.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...context] }
+    if (carried.length === 0) return next(withContext)
+    // They stay held, and stored, until the prompt has entered: a kill, a drop or a failure on the way loses none.
+    // `delivering` keeps a digest from taking them too meanwhile (a digest's own prompt already has it set).
+    const owned = !delivering
+    delivering = true
+    try {
+      const sent = await next(withContext)
+      await guard($, me, 'carried', async () => {
+        await update($, heldAtom, h => h.filter(x => !carried.some(c => same(c, x))))
+        await keepHeld($)
+        await showStatus($)
+      })
+      return sent
+    } finally {
+      if (owned) delivering = false
+    }
   }).catch(($, e, next) => {
     if (next.called) throw new Error('inbox-batcher: prompt hook failed after the prompt entered')
     return next(e)

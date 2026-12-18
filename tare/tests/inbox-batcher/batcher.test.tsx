@@ -67,7 +67,15 @@ describe('inbox', () => {
   })
 })
 
-type World = { submits: string[]; statuses: (string | undefined)[]; queued: string[]; sent: string[]; toasts: string[]; kept: Record<string, unknown> }
+type World = { submits: string[]; statuses: (string | undefined)[]; queued: string[]; sent: string[]; toasts: string[]; kept: Record<string, unknown>
+  /** Store writes of a held message throw (set) or fail (delete): the disk is gone. */
+  failSet: boolean
+  failDelete: boolean
+  /** Store writes of a held message wait for this: a kill while the write is still going. */
+  gate: Promise<void> | null
+  /** Runs when a prompt reaches the engine, as a digest or the user's own: what a kill there would find, or the engine refusing. */
+  atPrompt: ((e: { origin: { kind: string } }) => void | Promise<void>) | null
+}
 
 const START = { cwd: 'C:/repo', surface: 'terminal', isInteractive: true } as const
 const PROMPT = { text: 'hi', wait: false, origin: { kind: 'composer' } } as const
@@ -75,10 +83,21 @@ const PEER = { kind: 'peer-send-message' } as const
 const CMD = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
 
 const world = (on: On, id = 'S1', stored: string[] = [], store: Record<string, unknown> = {}): World => {
-  const w: World = { submits: [], statuses: [], queued: [], sent: [], toasts: [], kept: { managers: stored, ...store } }
+  const w: World = { submits: [], statuses: [], queued: [], sent: [], toasts: [], kept: { managers: stored, ...store }, failSet: false, failDelete: false, gate: null, atPrompt: null }
   // Above the store in memory: what the plugin keeps there, as the test reads it.
-  on('store.set', {}, (_, e, next) => ((w.kept[e.key] = e.value), next(e)))
-  on('store.delete', {}, (_, e, next) => (delete w.kept[e.key], next(e)))
+  on('store.set', {}, async (_, e, next) => {
+    if (e.key.startsWith('inboxBatcherHeld')) {
+      await w.gate
+      if (w.failSet) throw new Error('disk full')
+    }
+    w.kept[e.key] = e.value
+    return next(e)
+  })
+  on('store.delete', {}, (_, e, next) => {
+    if (w.failDelete) throw new Error('disk gone')
+    delete w.kept[e.key]
+    return next(e)
+  })
   mock.store(on, { managers: stored, ...store })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: id }))
@@ -92,7 +111,8 @@ const world = (on: On, id = 'S1', stored: string[] = [], store: Record<string, u
     w.toasts.push(e.text)
     return { value: undefined }
   })
-  on('prompt.submit', (_, e) => {
+  on('prompt.submit', async (_, e) => {
+    await w.atPrompt?.(e)
     if (e.origin.kind === 'plugin') w.submits.push(e.text)
     return { text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }
   })
@@ -248,6 +268,99 @@ test('a new process for that session gets back what was held, and delivers it', 
   expect(w.submits).toHaveLength(1)
   expect(w.submits[0]).toContain('[1] from a, 20m ago')
   expect(w.kept['inboxBatcherHeld:S1']).toBeUndefined()
+})
+
+// The ack is the hook's return (consumed): the engine drops the message then. Until the write is done the message is only in memory.
+test('a message is not taken until it is on disk', solo('inbox-batcher'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run(inbox('on'))
+  let release = (): void => {}
+  w.gate = new Promise<void>(r => (release = r))
+  let taken = false
+  const p = $.session.receive({ origin: PEER, text: lane('a') }).then(r => ((taken = true), r))
+  await clock.advance(1)
+  expect(taken).toBe(false)
+  expect(w.kept['inboxBatcherHeld:S1']).toBeUndefined()
+  release()
+  expect((await p).consumed).toBeDefined()
+  expect(w.kept['inboxBatcherHeld:S1']).toHaveLength(1)
+})
+
+test('a store write that fails lets the message through unbatched, and it is not also held', solo('inbox-batcher'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run(inbox('on'))
+  w.failSet = true
+  const r = await $.session.receive({ origin: PEER, text: lane('a') })
+  expect(r.consumed).toBeUndefined()
+  expect(w.queued).toEqual([lane('a')])
+  w.failSet = false
+  expect((await $.command.run(inbox(''))).text).toContain('Nothing held')
+  await $.command.run(inbox('now'))
+  await clock.advance(60 * 60_000)
+  expect(w.submits).toEqual([])
+  // The next message, with the disk back, is held as before.
+  expect((await $.session.receive({ origin: PEER, text: lane('b') })).consumed).toBeDefined()
+  expect(w.kept['inboxBatcherHeld:S1']).toHaveLength(1)
+})
+
+test("a prompt that carries the held messages leaves them on disk until it has entered, and keeps them if it fails", solo('inbox-batcher'), async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run(inbox('on'))
+  await $.session.receive({ origin: PEER, text: lane('a') })
+  let atEngine: unknown
+  w.atPrompt = () => {
+    atEngine = w.kept['inboxBatcherHeld:S1']
+    throw new Error('refused')
+  }
+  await expect($.prompt.submit(PROMPT)).rejects.toThrow()
+  expect(atEngine).toHaveLength(1)
+  expect(w.kept['inboxBatcherHeld:S1']).toHaveLength(1)
+  expect((await $.command.run(inbox(''))).text).toContain('1 message held')
+  // Accepted this time: now they go.
+  w.atPrompt = null
+  const sent = await $.prompt.submit(PROMPT)
+  expect(sent.context?.[0]).toContain('[1] from a')
+  expect(w.kept['inboxBatcherHeld:S1']).toBeUndefined()
+  expect((await $.command.run(inbox(''))).text).toContain('Nothing held')
+})
+
+test('a digest keeps its messages on disk until the engine has taken it, even as another message arrives', solo('inbox-batcher'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run(inbox('on'))
+  await $.session.receive({ origin: PEER, text: lane('a') })
+  let atEngine: unknown
+  w.atPrompt = async e => {
+    if (e.origin.kind !== 'plugin') return
+    await $.session.receive({ origin: PEER, text: lane('b') })
+    atEngine = w.kept['inboxBatcherHeld:S1']
+  }
+  await $.command.run(inbox('now'))
+  await clock.advance(1)
+  expect(w.submits).toHaveLength(1)
+  expect((atEngine as { label: string }[]).map(h => h.label)).toEqual(['a', 'b'])
+})
+
+test('a digest that went is not held again when the store will not update afterwards', solo('inbox-batcher'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run(inbox('on'))
+  await $.session.receive({ origin: PEER, text: lane('a') })
+  w.failDelete = true
+  await $.command.run(inbox('now'))
+  await clock.advance(1)
+  expect(w.submits).toHaveLength(1)
+  expect((await $.command.run(inbox(''))).text).toContain('Nothing held')
+  await clock.advance(60 * 60_000)
+  expect(w.submits).toHaveLength(1)
 })
 
 test("a lane's message with gaps goes with a note, and the lane is told once beside its next prompt", solo('inbox-batcher'), async ($, on) => {
