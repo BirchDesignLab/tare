@@ -4,9 +4,10 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { LIVE_MS, forgetPeers, isLive, onPublish, publish, published, readPeers, repoKey, samePath } from '../../hooks/shared/peers'
+import { VERSION } from '../../hooks/catalog'
+import { LIVE_MS, forgetPeers, isLive, onPublish, parsePeer, publish, published, readPeers, repoKey, samePath } from '../../hooks/shared/peers'
 import type { Peer } from '../../hooks/shared/peers'
-import { cut, monthOf, parseRev, resumeLine, viewOf } from '../../hooks/features/sessions/presence'
+import { cut, monthOf, parseRev, resumeLine, viewOf, viewText } from '../../hooks/features/sessions/presence'
 import { LIST_PRICES } from '../../hooks/features/usage-meter/pricing'
 import { also, solo } from '../solo'
 
@@ -137,6 +138,7 @@ test('session start writes its own file at once: ids, cwd, tree, repo, branch, n
     tree: 'C:/git/demo-wt',
     repo: 'C:/git/demo',
     branch: 'feat/x',
+    version: VERSION,
     label: '',
     lastPrompt: '',
     lastPromptAt: 0,
@@ -418,4 +420,69 @@ test('with nothing else listing it, the command is sessions', solo('sessions'), 
   await $.session.start(START)
   expect(w.registered).toContain('sessions')
   expect(w.registered).not.toContain('lanes')
+})
+
+describe('the plugin version each session runs', () => {
+  const stale = (p: Peer) => JSON.stringify(p)
+
+  test('a record without a version reads as unknown, a bad one is dropped, a good one is kept; the rest of the record is untouched', solo('sessions'), () => {
+    expect(parsePeer(stale(peer({ sessionId: 'a' })))?.version).toBeUndefined()
+    expect(parsePeer(JSON.stringify({ ...peer({ sessionId: 'a' }), version: 7 }))?.version).toBeUndefined()
+    expect(parsePeer(stale(peer({ sessionId: 'a', version: '1.0.0' })))?.version).toBe('1.0.0')
+    expect(parsePeer(stale(peer({ sessionId: 'a', version: '1.0.0' })))?.cwd).toBe('C:/git/demo')
+  })
+
+  test('the pane names a peer on older code, one with no version as possibly old, and neither a peer on the same or newer code nor an ended one', solo('sessions'), () => {
+    const view = viewOf(
+      peer({ sessionId: 'me', version: '1.7.13', label: 'this one' }),
+      [
+        peer({ sessionId: 'old-1', version: '1.0.0', label: 'the old lane' }),
+        peer({ sessionId: 'none-1', label: 'the bare lane' }),
+        peer({ sessionId: 'same-1', version: '1.7.13', label: 'the same lane' }),
+        peer({ sessionId: 'new-1', version: '1.8.0', label: 'the newer lane' }),
+        peer({ sessionId: 'gone-1', version: '1.0.0', label: 'the ended lane', endedAt: NOW - MINUTE }),
+      ],
+      NOW,
+    )
+    const text = view.notes.join('\n')
+    expect(text).toContain('the old lane')
+    expect(text).toContain('1.0.0')
+    expect(text).toContain('restart')
+    expect(text).toContain('the bare lane')
+    expect(text).toMatch(/no version|unknown version/)
+    expect(text).not.toContain('the same lane')
+    expect(text).not.toContain('the newer lane')
+    expect(text).not.toContain('the ended lane')
+    expect(view.live.find(r => r.id === 'old-1')?.line).toContain('1.0.0')
+    expect(viewText(view)).toContain('restart')
+  })
+
+  test('this session is named when a peer runs newer code than it does', solo('sessions'), () => {
+    const view = viewOf(peer({ sessionId: 'me', version: '1.0.0' }), [peer({ sessionId: 'a', version: '1.7.13', label: 'the new lane' })], NOW)
+    expect(view.notes).toHaveLength(1)
+    expect(view.notes[0]).toContain('This session')
+    expect(view.notes[0]).toContain('1.0.0')
+    expect(view.notes[0]).toContain('1.7.13')
+    expect(view.notes[0]).toContain('restart')
+  })
+
+  test('all on one version: no note at all', solo('sessions'), () => {
+    const view = viewOf(peer({ sessionId: 'me', version: '1.7.13' }), [peer({ sessionId: 'a', version: '1.7.13' })], NOW)
+    expect(view.notes).toEqual([])
+  })
+
+  test('/sessions: the pane shows the note, from the files other sessions left, old and new', solo('sessions'), async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const files = new Map<string, string>([
+      [`${ROOT}/2026-12/old-1.json`, stale(peer({ sessionId: 'old-1', version: '1.0.0', label: 'the old lane' }))],
+      [`${ROOT}/2026-12/bare-1.json`, stale(peer({ sessionId: 'bare-1', label: 'the bare lane' }))],
+    ])
+    world(on, files)
+    await $.session.start(START)
+    await sessions($, '')
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /the old lane.*is on tare 1\.0\.0/ }))?.text).toContain('restart')
+    expect(await ui.find({ type: 'Text', text: /the bare lane.*no version/ })).toBeDefined()
+    await ui.unmount()
+  })
 })

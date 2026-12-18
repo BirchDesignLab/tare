@@ -8,7 +8,10 @@ import type { AzRepo } from './features/radar/azure'
 import type { CatalogEntry, Level } from './levels'
 import { configDir, dataDir } from './shared/paths'
 import { PRICES_AS_OF } from './shared/prices'
+import { readPeers } from './shared/peers'
+import type { Peer } from './shared/peers'
 import { slash } from './shared/slash'
+import { compareVersions, versionNotes } from './shared/version'
 
 /**
  * The oldest engine tare is known to load on. Since tare 1.4.0 fanout hooks `agent.report`, an event 2.1.308 does not
@@ -26,17 +29,7 @@ export const OLD_MARKETPLACE = 'generic-build-tools'
 
 export type Finding = { level: 'ok' | 'warn' | 'fail'; what: string; text: string }
 
-/** `2.1.311` against `2.1.308`: negative when older, by the numeric parts of the release. */
-export const compareVersions = (a: string, b: string): number => {
-  const parts = (v: string): number[] => (/^(\d+(?:\.\d+)*)/.exec(v)?.[1] ?? '0').split('.').map(Number)
-  const x = parts(a)
-  const y = parts(b)
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (x[i] ?? 0) - (y[i] ?? 0)
-    if (d !== 0) return d
-  }
-  return 0
-}
+export { compareVersions }
 
 export const engineFinding = (version: string | undefined): Finding =>
   version === undefined
@@ -83,6 +76,13 @@ export const azFinding = (repo: AzRepo, ext: Ran, signIn: Ran, isRadarOn: boolea
   }
   return { level: 'ok', what: 'az', text: `found, extension ${version || 'present'}, signed in to ${where}${isRadarOn ? '' : ' (used by radar, off now)'}` }
 }
+
+/**
+ * Open sessions on older plugin code, one warn each (none when all run this version, or no other session is open). This
+ * session is `version`; a peer's record with no version is named as possibly old, not as an error.
+ */
+export const sessionVersionFindings = (version: string, peers: readonly Peer[], now: number): Finding[] =>
+  versionNotes(version, peers, now).map(text => ({ level: 'warn' as const, what: 'session version', text }))
 
 export const gitFinding = (version: Ran): Finding =>
   version === null || version.exitCode !== 0
@@ -154,7 +154,7 @@ export const doctorText = (version: string, findings: readonly Finding[]): strin
   ].join('\n')
 }
 
-type Probe = Pick<EngineInterface, 'session' | 'process' | 'env' | 'settings' | 'store' | 'fs'>
+type Probe = Pick<EngineInterface, 'session' | 'process' | 'env' | 'settings' | 'store' | 'fs' | 'clock'>
 
 async function run($: Probe, argv: string[], timeoutMs = 10_000): Promise<Ran> {
   try {
@@ -226,6 +226,9 @@ export async function runDoctor($: Probe, input: DoctorInput): Promise<string> {
   const enabledRaw = await $.settings.read({ key: 'enabledPlugins' }).catch(() => undefined)
   const enabled = enabledRaw !== null && typeof enabledRaw === 'object' ? (enabledRaw as Record<string, unknown>) : undefined
   findings.push(oldPluginsFinding(installed, enabled))
+  // Other open sessions: a presence file that cannot be read says nothing, it is not a finding.
+  const peers = await readPeers($, { ended: false, maxAgeMs: 0 }).catch(() => [])
+  findings.push(...sessionVersionFindings(input.version, peers, await $.clock.now().catch(() => 0)))
   findings.push(pricesFinding(PRICES_AS_OF))
   findings.push(seatFinding())
   return doctorText(input.version, findings)
