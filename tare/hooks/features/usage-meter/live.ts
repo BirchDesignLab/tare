@@ -117,6 +117,8 @@ export const S = {
   fiveMinuteSigns: 0,
   isPinging: false,
   typedAt: undefined as number | undefined,
+  /** What the person has in the prompt box now, from prompt.change; empty once it is sent. */
+  draft: '',
   pendingErrors: 0,
   pendingBreaker: undefined as { command: string; args: string } | undefined,
   runningAgents: new Map<string, number>(),

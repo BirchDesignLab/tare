@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.24] 2026-12-18: Compact fills the box instead of queueing
+
+### Fixed
+
+- **Compact** (the band button, the alarm's Compact and "Compact first") queued `/compact`, which the engine holds until your next message, so at idle nothing ran (1.7.21 only said so). Now they put `/compact` in the prompt box and toast `Press Enter to compact.` (`Type /compact to compact.` where the box cannot be filled; `Type /compact to compact (your draft is kept).` when the box holds text, which they no longer replace). Your Enter runs it at once, as a typed command, and the toast still says `Compacted.` or `Compact refused: <why>` when it runs. "Compact first" cannot also put your held prompt back in the box, so its held-back message carries the prompt: press Enter on `/compact`, then send it again (#29).
+
 ## [1.7.23] 2026-12-18: Keep warm can be pressed again, Start fresh no longer waits on /clear
 
 ### Fixed
