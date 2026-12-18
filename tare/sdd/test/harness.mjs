@@ -16,7 +16,7 @@
 // verify-head agent. A Map plays the runtime's cache so a resumed run can be shown to replay.
 // Exit code 0 when every scenario passes, 1 otherwise.
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -212,6 +212,7 @@ scenario('standard happy path: implementer, verify-head, reviewer and gate-0 onl
   assert.ok(find('implementer').prompt.includes('pnpm lint, pnpm typecheck and pnpm coverage'))
   assert.ok(find('implementer').prompt.includes('pnpm exec biome check --write'))
   assert.ok(find('gate-0').prompt.includes('5. pnpm coverage exits 0.'))
+  assert.ok(find('gate-0').prompt.includes('name it in ignored, not in problems'), 'gate names failures under git-ignored paths without counting them')
   assert.equal(find('implementer').model + '/' + find('implementer').effort, 'sonnet/medium')
   assert.equal(find('review').model + '/' + find('review').effort, 'opus/medium')
   assert.ok(res.ledgerLines.at(-1).includes('complete') && res.ledgerLines.at(-1).includes('budget standard'))
@@ -2064,8 +2065,21 @@ scenario('worktree: profile by the main checkout name, work folder in the worktr
   assert.ok(r.tasks[0].args.workDir.startsWith(`${fwdp(wt)}/sandbox/sdd/plan-wt-`), r.tasks[0].args.workDir)
   assert.ok(r.warnings.some((w) => w.includes('--add-dir') && w.includes(fwdp(path.dirname(plan)))), r.warnings.join('|'))
   assert.equal(execFileSync('git', ['-C', wt, 'check-ignore', '-q', '--', 'sandbox/sdd/x'], { stdio: 'pipe' }).length, 0)
+  // centimanus#79: scratch in the repo sits where a bare `node --test` does not walk, and git ignores it
+  const scratchRoot = r.tasks[0].args.scratchRoot
+  assert.ok(scratchRoot.startsWith(`${fwdp(wt)}/node_modules/.sdd-scratch/`), scratchRoot)
+  const stray = path.join(scratchRoot, 'plan-wt-t1', 'ruler-review', 'tests', 'copy.test.mjs')
+  fs.mkdirSync(path.dirname(stray), { recursive: true })
+  fs.writeFileSync(stray, "import test from 'node:test'\ntest('scratch copy', () => { throw new Error('walked into scratch') })\n")
+  fs.mkdirSync(path.join(wt, 'tests'), { recursive: true })
+  fs.writeFileSync(path.join(wt, 'tests', 'own.test.mjs'), "import test from 'node:test'\ntest('own', () => {})\n")
+  const bare = spawnSync(process.execPath, ['--test', '--test-reporter=tap'], { cwd: wt, encoding: 'utf8' })
+  assert.equal(bare.status, 0, bare.stdout + bare.stderr)
+  assert.ok(/# pass 1\b/.test(bare.stdout), bare.stdout)
+  assert.equal(execFileSync('git', ['-C', wt, 'status', '--porcelain', '--', 'node_modules'], { encoding: 'utf8' }), '')
+  fs.rmSync(path.join(wt, 'tests'), { recursive: true })
   // an explicit --work-dir wins, and --profile-name reaches the lookup
-  const w2 = build({ plan, task: '1', repo: wt, sddHome: home, workDir: path.join(TMP, 'elsewhere'), profileName: 'other' }, fakeGit)
+  const w2 =build({ plan, task: '1', repo: wt, sddHome: home, workDir: path.join(TMP, 'elsewhere'), profileName: 'other' }, fakeGit)
   assert.equal(w2.tasks[0].args.workDir, fwdp(path.join(TMP, 'elsewhere')))
 })
 

@@ -4,6 +4,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.13] 2026-12-18: scratch in the repo sits where a bare test run does not walk
+
+### Fixed
+
+- sdd: when the work folder is inside the repo (a linked worktree's `sandbox/sdd/<label>`), `sdd-args build` now puts `scratchRoot` at `<repo>/node_modules/.sdd-scratch/<label>` instead of `<workDir>/scratch`, and writes a `.gitignore` of `*` there. node --test, jest, vitest, pytest and most linters skip `node_modules`, and it stays in the workspace a Codex seat can write. A ruler-review's scratch copy of `tests/` under `sandbox/` was picked up by gate-0's bare `npm test` (`node --test`, no path): 10 failures, all in the copy, against 2305/2305 in the repo (centimanus#79, mambo w2 Task 6). A work folder outside the repo keeps `<workDir>/scratch`.
+- sdd: the gate names a failure from a file under a git-ignored path in a new optional `ignored` field and does not count it against `ok`; the run log lists them. A backstop for scratch or build copies a test runner still walks.
+
 ## [1.7.12] 2026-12-18: no trailer set means no attribution line
 
 ### Changed

@@ -590,6 +590,7 @@ const GATE_BASE_PROPS = {
   head: { type: 'string', description: 'full sha from git rev-parse HEAD' },
   problems: { type: 'array', items: { type: 'string' } },
   preconditionFailed: { type: 'string', description: 'set only when the branch or HEAD check fails' },
+  ignored: { type: 'array', items: { type: 'string' }, description: 'failures from files under a git-ignored path (scratch copies, build output): named, not counted' },
 }
 const GATE = { type: 'object', properties: GATE_BASE_PROPS, required: ['ok', 'head', 'problems'] }
 // A lean gate that also runs the progress checks over a fix range reports guard hits.
@@ -1241,6 +1242,7 @@ async function runGate(label, expectedHead, answerText, progressRange) {
       `2. Working tree clean: ${CLEAN}. If dirty, name ${DIRTY_FILES}.`,
       ...GATE_CMDS.map((c, i) => `${i + 3}. ${c} exits 0.`),
       `Run each command once, in that order, saving its full output under ${scratch(label)}. For a failure, put the command and its first error lines in problems (file paths, rule names and messages only; never field values or payloads).`,
+      'A failure whose file is under a git-ignored path (git check-ignore -q <path> exits 0; for example a scratch copy or build output) is not this task\'s: name it in ignored, not in problems, and do not count it against ok. A command whose only failures are such files passes.',
       ...(progressRange ? ['Then the fix-round checks:', ...progressChecks(n + 3, progressRange)] : []),
       'head: git rev-parse HEAD (full sha).',
       'You are read-only: change nothing, commit nothing.',
@@ -1267,6 +1269,7 @@ async function gateOutcome(gl, g, expectedHead, progressRange) {
     log(`gate: ${gl} precondition failed: ${g.preconditionFailed}; stopping, not a finding`)
     return { stop: await finish(build('stopped', { stopped: 'precondition', stopPoint: `precondition:${gl}`, problem: `${gl}: ${g.preconditionFailed}` })) }
   }
+  if (g.ignored && g.ignored.length) log(`gate: ${gl} named ${g.ignored.length} failure(s) under git-ignored paths, not counted: ${g.ignored.join('; ')}`)
   const hits = guardFindings(g.guardHits || [], gl)
   if (hits.length) log(`gate: ${gl} flagged ${hits.length} gate-weakening change(s)`)
   // g.head is never taken: the gate's precondition already required HEAD to equal expectedHead.
