@@ -694,6 +694,30 @@ test('an ask no compaction answers expires: a typed /compact later says nothing'
   expect(toasts.filter(t => t.startsWith('Compact'))).toEqual([])
 })
 
+// #29, owner test 2026-12-18 (desktop, idle): the engine holds a queued command until the next submit, so a
+// $.command.run for it does not settle at idle. The button must not wait on it (a spinner, nothing ran) and says so.
+test('the band Compact does not wait for a /compact that only runs with the next message', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  on('session.compact', () => SUMMARY as never)
+  on('command.run', { command: 'compact' }, () => new Promise(() => undefined)) // queued; settles never, at idle
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const pressed = ui.press({ key: 'compact-handover' }).then(() => 'returned')
+  const result = await Promise.race([pressed, new Promise(r => setTimeout(() => r('spinning'), 200))])
+  expect(result).toBe('returned')
+  await ui.unmount()
+  expect(toasts.filter(t => t.startsWith('Queued')).concat(toasts.filter(t => t.startsWith('Sent')))).toEqual(['Queued: /compact runs with your next message.'])
+  // the answer path stays: when the queued /compact does run
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)
+  expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compacted.'])
+})
+
 // A /compact the engine will not run (no command, a turn guard) says why in the toast.
 test('when the engine refuses the /compact itself, the toast says why', solo('usage-meter', {}, WALK), async ($, on) => {
   const files = new Map<string, string>()
