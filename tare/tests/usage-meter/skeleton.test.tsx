@@ -168,6 +168,11 @@ describe('the status string', () => {
     expect(statusText({ ...glance(332_000), hasBand: true })).toBe('$0.11/call · session $3.80 · cache 52m')
   })
 
+  test('the beside cell says the cache clock and the next price, so the status leaves out `cache` and `/call`', () => {
+    expect(statusText({ ...glance(214_000), hasBeside: true })).toBe('214k ctx · session $3.80')
+    expect(statusText({ ...glance(214_000), hasBand: true, hasBeside: true })).toBe('session $3.80')
+  })
+
   test('the buttons use the same words everywhere: no "Let it go", no "Let go"', () => {
     expect(Object.values(ACTION_LABELS)).toEqual(['Keep warm', 'Let it cool', 'Let it cool', 'Hand off', 'Compact', 'Hide'])
   })
@@ -557,6 +562,50 @@ describe('beside the prompt', () => {
       await narrow.unmount()
     })
   }
+})
+
+describe('the status leaves out what the beside cell says', () => {
+  const settled = async ($: Engine, on: On, statuses: string[]) => {
+    world(on, new Map(), [], [], statuses)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(214_000)])
+    await $.session.start({ ...START, surface: 'desktop' })
+    await turn($, 't1')
+    await clock.advance(MINUTE)
+
+    return clock
+  }
+
+  test('cell not drawn yet: the status keeps cache and /call; drawn: both leave at once; narrow again: they return', solo('usage-meter'), async ($, on) => {
+    const statuses: string[] = []
+    const clock = await settled($, on, statuses)
+    expect(statuses.at(-1)).toContain('cache ')
+    expect(statuses.at(-1)).toContain('/call')
+    const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+    expect(await ui.find({ type: 'Client' })).toBeDefined()
+    await clock.advance(10)
+    expect(statuses.at(-1)).not.toContain('cache')
+    expect(statuses.at(-1)).not.toContain('/call')
+    expect(statuses.at(-1)).toContain('session $')
+    await ui.unmount()
+    const narrow = await $.ui.mount({ ...BESIDE, surface: 'desktop', props: { ...BESIDE.props, maxColumns: 8 } })
+    await clock.advance(10)
+    expect(statuses.at(-1)).toContain('cache ')
+    expect(statuses.at(-1)).toContain('/call')
+    await narrow.unmount()
+  })
+
+  test('a turn running does not bring them back: the cell is still the one drawn', solo('usage-meter'), async ($, on) => {
+    const statuses: string[] = []
+    const clock = await settled($, on, statuses)
+    const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+    await clock.advance(10)
+    const working = await $.ui.mount({ ...BESIDE, requestId: 'beside-2', surface: 'desktop', props: { ...BESIDE.props, isWorking: true } })
+    await clock.advance(10)
+    expect(statuses.at(-1)).not.toContain('/call')
+    await working.unmount()
+    await ui.unmount()
+  })
 })
 
 describe('a turn costs', () => {

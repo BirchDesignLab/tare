@@ -27,6 +27,19 @@ const isContextInBand = (): boolean => {
   return drawn === 'usage-meter/rest' || (drawn === 'usage-meter' && alarmSaysContext())
 }
 
+/** The cache clock beside the prompt drew on its last idle render (skeleton.tsx tells us): the footer leaves `cache` and `/call` to it. */
+let besideDrawn = false
+
+/**
+ * BesidePrompt's note, after an idle render, whether it drew. It flipped: the footer follows at once. A render while a
+ * turn runs says nothing (the cell is blank then by design), so the footer does not flicker between turns.
+ */
+export function besideMoved($: Engine, isDrawn: boolean): void {
+  if (isDrawn === besideDrawn) return
+  besideDrawn = isDrawn
+  $.clock.after(0, () => void guard($, S.ctx, 'status', async () => showStatus($, await $.clock.now())))
+}
+
 /** What the band had drawn when the status last read it. */
 let seenDrawn: string | undefined
 
@@ -52,6 +65,7 @@ export async function showStatus($: Engine, now: number): Promise<void> {
   const parts = statusParts({
     // The band says the context while its gauge, or an alarm that says it, is what is drawn (shared/band.ts).
     hasBand: (mainContext(l) ?? 0) > 0 && isContextInBand(),
+    hasBeside: besideDrawn,
     ledger: l,
     month,
     monthKey: monthKey(now, S.tzOffset),

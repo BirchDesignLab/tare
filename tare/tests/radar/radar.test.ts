@@ -559,7 +559,28 @@ test('a PR merged ends the stake without a wake-up; runs then finishing on the d
   expect(w.statuses.at(-1)).toContain('CI passed')
   expect(w.submits).toEqual([])
   // The merge still reaches the model, beside the next prompt.
-  expect((await $.prompt.submit(PROMPT)).context?.join(' ')).toContain('PR #41 was merged.')
+  const told = (await $.prompt.submit(PROMPT)).context?.join(' ')
+  expect(told).toContain('PR #41 was merged.')
+  // CI on the default branch for a push this session did not make is not worth the model's context; the footer shows it.
+  expect(told).not.toContain('CI on main')
+  expect(told).not.toContain('the PR or CI changed')
+})
+
+test('CI on the default branch for a commit this session pushed still reaches the model', solo('radar'), async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on)
+  const MAIN = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+  const run = { id: 9, name: 'ci', status: 'in_progress', conclusion: '', headSha: MAIN, url: 'U', createdAt: iso(T0) }
+  w.setRuns([run])
+  w.setGit(GIT_OUT.replace(OID, MAIN).replace('# branch.head feat/x', '# branch.head main').replace('origin/feat/x', 'origin/main'))
+  await $.session.start(START)
+  await clock.advance(5_000)
+  await userTurn($, w, 't1', { commit: { sha: MAIN, kind: 'committed', branch: 'main' } })
+  await clock.advance(3 * 60_000)
+  w.setRuns([{ ...run, status: 'completed', conclusion: 'success' }])
+  await clock.advance(2 * 60_000)
+  // The pusher is woken with the news, as for any staked branch.
+  expect(w.submits.join(' ')).toContain('CI on main')
 })
 
 test('a commit made before pushing another lane survives a merge here', solo('radar'), async ($, on) => {

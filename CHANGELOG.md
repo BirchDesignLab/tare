@@ -4,6 +4,14 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.20] 2026-12-18: nothing said twice, no radar noise after a merge
+
+### Changed
+
+- The cache countdown and the per-call price were in the footer and beside the prompt. While the cache clock is drawn beside the prompt, the footer leaves out `cache 58m` and `$0.08/call`: `5h 41% · 7d 19% · 1 dirty · CI passed · master · $0.08/call · session $62.2 · Dec $2,640 · cache 58m` is now `5h 41% · 7d 19% · 1 dirty · CI passed · master · session $62.2 · Dec $2,640`, and the cell beside the prompt says the countdown and the next call's price.
+  - Where the cell cannot draw (a narrow window, a terminal without client views, no cache TTL or call known yet) the footer keeps both. While a turn runs the cell is blank by design and the footer keeps what it last had, so it does not flicker.
+- radar no longer adds CI or review news on `main` or `master` to your next prompt when this session did not push it (a merge fast-forwarded the branch, someone else pushed): `radar: CI on master (ca92a48) finished: 1 passed.` cost context and told the model nothing to act on. The footer still shows it, a PR merged or closed still reaches the model, and news on a branch, PR or commit this session pushed, opened or watches (`radar: CI on PR #73 ... finished`) works as before.
+
 ## [1.7.19] 2026-12-18: the footer and band at side-by-side widths
 
 ### Changed
