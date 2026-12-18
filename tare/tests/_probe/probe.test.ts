@@ -3,7 +3,7 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { CMD, solo, START, world } from '../solo'
+import { CMD, MOUNT_MS, solo, START, world } from '../solo'
 
 test('the probe counts its runs and reads its own label', solo('_probe', { label: 'x' }), async ($, on) => {
   const w = world(on)
@@ -14,14 +14,14 @@ test('the probe counts its runs and reads its own label', solo('_probe', { label
   expect(w.status.at(-1)).toBe('probe x 2')
 })
 
-test('ctx.isOn says whether another feature is on in this load: its override wins over the level', { options: { level: 'core', probe: 'on', radar: 'on' } }, async ($, on) => {
+test('ctx.isOn says whether another feature is on in this load: its override wins over the level', { timeoutMs: MOUNT_MS, options: { level: 'core', probe: 'on', radar: 'on' } }, async ($, on) => {
   world(on)
   await $.session.start(START)
   const r = await $.command.run({ command: 'probe', args: '', ...CMD })
   expect(r.text).toContain('radar on')
 })
 
-test('ctx.isOn says a feature the level does not hold is off', { options: { level: 'core', probe: 'on' } }, async ($, on) => {
+test('ctx.isOn says a feature the level does not hold is off', { timeoutMs: MOUNT_MS, options: { level: 'core', probe: 'on' } }, async ($, on) => {
   world(on)
   await $.session.start(START)
   const r = await $.command.run({ command: 'probe', args: '', ...CMD })

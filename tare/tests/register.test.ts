@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { CMD, levelOptions, solo, START, world } from './solo'
+import { CMD, levelOptions, solo, START, TIMED, world } from './solo'
 
 /** The bottom of config.describe: the row as the engine would draw it. */
 const rows = (on: On): void => {
@@ -14,7 +14,7 @@ const PROVIDER = { plugin: 'tare', tier: 'user' } as const
 const row = (key: string) => ({ key, label: key, isHidden: false, provider: PROVIDER })
 
 describe('conditional registration', () => {
-  test('by default (core, probe auto) the probe registers nothing; /tare is always there', async ($, on) => {
+  test('by default (core, probe auto) the probe registers nothing; /tare is always there', TIMED, async ($, on) => {
     const w = world(on)
     await $.session.start(START)
     expect(w.commands).toContain('tare')
@@ -86,7 +86,7 @@ describe('welcome', () => {
 })
 
 describe('/config rows', () => {
-  test('an off feature hides its own option rows; overrides and the level stay', async ($, on) => {
+  test('an off feature hides its own option rows; overrides and the level stay', TIMED, async ($, on) => {
     world(on)
     rows(on)
     await $.session.start(START)
