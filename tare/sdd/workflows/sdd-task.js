@@ -9,7 +9,7 @@ export const meta = {
     { title: 'Check', detail: 'checker runs the suggested check for each cannot-verify item' },
     { title: 'Fix', detail: 'fixer, progress checker and re-reviewer per round, up to maxRounds' },
     { title: 'Gate', detail: "independent run of the profile's verify commands, head and clean-tree check" },
-    { title: 'Verify', detail: 'verifyHead reads the head sha from git after each stage that commits' },
+    { title: 'Verify', detail: 'verifyHead reads the head sha and the commit range from git after each stage that commits' },
   ],
 }
 
@@ -90,6 +90,11 @@ export const meta = {
  * entry's text goes to exactly one agent (the first consumer at or after its stop point), so earlier
  * calls replay from cache. A resume always re-passes the full args.
  * Head shas come only from verifyHead, a Haiku role that runs git rev-parse HEAD and git cat-file.
+ * It also lists base..HEAD (git log), and the script stops the task at precondition:verifyHead, naming
+ * each sha, for any commit in that range no agent of the task reported (implementer, committer,
+ * fixers), under or on top of its own. Answer "keep" (adopt them as the task's own, re-read once) or
+ * "abort" (stopped: "aborted"). It never resets or rebases. It runs after the implementer and after
+ * each fix round, so one check covers every gap since the base; gates, checker and ruler check HEAD.
  * This script never pushes or merges; every agent is told the same.
  */
 
@@ -600,8 +605,9 @@ const VERIFY_HEAD = {
   properties: {
     revParse: { type: 'string', description: 'the raw stdout of git rev-parse HEAD, copied exactly' },
     catFile: { type: 'string', description: 'the raw stdout of the cat-file check: EXISTS <sha> or MISSING' },
+    range: { type: 'string', description: 'the raw stdout of the git log range command, one line per commit (<sha>@<parents>@<subject>), copied exactly; empty when HEAD is the base' },
   },
-  required: ['revParse', 'catFile'],
+  required: ['revParse', 'catFile', 'range'],
 }
 
 // ---------- shared prompt pieces ----------
@@ -887,36 +893,101 @@ const sameSha = (a, b) => {
   const x = String(a || '').trim().toLowerCase(), y = String(b || '').trim().toLowerCase()
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x))
 }
+// The range of the task: git log A.base..HEAD, one line per commit "<sha>@<parent shas>@<subject>".
+// The script parses the raw output (never the agent's summary). null: not a readable range.
+const RANGE_LINE = /^([0-9a-f]{40})@((?:[0-9a-f]{40} ?)*)@(.*)$/
+function parseRange(text) {
+  const out = []
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const m = RANGE_LINE.exec(line.replace(/^[0-9A-Fa-f]{40}/, (x) => x.toLowerCase()))
+    if (!m || out.some((c) => c.sha === m[1])) return null
+    out.push({ sha: m[1], parents: m[2].trim() ? m[2].trim().toLowerCase().split(/ +/) : [], subject: m[3].replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 100) })
+  }
+  return out
+}
+// The shas this task's own agents reported (implementer, committer, fixers) plus any the controller
+// kept. A commit in the range that none of them made is foreign.
+const OWN = []
+const isOwn = (s) => OWN.some((o) => sameSha(o, s))
+const addOwn = (shas) => {
+  for (const s of shas) if (s && !isOwn(s)) OWN.push(String(s).trim().toLowerCase())
+}
+function foreignIn(commits) {
+  const out = []
+  commits.forEach((c, i) => {
+    if (isOwn(c.sha)) return
+    const under = commits.slice(i + 1).find((d) => isOwn(d.sha))
+    out.push(Object.assign({}, c, { where: under ? `under the task's commit ${under.sha.slice(0, 7)}` : "on top of the task's last commit", merge: c.parents.length > 1 }))
+  })
+  return out
+}
+const foreignList = (list) => list.map((f) => `${f.sha} "${f.subject || '(no subject)'}" (${f.where}${f.merge ? ', a merge' : ''})`).join('; ')
+function adoptForeign(list) {
+  for (const c of list) {
+    addOwn([c.sha])
+    if (!state.commits.some((x) => sameSha(x.sha, c.sha))) state.commits.push({ sha: c.sha, subject: `${c.subject} (foreign, kept by the controller)` })
+  }
+}
+// An "abort" answer at precondition:verifyHead (consumed here; any other text means keep).
+function abortAnswer() {
+  if (!ANSWERS) return false
+  let es = ANSWERS.entries.filter((e) => e.preLabel === 'verifyHead' && !e.usedPre)
+  if (!es.length) es = ANSWERS.entries.filter((e) => e.preLabel === '' && !e.usedPre).slice(0, 1)
+  if (!es.some((e) => /^abort\b/i.test(e.text))) return false
+  for (const e of es) {
+    e.usedPre = true
+    e.delivered = true
+  }
+  return true
+}
 // exact: agentHead was named by the controller (implemented.head); a difference stops the run.
 // own: { base, shas }, the stage's base and the shas the committing agent itself reported (its head
-// and commits). A git head that is neither the base nor one of them is a commit this task did not
-// make (another session in the same checkout): the run stops at precondition:verifyHead, and an
-// answer there re-reads HEAD once and goes on with it.
+// and commits); they join the task's own set (OWN). The same agent also lists the range
+// A.base..HEAD, and every commit in it that no agent of this task reported (under or on top of its
+// own: another session in the same checkout, a lane in the wrong worktree) stops the run at
+// precondition:verifyHead, naming each sha. The answer "keep" (any text but "abort") re-reads once,
+// adopts them as the task's own and goes on; "abort" stops the task. Nothing is reset or rebased.
+// Without own (the dirty-tree stop) only the head is read.
 async function verifyHead(agentHead, label, exact = false, own = null, recheck = '') {
   const prompt = [
-    `Read-only git check in ${REPO}. Run these two commands in ${SHELL_NAME} and return the raw stdout of each, copied exactly, with no interpretation. Change nothing.`,
+    `Read-only git check in ${REPO}. Run these three commands in ${SHELL_NAME} and return the raw stdout of each, copied exactly, with no interpretation. Change nothing.`,
     `1. git -C "${REPO}" rev-parse HEAD`,
     `2. ${catFileCommand()}`,
-    'Return revParse (the stdout of command 1) and catFile (the stdout of command 2).',
+    `3. git -C "${REPO}" log --reverse --topo-order --format=%H@%P@%s ${A.base}..HEAD (one line per commit, copy every line; empty output when HEAD is ${A.base})`,
+    'Return revParse (the stdout of command 1), catFile (the stdout of command 2) and range (the stdout of command 3).',
     HOUSE,
   ].join('\n') + recheck
   const run = (p, l) => call(p, { label: l, phase: 'Verify', schema: VERIFY_HEAD, ...role('verifyHead') })
+  // commits is null when the range is needed (own given, HEAD moved) and unreadable or not ending at HEAD.
+  const read = (v) => {
+    const h = gitSha(v)
+    if (!h || !own || sameSha(h, A.base)) return { head: h, commits: [] }
+    const c = parseRange(v && v.range)
+    return { head: h, commits: c && c.some((x) => x.sha === h) ? c : null }
+  }
+  const rangeStop = (l) => Object.assign(new Error(`verifyHead: ${l} did not return a readable commit list of ${A.base}..HEAD`), {
+    verifyStop: `verifyHead: ${l} did not return the commits of ${A.base}..HEAD as <sha>@<parents>@<subject> lines that include HEAD; check git log in ${REPO}, then answer at precondition:verifyHead to re-run it once`,
+  })
   let v = await run(prompt, label)
-  let head = gitSha(v)
-  if (!head) {
+  let got = read(v)
+  if (!got.head || got.commits === null) {
     const ans = preconditionAnswers('verifyHead')
     if (ans) {
-      log(`verifyHead: ${label} returned no valid sha; retrying with the controller answer`)
+      log(`verifyHead: ${label} returned ${got.head ? 'no readable commit list' : 'no valid sha'}; retrying with the controller answer`)
       v = await run(`${prompt}\n\n${ans}`, `${label}-retry`)
-      head = gitSha(v)
+      got = read(v)
     }
   }
+  const head = got.head
   if (!head) {
     const shown = v ? JSON.stringify({ revParse: String(v.revParse).slice(0, 60), catFile: String(v.catFile).slice(0, 20) }) : 'no result'
     throw Object.assign(new Error(`verifyHead: ${label} did not return a 40-hex sha that exists (${shown})`), {
       verifyStop: `verifyHead: ${label} did not return a 40-hex sha that exists in git (${shown}); check the repository in ${REPO}, then answer at precondition:verifyHead to re-run it once`,
     })
   }
+  if (got.commits === null) throw rangeStop(label)
   const a = String(agentHead || '').trim().toLowerCase()
   if (exact && !(a.length >= 7 && head.startsWith(a))) {
     throw Object.assign(new Error(`verifyHead: implemented.head ${a.slice(0, 16)} is not git HEAD ${head}`), {
@@ -924,19 +995,43 @@ async function verifyHead(agentHead, label, exact = false, own = null, recheck =
     })
   }
   if (a && !(a.length >= 7 && head.startsWith(a))) log(`agent-reported head ${a.slice(0, 16)}... differs from git; using git`)
-  if (own && !sameSha(head, own.base) && !own.shas.some((s) => sameSha(s, head))) {
-    const ans = preconditionAnswers('verifyHead')
-    if (!ans) {
-      throw Object.assign(new Error(`verifyHead: ${label}: git HEAD ${head} is no commit this task's agent reported`), {
-        verifyStop: `verifyHead: ${label}: git HEAD ${head} is neither the head the agent reported (${a.slice(0, 12) || 'none'}) nor one of its commits, so a commit this task did not make is on the branch: another session may have committed in ${REPO}. Check git log ${own.base}..HEAD; reset that commit away or keep it, then answer at precondition:verifyHead to re-read HEAD once and go on with it`,
-      })
-    }
-    log(`verifyHead: ${label}: git HEAD ${head.slice(0, 7)} is no commit the agent reported; re-reading it once with the controller answer`)
-    const again = gitSha(await run(`${prompt}\n\n${ans}`, `${label}-retry`))
-    if (!again) throw Object.assign(new Error(`verifyHead: ${label}-retry did not return a 40-hex sha that exists`), { verifyStop: `verifyHead: ${label}-retry did not return a 40-hex sha that exists in git; check the repository in ${REPO}, then answer at precondition:verifyHead again` })
-    return again
+  if (!own) return head
+  addOwn(own.shas)
+  let foreign = foreignIn(got.commits)
+  if (!foreign.length && !sameSha(head, own.base) && !isOwn(head)) foreign = [{ sha: head, parents: [], subject: '', where: 'at HEAD', merge: false }]
+  if (!foreign.length) return head
+  if (own.adopt) {
+    log(`verifyHead: ${label}: ${foreign.length} commit(s) the controller made by hand before its committer answer are adopted as the task's own`)
+    adoptForeign(foreign)
+    return head
   }
-  return head
+  const names = foreignList(foreign)
+  const shas7 = foreign.map((f) => f.sha.slice(0, 7)).join(', ')
+  if (abortAnswer()) {
+    throw Object.assign(new Error(`verifyHead: ${label}: the controller aborted over ${shas7}`), {
+      abortStop: `aborted by the controller at ${label}: ${foreign.length} commit(s) in ${A.base}..${head} that this task did not make were not adopted: ${names}. Nothing was reset or rebased; remove them by hand or start a fresh run`,
+    })
+  }
+  const ans = preconditionAnswers('verifyHead')
+  if (!ans) {
+    throw Object.assign(new Error(`verifyHead: ${label}: ${foreign.length} commit(s) no agent of this task reported (${shas7})`), {
+      verifyStop: `verifyHead: ${label}: ${foreign.length} commit(s) in ${A.base}..${head} that this task did not make (another session, a manager or a lane in the wrong worktree may have committed in ${REPO}): ${names}. Nothing was reset or rebased. Check git log ${A.base}..HEAD, then answer at precondition:verifyHead: "keep" adopts them as this task's own (they are reviewed and gated with it; if you reset any away first, HEAD is re-read once) or "abort" stops the task`,
+    })
+  }
+  log(`verifyHead: ${label}: ${foreign.length} commit(s) this task did not make (${shas7}); re-reading HEAD once with the controller answer`)
+  const again = read(await run(`${prompt}\n\n${ans}`, `${label}-retry`))
+  if (!again.head) throw Object.assign(new Error(`verifyHead: ${label}-retry did not return a 40-hex sha that exists`), { verifyStop: `verifyHead: ${label}-retry did not return a 40-hex sha that exists in git; check the repository in ${REPO}, then answer at precondition:verifyHead again` })
+  if (again.commits === null) throw rangeStop(`${label}-retry`)
+  // Only the commits the controller was shown are adopted; one that appeared since stops again.
+  const shown = new Set(foreign.map((f) => f.sha))
+  const fresh = foreignIn(again.commits).filter((f) => !shown.has(f.sha))
+  if (fresh.length) {
+    throw Object.assign(new Error(`verifyHead: ${label}-retry: ${fresh.length} further foreign commit(s)`), {
+      verifyStop: `verifyHead: ${label}-retry: ${fresh.length} further commit(s) in ${A.base}..${again.head} that this task did not make appeared since the stop: ${foreignList(fresh)}. Nothing was reset or rebased. Answer at precondition:verifyHead again ("keep" or "abort")`,
+    })
+  }
+  adoptForeign(foreignIn(again.commits))
+  return again.head
 }
 const ownShas = (base, w) => ({ base, shas: [w && w.head].concat(((w && w.commits) || []).map((c) => c.sha)).filter(Boolean) })
 
@@ -1379,6 +1474,8 @@ if (IMPLEMENTED) {
 // commit "controller": the implementer left its work in the tree; one agent stages and commits it.
 // No file to commit and a clean tree is a finish, as under commit "none".
 let nothingToCommit = false
+// The controller answered at committer after committing the leftovers by hand: those commits are sanctioned.
+let handCommitted = false
 if (COMMIT_MODE === 'controller' && !IMPLEMENTED && (impl.status === 'DONE' || impl.status === 'DONE_WITH_CONCERNS')) {
   const reply = answersFor(stopPos('committer'))
   const answer = reply ? `\n${reply}` : ''
@@ -1392,7 +1489,10 @@ if (COMMIT_MODE === 'controller' && !IMPLEMENTED && (impl.status === 'DONE' || i
       state.head = await verifyHead(t && t.head, 'verify-head-impl', false, null, `\nVerify HEAD for the dirty-tree stop after check ${committerAttempt}.`)
       return await finish(build('stopped', { stopped: 'committer', stopPoint: 'committer', questions: state.questions.concat(impl.questions, [`commit "controller": the tree is not clean: ${left}. Commit or remove the changes, then answer at committer to recheck.`]) }))
     }
-    if (answer) impl.head = t.head
+    if (answer) {
+      impl.head = t.head
+      handCommitted = true
+    }
     log('implement: commit "controller": nothing to commit and the tree is clean')
     nothingToCommit = true
   } else if (done.why) {
@@ -1404,7 +1504,7 @@ if (COMMIT_MODE === 'controller' && !IMPLEMENTED && (impl.status === 'DONE' || i
 
 state.commits.push(...impl.commits)
 state.questions.push(...impl.questions)
-state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED), IMPLEMENTED ? null : ownShas(A.base, impl))
+state.head = await verifyHead(impl.head, 'verify-head-impl', Boolean(IMPLEMENTED), IMPLEMENTED ? null : Object.assign(ownShas(A.base, impl), { adopt: handCommitted }))
 log(`implement: ${impl.status}, ${impl.commits.length} commit(s), head ${String(state.head).slice(0, 7)}, tests: ${impl.testSummary}`)
 
 if (impl.status === 'BLOCKED' || impl.status === 'NEEDS_CONTEXT') {
@@ -1850,6 +1950,11 @@ return await finish(build('complete'))
     if (open.length) state.parked.push(...open)
     log(`${e.message}; stopping`)
     return await finish(build('stopped', { stopped: 'precondition', stopPoint: 'precondition:verifyHead', problem: e.verifyStop }))
+  }
+  if (e && e.abortStop) {
+    if (open.length) state.parked.push(...open)
+    log(`${e.message}; stopping`)
+    return await finish(build('stopped', { stopped: 'aborted', problem: e.abortStop }))
   }
   if (!e || !e.budgetStop) throw e
   // open findings come back as parked for visibility; a resume recomputes them from cache
