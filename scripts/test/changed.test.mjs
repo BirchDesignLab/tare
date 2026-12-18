@@ -21,7 +21,11 @@ const FIXTURE = {
   'tare/hooks/features/zzz/x.ts': `export const x = 1\n`,
   'tare/hooks/shared/util.ts': `export const util = 2\n`,
   'tare/types/index.d.ts': `export type T = number\n`,
-  'tare/tests/solo.ts': `import { R } from '../hooks/register'\nexport const solo = R\n`,
+  // As in the real tree: tests mount the module through the engine, so nothing imports register.
+  'tare/tests/solo.ts': `import { CATALOG } from '../hooks/catalog'\nexport const solo = CATALOG\n`,
+  'tare/hooks/doctor.ts': `import { dep } from './dep'\nexport const doctor = dep\n`,
+  'tare/hooks/dep.ts': `export const dep = 3\n`,
+  'tare/tests/doctor.test.ts': `import { doctor } from '../hooks/doctor'\nvoid doctor\n`,
   'tare/tests/a/a.test.ts': `import { solo } from '../solo'\nimport { A } from '../../hooks/features/a/index'\nvoid [solo, A]\n`,
   'tare/tests/a/other.test.ts': `export {}\n`,
   'tare/tests/b/b.test.ts': `import { solo } from '../solo'\nimport { B } from '../../hooks/features/b/index'\nvoid [solo, B]\n`,
@@ -66,16 +70,28 @@ describe('selectTests', () => {
     assert.ok(r.notes.some(n => /zzz/.test(n)))
   })
 
-  test('shared code selects every test that imports it, through register', () => {
-    assert.deepEqual(sel(['tare/hooks/shared/util.ts']), ['tare/tests/a/a.test.ts', 'tare/tests/b/b.test.ts', 'tare/tests/c/c.test.ts', 'tare/tests/shared.test.ts'])
+  test('shared code selects every test that imports it, through the graph', () => {
+    assert.deepEqual(sel(['tare/hooks/shared/util.ts']), ['tare/tests/a/a.test.ts', 'tare/tests/shared.test.ts'])
   })
 
-  test('register selects what mounts the module', () => {
-    assert.deepEqual(sel(['tare/hooks/register.tsx']), ['tare/tests/a/a.test.ts', 'tare/tests/b/b.test.ts', 'tare/tests/c/c.test.ts'])
+  test('register, catalog and levels select every test: nothing imports them, the engine loads them', () => {
+    for (const f of ['tare/hooks/register.tsx', 'tare/hooks/catalog.ts', 'tare/hooks/levels.ts']) assert.deepEqual(sel([f]), ALL, f)
+  })
+
+  test('doctor selects the tests that import it', () => {
+    assert.deepEqual(sel(['tare/hooks/doctor.ts']), ['tare/tests/doctor.test.ts'])
+  })
+
+  test('a file only doctor imports selects doctor tests', () => {
+    assert.deepEqual(sel(['tare/hooks/dep.ts']), ['tare/tests/doctor.test.ts'])
+  })
+
+  test('a hub nothing imports (check, checkpane, tare) selects every test', () => {
+    assert.deepEqual(sel(['tare/hooks/check.ts']), ALL)
   })
 
   test('types select their importers, through the graph', () => {
-    assert.deepEqual(sel(['tare/types/index.d.ts']), ['tare/tests/a/a.test.ts', 'tare/tests/b/b.test.ts', 'tare/tests/c/c.test.ts', 'tare/tests/types.test.ts'])
+    assert.deepEqual(sel(['tare/types/index.d.ts']), ['tare/tests/b/b.test.ts', 'tare/tests/types.test.ts'])
   })
 
   test('the shared test helper selects its importers', () => {

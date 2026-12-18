@@ -12,8 +12,9 @@
 //   - tare/hooks/features/<f>/** selects tare/tests/<f>/**, and any test that imports a changed module directly or through
 //     other modules. The chain stops at the modules that import every feature (register, catalog, check, checkpane, tare, doctor):
 //     every test mounts the whole module through them, so passing through them would select everything for any change;
-//   - anything engine-wide (hooks/shared, catalog, levels, register, the types, a test helper) selects every test that imports
-//     it, through the whole graph; plugin.json, tsconfig.json and hooks.json select every test;
+//   - anything engine-wide (hooks/shared, the types, a test helper, and check, checkpane, tare, doctor) selects every test that
+//     imports it, through the whole graph (every test, if none does); register, catalog, levels, plugin.json, tsconfig.json and
+//     hooks.json are loaded by the engine, not imported by tests, and select every test;
 //   - tare/skills and tare/sdd select the tests of the fleet skills and sdd.
 // The tests run on a copy of tare/ with the other test files deleted, so the working tree is left as it is.
 import { spawnSync } from 'node:child_process'
@@ -28,7 +29,8 @@ const CODE_RE = /\.(?:tsx?|mts|jsx?|mjs)$/
 const SCAN_DIRS = ['tare/hooks', 'tare/tests', 'tare/types']
 // Importers of every feature: a feature's change does not travel through these.
 const HUBS = new Set(['register.tsx', 'catalog.ts', 'check.ts', 'checkpane.tsx', 'tare.ts', 'doctor.ts'].map(f => `tare/hooks/${f}`))
-const WHOLE_PLUGIN = [/^tare\/\.claude-plugin\//, /^tare\/tsconfig\.json$/, /^tare\/hooks\/hooks\.json$/]
+// Files the engine loads and no test imports: a change to one can touch any test.
+const WHOLE_PLUGIN = [/^tare\/hooks\/(?:register\.tsx|catalog\.ts|levels\.ts)$/, /^tare\/\.claude-plugin\//, /^tare\/tsconfig\.json$/, /^tare\/hooks\/hooks\.json$/]
 const FOLDER_OF = [[/^tare\/skills\//, ['fleet-skills']], [/^tare\/sdd\//, ['sdd']]]
 
 function walk(root, rel, out) {
@@ -154,7 +156,10 @@ export function selectTests(root, changed, { all = false } = {}) {
       continue
     }
     if (known.has(f) && SCAN_DIRS.some(d => f.startsWith(`${d}/`))) {
-      if (!reach(f, false)) notes.push(`${f}: no test imports it`)
+      if (!reach(f, false)) {
+        if (HUBS.has(f)) for (const t of tests) add(t, `${f} changed, and no test imports it (the whole plugin)`)
+        else notes.push(`${f}: no test imports it`)
+      }
       continue
     }
     notes.push(`${f}: no test depends on it`)
