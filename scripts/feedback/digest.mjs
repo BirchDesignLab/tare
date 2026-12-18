@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Feedback digest: read signal records, group them, compare with the last run, propose issues. Format: docs/feedback-format.md.
 //
-//   node scripts/feedback/digest.mjs [--since 30d] [--dirs a,b] [--json] [--file <signature>]
+//   node scripts/feedback/digest.mjs [--since 30d] [--dirs a,b] [--json] [--file <signature> [--tool <tool>]]
 //
 // Reads only. `--file <signature>` is the one path that writes to GitHub (issue plus board item), from an existing draft.
 // No dependencies; `gh` is called through one injectable runner so tests never touch the network.
@@ -15,6 +15,7 @@ const OWNER = 'BirchDesignLab'
 const DEFAULT_THRESHOLDS = { events: 3, sessions: 2 }
 const ALWAYS = new Set(['gripe', 'correction'])
 const TOOLS = new Set(['tare', 'centimanus', 'kit'])
+const TOOLS_RE = /^(tare|centimanus|kit)-/
 const SIG_RE = /^[a-z0-9:-]+$/
 const TRACKER = { tare: { repo: `${OWNER}/tare`, board: 11 }, kit: { repo: `${OWNER}/tare`, board: 11 }, centimanus: { repo: `${OWNER}/centimanus`, board: 9 } }
 
@@ -325,7 +326,7 @@ export function run({ config = configDir(), now = Date.now(), gh = ghRun, dirs, 
 
   const prop = propose(groups, cfg.thresholds, gh)
   const proposals = prop.proposals.map(g => {
-    const file = join(digests, 'drafts', `${g.signature.replace(/:/g, '-')}.md`)
+    const file = join(digests, 'drafts', `${g.tool ?? 'tare'}-${g.signature.replace(/:/g, '-')}.md`)
     if (!existsSync(file)) {
       mkdirSync(join(digests, 'drafts'), { recursive: true })
       writeFileSync(file, draftFor(g, names(g)))
@@ -359,9 +360,17 @@ export function toJson(r) {
 }
 
 // File one proposal from its draft, then add it to the board. The only code that writes to GitHub.
-export function fileDraft(signature, { config = configDir(), gh = ghRun } = {}) {
-  const file = join(config, 'tare', 'feedback', 'digests', 'drafts', `${signature.replace(/:/g, '-')}.md`)
-  if (!existsSync(file)) throw new Error(`no draft for ${signature}: ${file}`)
+export function fileDraft(signature, { config = configDir(), gh = ghRun, tool: want } = {}) {
+  const dir = join(config, 'tare', 'feedback', 'digests', 'drafts')
+  const slug = signature.replace(/:/g, '-')
+  let names = []
+  try {
+    names = readdirSync(dir)
+  } catch {}
+  const hits = names.filter(f => (want ? f === `${want}-${slug}.md` : TOOLS_RE.test(f) && f.replace(/^[a-z]+-/, '') === `${slug}.md`))
+  if (!hits.length) throw new Error(`no draft for ${signature} in ${dir}`)
+  if (hits.length > 1) throw new Error(`more than one draft matches ${signature} (${hits.join(', ')}): pass --tool`)
+  const file = join(dir, hits[0])
   const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
   const [first, ...rest] = text.split('\n')
   const title = first.replace(/^#\s*/, '').trim()
@@ -407,10 +416,10 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--json') opt.json = true
-    else if (['--since', '--dirs', '--file'].includes(a)) opt[a.slice(2)] = argv[++i]
+    else if (['--since', '--dirs', '--file', '--tool'].includes(a)) opt[a.slice(2)] = argv[++i]
   }
   if (opt.file) {
-    const r = fileDraft(opt.file)
+    const r = fileDraft(opt.file, { tool: opt.tool })
     console.log(r.url)
     for (const n of r.notes) console.log(`note: ${n}`)
     return

@@ -171,7 +171,7 @@ test('run writes report, state, draft; keeps an edited draft; --dirs replaces de
   const c = setup([rec({ id: '1', count: 3, session: 's1' }), rec({ id: '2', session: 's2' })])
   const out = run({ config: c, now: NOW, gh: quiet })
   assert.equal(out.proposals.length, 1)
-  const draft = join(c, 'tare', 'feedback', 'digests', 'drafts', 'papercut-x.md')
+  const draft = join(c, 'tare', 'feedback', 'digests', 'drafts', 'tare-papercut-x.md')
   assert.ok(existsSync(draft))
   assert.ok(existsSync(join(c, 'tare', 'feedback', 'digests', '2026-12-18.md')))
   assert.ok(existsSync(join(c, 'tare', 'feedback', 'digests', 'state.json')))
@@ -200,7 +200,7 @@ test('fileDraft creates the issue and sets board fields by name', () => {
   const c = tmp()
   const dd = join(c, 'tare', 'feedback', 'digests', 'drafts')
   mkdirSync(dd, { recursive: true })
-  writeFileSync(join(dd, 'gripe.md'), '# Feedback: gripe (tare)\n\n- tool: tare\n- signature: gripe\n\nfeedback-signature: gripe\n')
+  writeFileSync(join(dd, 'tare-gripe.md'), '# Feedback: gripe (tare)\n\n- tool: tare\n- signature: gripe\n\nfeedback-signature: gripe\n')
   const calls = []
   const fields = [
     { id: 'F1', name: 'Status', options: [{ id: 'O1', name: 'Todo' }] },
@@ -222,4 +222,7 @@ test('fileDraft creates the issue and sets board fields by name', () => {
   assert.equal(calls.filter(x => x.includes('item-edit')).length, 3)
   assert.ok(r.notes.some(n => /Size/.test(n)))
   assert.throws(() => fileDraft('nope', { config: c, gh }))
+  writeFileSync(join(dd, 'centimanus-gripe.md'), '# x\n\n- tool: centimanus\n\nfeedback-signature: gripe\n')
+  assert.throws(() => fileDraft('gripe', { config: c, gh }), /--tool/)
+  assert.equal(fileDraft('gripe', { config: c, gh, tool: 'tare' }).url, r.url)
 })
