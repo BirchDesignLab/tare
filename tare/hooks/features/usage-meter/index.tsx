@@ -270,6 +270,7 @@ export const register: Feature = (on, options, ctx) => {
     if (e.command !== undefined) return next(e)
     const now = await $.clock.now()
     S.typedAt = undefined
+    S.draft = ''
     $.clock.after(0, () => void guard($, S.ctx, 'hours', () => countPrompt($, now)))
     const own = await read($, ledgerAtom)
     // The person is back: a Keep warm or Let go held for the gap that just ended.
@@ -290,12 +291,13 @@ export const register: Feature = (on, options, ctx) => {
       return { drop: `held back: the cache is cold. /handoff writes the handoff from the transcript; ${back.where}.${back.tail}` }
     }
     if (choice === 'compact') {
-      // #29: the host refuses a compaction called from this hook (it would compact under the turn the hook holds), so
-      // the prompt used to go cold anyway. Hold it back and compact once the hook has returned; a toast says how it went.
-      const back = await putBack($, e.text)
-      $.clock.after(0, () => void guard($, S.ctx, 'compact first', () => compactNow($, 'compact first')))
+      // #29: the host refuses a compaction called from this hook, and a queued /compact waits for the next submit. So the
+      // prompt is held back and `/compact` goes in the box for the person's Enter (a toast-free fill: the words here say
+      // it). The held prompt cannot also go back in the box, so the message carries it, to send after the compaction.
+      const isFilled = await compactNow($, 'compact first', true)
+      const next1 = isFilled ? 'Press Enter to compact' : 'Type /compact to compact'
 
-      return { drop: `held back: compacting first; ${back.where}. Send it again once compaction is done.${back.tail}` }
+      return { drop: `held back: compacting first. ${next1}, then send your prompt again:\n\n${e.text}` }
     }
 
     return next(e)
@@ -304,6 +306,7 @@ export const register: Feature = (on, options, ctx) => {
   // Typing into a session whose cache lapses within minutes: the keeper warms it before the prompt goes.
   on('prompt.change', {}, async ($, e, next) => {
     const answered = await next(e)
+    S.draft = e.text
     if (e.text.trim() !== '' && !S.isWorking) {
       const now = await $.clock.now()
       S.typedAt = now
