@@ -4,6 +4,20 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.23] 2026-12-18: Keep warm can be pressed again, Start fresh no longer waits on /clear
+
+### Fixed
+
+- **Keep warm** after a failed ping (an error, a miss, nothing to fork) stopped for the rest of the idle gap, and the band had no button to press it again. Now:
+  - A ping that failed or missed the cache stops that Keep warm, and the band says so: `Keep warm stopped · the ping failed · Keep warm · $0.09 · Let it cool` (or `the ping missed the cache`). Pressing **Keep warm** again is a new hold and gets one fresh try; **Let it cool** ends it. The auto policy still stops for the gap.
+  - Where there is nothing to fork, retrying is pointless until you send a message, so the press says so at once and sends nothing: `Can't keep warm: nothing to fork until you send a message`. The band row stays until your next call.
+- **Start fresh** in the handoff pane waited on `/clear`, which the engine holds until your next message (the same queue as the Compact button), so at idle it likely hung and never filled the prompt, and whatever you typed next would have run under it. It no longer runs `/clear` at all: it puts `/clear` in the prompt box and toasts `Press Enter to clear; the handoff prompt fills after.` (`Type /clear; the handoff prompt fills after.` where the box cannot be filled). Your Enter runs it as a typed command, and the resume prompt goes in the box once the session has started again from that clear, not before: a fill made first would not survive it. A wait no clear answers within 10 minutes is dropped.
+- Leftovers from the 1.7.19 and 1.7.20 reviews: the generated band block in `register.tsx` sits at the indent of the hook around it; the footer forgets the beside-cell and band memory when the plugin reloads; and when one band alarm swaps for another of the other kind (over the line for cooling) the footer follows at once, not at the next tick.
+
+### Changed
+
+- `node scripts/test/changed.mjs` no longer counts a release bump: a diff of `tare/hooks/catalog.ts` or `tare/.claude-plugin/plugin.json` that only changes the version line selects nothing (it selected about 1000 tests in 48 files, close to the full suite).
+
 ## [1.7.22] 2026-12-18: Keep warm says what it did
 
 ### Fixed

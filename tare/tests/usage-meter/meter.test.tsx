@@ -7,6 +7,7 @@ import type { Ledger } from '../../hooks/features/usage-meter/state'
 import { dur, paneRows, paneSections, rowText, statusParts, statusText, usd, versus } from '../../hooks/features/usage-meter/format'
 import { applyStep, buildMonthView, dayKey, familyOf, latestBySession, newLedger, pace, withAgent, withEngine } from '../../hooks/features/usage-meter/ledger'
 import { LIST_PRICES, callCost, isPriced, parseOverrides, rebuildCost } from '../../hooks/features/usage-meter/pricing'
+import { bandKey, besideMoved, isBesideDrawn, resetFooter } from '../../hooks/features/usage-meter/statusline'
 import { buildReport, countPrs, parseShortstat } from '../../hooks/features/usage-meter/report'
 
 const OCT_22 = Date.UTC(2026, 9, 22, 18, 0)
@@ -454,4 +455,24 @@ test('a model with no list price is priced as Opus 5.5 and said once: a toast pe
   ])
   const ledger = JSON.parse(files.get('C:\\Users\\dev\\.claude\\usage-meter\\2026-10\\sess-1.json') ?? '{}') as Ledger
   near(ledger.byModel['claude-newmodel-9']?.cost, 2 * 0.06004, 6)
+})
+
+// #84: the footer's memory of the band (module state) starts fresh when the plugin loads again.
+describe('the footer starts clean after a reload', () => {
+  const fake = { clock: { after: () => undefined } } as unknown as Parameters<typeof besideMoved>[0]
+
+  test('resetFooter forgets that the beside cell was drawn', () => {
+    besideMoved(fake, true)
+    expect(isBesideDrawn()).toBe(true)
+    resetFooter()
+    expect(isBesideDrawn()).toBe(false)
+  })
+
+  test('an alarm swapping for the other kind moves the band: the key says whether the alarm says the context', () => {
+    expect(bandKey('usage-meter', true)).not.toBe(bandKey('usage-meter', false))
+    // only usage-meter's alarms have the two kinds; the gauge and others are one key each
+    expect(bandKey('usage-meter/rest', true)).toBe(bandKey('usage-meter/rest', false))
+    expect(bandKey('inbox-batcher', true)).toBe(bandKey('inbox-batcher', false))
+    expect(bandKey(undefined, true)).toBe(bandKey(undefined, false))
+  })
 })

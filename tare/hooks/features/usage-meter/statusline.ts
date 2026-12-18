@@ -30,6 +30,15 @@ const isContextInBand = (): boolean => {
 /** The cache clock beside the prompt drew on its last idle render (skeleton.tsx tells us): the footer leaves `cache` and `/call` to it. */
 let besideDrawn = false
 
+/** Whether the beside cell is drawn, as far as the footer knows. */
+export const isBesideDrawn = (): boolean => besideDrawn
+
+/** The feature's reload: the footer forgets the cell and the band, as `resetBand()` does for the band (#84). A load draws them again. */
+export function resetFooter(): void {
+  besideDrawn = false
+  seenDrawn = undefined
+}
+
 /**
  * BesidePrompt's note, after an idle render, whether it drew. It flipped: the footer follows at once. A render while a
  * turn runs says nothing (the cell is blank then by design), so the footer does not flicker between turns.
@@ -44,12 +53,20 @@ export function besideMoved($: Engine, isDrawn: boolean): void {
 let seenDrawn: string | undefined
 
 /**
+ * What the footer follows of the band: the offer drawn, and for usage-meter's alarms whether the row says the context. One
+ * alarm swapping for the other kind (over the line for cooling) keeps the offer's name and changes what the footer leaves out (#84).
+ */
+export const bandKey = (offer: string | undefined, alarmSays: boolean): string | undefined =>
+  offer === 'usage-meter' ? `${offer}:${alarmSays ? 'context' : 'no context'}` : offer
+
+/**
  * The entry hook calls this after each draw of the band. What holds the gauge's place changed (an inbox row, a cooling
  * row, the gauge back): the footer follows at once, not at the next tick.
  */
 export async function bandMoved($: Engine): Promise<void> {
-  if (bandDrawn() === seenDrawn) return
-  seenDrawn = bandDrawn()
+  const key = bandKey(bandDrawn(), alarmSaysContext())
+  if (key === seenDrawn) return
+  seenDrawn = key
   $.clock.after(0, () => void guard($, S.ctx, 'status', async () => showStatus($, await $.clock.now())))
 }
 
@@ -61,7 +78,7 @@ export async function showStatus($: Engine, now: number): Promise<void> {
   }
   const t = ttl()
   const month = await read($, monthAtom)
-  seenDrawn = bandDrawn()
+  seenDrawn = bandKey(bandDrawn(), alarmSaysContext())
   const parts = statusParts({
     // The band says the context while its gauge, or an alarm that says it, is what is drawn (shared/band.ts).
     hasBand: (mainContext(l) ?? 0) > 0 && isContextInBand(),

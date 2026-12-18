@@ -136,6 +136,8 @@ export type PlanInput = {
   gapPings: number
   /** Pings sent on the Keep warm in force. A real call does not reset it: only a new Keep warm does. */
   holdPings?: number
+  /** How the Keep warm in force last stopped (`holdStopOf`): it pings no more until pressed again, or until a real call for `nothing-to-fork`. */
+  holdStop?: HoldStop
   dayPings: number
   maxGapPings: number
   isUsualHour: boolean
@@ -143,6 +145,18 @@ export type PlanInput = {
   typedAgoMs?: number
   lastPingAt?: number
 }
+
+/** Why a Keep warm stopped: its ping failed, found no cache, or the host had nothing to fork with. */
+export type HoldStop = 'failed' | 'missed' | 'nothing-to-fork'
+
+const HOLD_STOP_REASON: Record<HoldStop, string> = {
+  failed: 'the ping failed',
+  missed: 'the ping missed the cache',
+  'nothing-to-fork': 'nothing to fork until you send a message',
+}
+
+/** The words for a stopped Keep warm (the plan's reason, and the band's). */
+export const holdStopSays = (stop: HoldStop): string => HOLD_STOP_REASON[stop]
 
 export type Plan = {
   /** Ping now. */
@@ -203,8 +217,10 @@ export const planPing = (p: PlanInput): Plan => {
   if (reason === undefined) {
     return none(p.ctx < p.floor ? 'context under the floor' : p.policy === 'by hand' ? 'by hand' : p.ttl === '5m' ? 'no work running' : 'outside usual hours')
   }
-  // A ping that found no cache, or nothing to fork, stops the keeper until the next real call.
-  if (p.gapPings >= STOPPED) return none('stopped for this gap')
+  // A ping that found no cache, failed, or had nothing to fork stops the auto policy until the next real call. A Keep warm
+  // has its own stop (#77): a new press is a new hold and gets one fresh try, except where there was nothing to fork.
+  if (p.hold === 'warm' && p.holdStop !== undefined) return none(HOLD_STOP_REASON[p.holdStop])
+  if (p.hold !== 'warm' && p.gapPings >= STOPPED) return none('stopped for this gap')
   if (p.hold === 'warm') {
     if ((p.holdPings ?? 0) >= cap) return none(`${reason}: ${cap} pings on this Keep warm`)
   } else if (p.gapPings >= cap) return none(`${reason}: ${cap} pings this gap`)

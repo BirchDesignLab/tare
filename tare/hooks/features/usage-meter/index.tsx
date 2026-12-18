@@ -37,7 +37,7 @@ import { parseOverrides, LIST_PRICES } from './pricing'
 import { receipt, recordStep } from './receipts'
 import { coldSend, priceTag } from './sentinel'
 import { besideCell, costRow, spinnerSuffix, withChip } from './skeleton'
-import { bandMoved as bandMovedImpl, showStatus, tick } from './statusline'
+import { bandMoved as bandMovedImpl, resetFooter, showStatus, tick } from './statusline'
 import { compactNow, evaluateAlerts, sawCompaction } from './band'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
@@ -130,6 +130,7 @@ export async function answerMeter($: Engine, e: { args: string }) {
 
 export const register: Feature = (on, options, ctx) => {
   S.ctx = ctx
+  resetFooter()
   S.cfg = configOf(options)
   S.prices = [...parseOverrides(S.cfg.priceOverrides), ...LIST_PRICES]
 

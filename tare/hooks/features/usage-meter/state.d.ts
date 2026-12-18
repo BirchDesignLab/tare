@@ -158,8 +158,8 @@ export type Ledger = {
 
 /** The numbers an alarm row draws itself (its countdown ticks in a Client), beside the alert's `text`. */
 export type AlarmRow = {
-  /** `combined`: over the line and the cache cooling; `cooling`; `line`: over the line alone. */
-  kind: 'combined' | 'cooling' | 'line'
+  /** `combined`: over the line and the cache cooling; `cooling`; `line`: over the line alone; `stopped`: a Keep warm in force whose ping failed, missed or had nothing to fork. */
+  kind: 'combined' | 'cooling' | 'line' | 'stopped'
   ctx: number
   /** Tokens past the line (`combined`, `line`). */
   past?: number
@@ -171,6 +171,8 @@ export type AlarmRow = {
   handoff?: number
   /** What a ping that keeps the cache warm costs. */
   ping?: number
+  /** Why the Keep warm in force stopped (`stopped`). */
+  why?: string
 }
 
 /** `actions`: the cache alert's Keep warm and Let it go, the handover's Hand off (with Hide), in place of Hide. */

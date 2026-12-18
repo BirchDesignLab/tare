@@ -234,14 +234,40 @@ export async function startHandoff($: Engine, mode: 'auto' | 'transcript' = 'aut
     : 'writing the handoff from the transcript (the cache is cold or this process has no turn to fork); it opens here for review.'
 }
 
-/** /clear, then the resume prompt in the box: the person reads it and presses Enter. */
+/** A Start fresh whose `/clear` has been asked and not yet seen to run: the box is filled when the session starts again from a clear. */
+type Fresh = { resume: string; rel: string }
+let waitingFresh: Fresh | undefined
+const FRESH_EXPIRES_MS = 10 * 60_000
+
+/**
+ * Fills the box with `/clear` for the person to send, then the resume prompt once it has run (#79).
+ *
+ * Not `$.command.run`: the engine holds a queued command until the session's next submit, so whatever the person typed
+ * next would land in the cleared session without the handoff, or run under the clear, and a `/clear` they typed
+ * themselves could run the queued one a second time. Their Enter runs `/clear` as a typed command, at once. The box is
+ * then filled by `fillAfterClear`, from the `classic.SessionStart` with `source: 'clear'` that a /clear raises: a fill
+ * made before the clear would not survive it. A wait no clear answers within ten minutes is dropped.
+ */
 async function startFresh($: Engine): Promise<void> {
   const d = await read($, draftAtom)
   if (d?.resume == null) return
   await $.ui.close({ id: PANE }).catch(() => undefined)
-  await $.command.run({ command: 'clear', args: '' })
-  const filled = await $.prompt.fill({ text: d.resume }).catch(() => ({ isFilled: false }))
-  if (!filled.isFilled) $.ui.toast(`cleared; the resume prompt is in ${d.rel} under "Resume prompt".`, { timeoutMs: 10_000 })
+  const mine: Fresh = { resume: d.resume, rel: d.rel }
+  waitingFresh = mine
+  $.clock.after(FRESH_EXPIRES_MS, () => {
+    if (waitingFresh === mine) waitingFresh = undefined
+  })
+  const filled = await $.prompt.fill({ text: '/clear' }).catch(() => ({ isFilled: false }))
+  $.ui.toast(filled.isFilled ? 'Press Enter to clear; the handoff prompt fills after.' : 'Type /clear; the handoff prompt fills after.', { timeoutMs: 10_000 })
+}
+
+/** The session started again from a /clear: the resume prompt of a waiting Start fresh goes in the box, once. */
+async function fillAfterClear($: Engine): Promise<void> {
+  const fresh = waitingFresh
+  if (fresh === undefined) return
+  waitingFresh = undefined
+  const filled = await $.prompt.fill({ text: fresh.resume }).catch(() => ({ isFilled: false }))
+  if (!filled.isFilled) $.ui.toast(`cleared; the resume prompt is in ${fresh.rel} under "Resume prompt".`, { timeoutMs: 10_000 })
 }
 
 const savedToast = (rel: string, isShown: boolean): string =>
@@ -392,6 +418,7 @@ export const register: Feature = (on, options, ctx) => {
   // A resume past the cache's TTL: the first prompt writes the whole context again. Say what a handoff costs instead.
   on('classic.SessionStart', {}, async ($, e, next) => {
     const answered = await next(e)
+    if (e.source === 'clear') await guard($, ctx, 'handoff fill after clear', () => fillAfterClear($))
     const tokens = e.context_tokens ?? 0
     if (e.source === 'resume' && e.prompt_cache_likely_expired === true && cfg.coldOfferTokens > 0 && tokens >= cfg.coldOfferTokens) {
       const rebuild = e.estimated_cache_write_usd === undefined ? rebuildOf(e.model ?? '', tokens, ttl) : { usd: e.estimated_cache_write_usd, isEstimate: false }

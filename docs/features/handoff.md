@@ -77,7 +77,7 @@ In `/config`, under tare. The rows show while handoff is on.
 
 **From usage-meter.** With both features on, **Hand off** on the meter's handover alert starts the same write as `/handoff`, and **Hand off instead** in its cold-cache ask starts `/handoff transcript` and puts your prompt back in the box.
 
-**Start fresh** runs `/clear`, then fills the prompt box with the fenced block under the handoff's last "Resume prompt" heading. You read it and press Enter. The old transcript stays on disk; `/resume` brings it back.
+**Start fresh** puts `/clear` in the prompt box and toasts `Press Enter to clear; the handoff prompt fills after.` (`Type /clear; ...` where the box cannot be filled); it runs nothing itself, because the engine would hold a queued `/clear` until your next message. Your Enter runs it. Once the session has started again from that clear, Start fresh fills the prompt box with the fenced block under the handoff's last "Resume prompt" heading. You read it and press Enter. The old transcript stays on disk; `/resume` brings it back.
 
 **Cold resume**: a resume past the cache's TTL over `handoffColdOfferTokens` gets a toast with the rebuild's price and the offer of `/handoff`, which writes from the transcript with no rebuild.
 
