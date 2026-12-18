@@ -22,7 +22,7 @@ Add `--budget lean|standard|strict` or `--tier <name>` when the task needs it. K
 ## Read the result
 
 - `complete` / `approve`: append the ledger lines (`node <kit>/scripts/append-ledger.mjs <result file> <ledger>`); for a review with an artifact, commit it.
-- `parked`: rule on each `parked` item yourself, record the rulings in the ledger, then go on (for a wave: a new `sdd-wave` with `base: head` and `carried` from the result).
+- `parked`: rule on each `parked` item yourself, record the rulings in the ledger, then go on (for a wave: a new `sdd-wave` with `base: head` and `carried` from the result). A parked finding with `origin: "older"` is a critical or important defect older than the wave: the task did not cause it and did not fix it. Fix it in a task of its own, or file it, before the branch ships; never record it as a minor.
 - `stopped`: answer it (below). `minorsOnly` (review): file the minors, run the review again fresh.
 - Check a "complete" against git (`git log`, `git status`) before you report it.
 

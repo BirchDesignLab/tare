@@ -1564,6 +1564,15 @@ scenario('review: approve with no artifact configured: reviewer and verify-head 
   assert.equal(find('reviewer').model + '/' + find('reviewer').effort, 'opus/medium')
 })
 
+// centimanus#83: a deploy break filed as a deferred minor before 1.7.9 must not be excused again here.
+scenario('review: a deferred minor that breaks a deploy, build or data path is raised at its real severity', async () => {
+  const r = await mod('branch-review.js')
+  const { find } = await run(r, reviewArgs({ ledgerPath: 'C:/w/ledger.md' }), responder(atHead()))
+  const p = find('reviewer').prompt
+  assert.ok(p.includes('"minor (deferred):"') && p.includes('a deferred item that breaks a deploy, a build or a data path is a new finding at its real severity'))
+  assert.ok(p.includes('whatever the ledger called it'))
+})
+
 scenario('review: artifact from profile.review.artifactDir: the path comes from the branch; bad paths throw', async () => {
   const r = await mod('branch-review.js')
   const profile = Object.assign({}, TS, { review: { artifactDir: 'docs/reviews' } })

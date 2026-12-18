@@ -4,6 +4,13 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.10] 2026-12-18: branch-review does not excuse a deferred break
+
+### Fixed
+
+- branch-review: the reviewer was told a ledger's deferred minor is known and to re-raise it only if worse than recorded, so a deploy break filed as a minor before 1.7.9 (centimanus#83) could pass again. A deferred item that breaks a deploy, a build or a data path is now a new finding at its real severity, whatever the ledger called it.
+- sdd `CONTROLLER.md`: a parked finding with `origin: "older"` is fixed in a task of its own or filed before the branch ships, never recorded as a minor.
+
 ## [1.7.9] 2026-12-17: a break the branch caused is never a deferred minor
 
 ### Fixed
