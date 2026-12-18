@@ -59,6 +59,7 @@ type W = {
   hold: () => { reached: Promise<void>; release: () => void }
   /** The next Agent call goes to the background: its result is the launch notice, carrying this id. */
   background: (agentId: string) => void
+  clock: ReturnType<typeof mock.clock>
 }
 
 const world = (on: On, usageThrows = false): W => {
@@ -67,6 +68,7 @@ const world = (on: On, usageThrows = false): W => {
   let held: { reached: () => void; gate: Promise<void> } | undefined
   let launch: string | undefined
   const w: W = {
+    clock: mock.clock(on),
     toasts: [],
     files: new Map(),
     calls: [],
@@ -89,7 +91,6 @@ const world = (on: On, usageThrows = false): W => {
     },
   }
   mock.store(on, { welcomed: ['fanout'] })
-  mock.clock(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'sess-1' }))
@@ -300,4 +301,65 @@ test('the agent row shows the report weight once the report is in: sync and back
   const bg = await row('bg-1', 'desktop')
   expect((await bg.find({ type: 'Text', text: /Looking/ }))?.text).toBe('Looking around · report 6.0k')
   await bg.unmount()
+})
+
+// The desktop app runs every agent in the background, so a launch is not "out" for the span of its Agent call: the
+// agent counts from its launch notice until its report (any status) arrives, or until it has gone unheard for too long.
+const MINUTE = 60_000
+
+test('maxConcurrent counts background agents from launch to report; a launch over it is refused like a foreground one', solo('fanout', { maxConcurrent: 2 }), async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  w.background('bg-1')
+  expect((await spawnText($)).deny).toBeUndefined()
+  w.background('bg-2')
+  expect((await spawnText($)).deny).toBeUndefined()
+  const over = await spawnText($)
+  expect(over.deny).toContain('fanoutMaxConcurrent')
+  expect(over.deny).toContain('2 subagents')
+  expect(w.calls).toHaveLength(2)
+  // A report frees a slot; so does a run that failed or was stopped. A second report for the same id frees nothing more.
+  await report($, 'bg-1', 'done')
+  await report($, 'bg-1', 'done')
+  w.background('bg-3')
+  expect((await spawnText($)).deny).toBeUndefined()
+  expect((await spawnText($)).deny).toContain('fanoutMaxConcurrent')
+  await report($, 'bg-2', 'x', { status: 'failed' })
+  expect((await spawnText($)).deny).toBeUndefined()
+})
+
+test('background agents and a foreground one in flight count together', solo('fanout', { maxConcurrent: 2 }), async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  w.background('bg-1')
+  await spawnText($)
+  const h = w.hold()
+  const first = $.tool.call(AGENT as never)
+  await h.reached
+  expect((await spawnText($)).deny).toContain('fanoutMaxConcurrent')
+  h.release()
+  await first
+  expect((await spawnText($)).deny).toBeUndefined()
+})
+
+test('a background agent whose end is never seen stops holding its slot after 30 minutes; a late report is still sized', solo('fanout', { maxConcurrent: 1 }), async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  w.background('bg-1')
+  await spawnText($)
+  await w.clock.advance(29 * MINUTE)
+  expect((await spawnText($)).deny).toContain('fanoutMaxConcurrent')
+  await w.clock.advance(2 * MINUTE)
+  expect((await spawnText($)).deny).toBeUndefined()
+  const big = 'y'.repeat(30_000)
+  expect(await report($, 'bg-1', big)).toContain('file path')
+})
+
+test('no cap set: background agents are never refused', solo('fanout'), async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  for (let i = 0; i < 6; i++) {
+    w.background(`bg-${i}`)
+    expect((await spawnText($)).deny).toBeUndefined()
+  }
 })
