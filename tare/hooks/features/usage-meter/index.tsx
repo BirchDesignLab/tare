@@ -44,6 +44,19 @@ const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as Stat
 const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['hold'])
 const turnAtom = atom({ plugin: 'tare', key: 'usageMeterTurn' } as const, null as State['usageMeterTurn'])
 
+/** Puts a held-back prompt back in the box and says where it is. The desktop app draws its own box, which a plugin
+ * cannot fill (`no_composer`): there the words carry the prompt itself, so holding it back never loses it. */
+async function putBack($: Engine, text: string): Promise<{ where: string; tail: string }> {
+  const isFilled = await $.prompt.fill({ text }).then(
+    r => r.isFilled,
+    () => false,
+  )
+
+  return isFilled
+    ? { where: 'the prompt is back in the box', tail: '' }
+    : { where: 'the prompt box could not be refilled, so your prompt is below', tail: `\n\n${text}` }
+}
+
 async function countPrompt($: Engine, now: number): Promise<void> {
   const hours = ((await $.store.get('hours')) as number[] | undefined) ?? Array.from({ length: 24 }, () => 0)
   const hour = localHour(now)
@@ -259,24 +272,24 @@ export const register: Feature = (on, options, ctx) => {
     }
     const choice = await coldSend($)
     if (choice === 'cancel') {
-      await $.prompt.fill({ text: e.text }).catch(() => undefined)
+      const back = await putBack($, e.text)
 
-      return { drop: 'held back: the cache is cold. The prompt is back in the box.' }
+      return { drop: `held back: the cache is cold; ${back.where}.${back.tail}` }
     }
     if (choice === 'handoff') {
-      await $.prompt.fill({ text: e.text }).catch(() => undefined)
+      const back = await putBack($, e.text)
       // handoff is on (the guard offers Hand off only then): its own start, the one /handoff transcript runs.
       $.clock.after(0, () => void guard($, S.ctx, 'hand off', async () => $.ui.toast(await startHandoff($, 'transcript'))))
 
-      return { drop: 'held back: the cache is cold. /handoff writes the handoff from the transcript; the prompt is back in the box.' }
+      return { drop: `held back: the cache is cold. /handoff writes the handoff from the transcript; ${back.where}.${back.tail}` }
     }
     if (choice === 'compact') {
       // #29: the host refuses a compaction called from this hook (it would compact under the turn the hook holds), so
       // the prompt used to go cold anyway. Hold it back and compact once the hook has returned; a toast says how it went.
-      await $.prompt.fill({ text: e.text }).catch(() => undefined)
+      const back = await putBack($, e.text)
       $.clock.after(0, () => void guard($, S.ctx, 'compact first', () => compactNow($, 'compact first')))
 
-      return { drop: 'held back: compacting first. The prompt is back in the box; send it again once compaction is done.' }
+      return { drop: `held back: compacting first; ${back.where}. Send it again once compaction is done.${back.tail}` }
     }
 
     return next(e)

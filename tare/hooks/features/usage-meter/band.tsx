@@ -134,15 +134,28 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
 }
 
 /** Compacts the main thread and says how it went in a toast: `Compacted.` or `Compact refused: <why>` (#29: a refusal
- * used to show nothing, so the button looked dead). Never throws. */
+ * used to show nothing, so the button looked dead). Never throws.
+ *
+ * Where the engine rejects a plugin's compaction outright (the desktop app is an SDK session, where compaction runs only
+ * as a /compact prompt; or a turn is running), it sends `/compact` as if typed, which the engine queues until idle. A
+ * hook's veto (`skip`) stands: that is a refusal, not a missing door. */
 export async function compactNow($: Engine, what: string): Promise<void> {
-  const why = await $.session.compact().then(
-    done => ('skip' in done && done.skip !== undefined ? done.skip : undefined),
-    err => String(err),
+  const tried = await $.session.compact().then(
+    done => ({ why: 'skip' in done && done.skip !== undefined ? done.skip : undefined, rejected: false }),
+    err => ({ why: String(err), rejected: true }),
   )
-  if (why !== undefined) log($, S.ctx, `${what}: ${why}`)
+  let said = tried.why === undefined ? 'Compacted.' : `Compact refused: ${tried.why}`
+  if (tried.rejected) {
+    log($, S.ctx, `${what}: ${tried.why}; sending /compact instead`)
+    const ran = await $.command.run({ command: 'compact', args: '' }).then(
+      () => undefined,
+      err => String(err),
+    )
+    said = ran === undefined ? 'Compacting: sent /compact.' : `Compact refused: ${ran}`
+  }
+  if (said !== 'Compacted.' && said !== 'Compacting: sent /compact.') log($, S.ctx, `${what}: ${said}`)
   try {
-    await $.ui.toast(why === undefined ? 'Compacted.' : `Compact refused: ${why}`)
+    await $.ui.toast(said)
   } catch {
     // no toast to show it in: the log line above has the reason
   }
