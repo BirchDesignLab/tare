@@ -396,6 +396,8 @@ export type SessionsRow = {
 export type SessionsView = {
   /** When it was read (ms). */
   at: number
+  /** Sessions on older plugin code, each with how to bring it up to date; none when all are level. */
+  notes: string[]
   live: SessionsRow[]
   recent: SessionsRow[]
 }
