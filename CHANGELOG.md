@@ -4,6 +4,18 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.16] 2026-12-18: the inbox keeps every message through a kill; a condensed read stays read-only
+
+### Fixed
+
+- inbox-batcher (#39): a held message now stays on disk until it has been delivered.
+  - A prompt that carries held messages clears them only after the prompt has entered; a kill or a refusal on the way used to lose them.
+  - A digest keeps its messages in the store while in flight, so one arriving mid-flight no longer rewrites them away.
+  - A store failure after the digest went no longer holds it again (which would repeat it).
+  - A failed write on receive lets the message through once, instead of through *and* held for the next digest.
+  - The worst case after a kill at the wrong moment is now a repeat, never a loss.
+- condense (#36): a condensed result dropped the engine's read-only flag, so radar counted a long read-only command (`npm test`, `git log`) as a write and re-ran `git status` instead of answering in place. condense now carries the flag over. radar was the only reader; turf, shadow-undo and papercut classify the command text themselves.
+
 ## [1.7.15] 2026-12-18: fanout counts background agents; turf blocks in the desktop app; a changed-only test runner
 
 ### Fixed
