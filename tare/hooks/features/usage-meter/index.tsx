@@ -37,7 +37,7 @@ import { parseOverrides, LIST_PRICES } from './pricing'
 import { receipt, recordStep } from './receipts'
 import { coldSend, priceTag } from './sentinel'
 import { besideCell, costRow, spinnerSuffix, withChip } from './skeleton'
-import { showStatus, tick } from './statusline'
+import { bandMoved as bandMovedImpl, showStatus, tick } from './statusline'
 import { compactNow, evaluateAlerts, sawCompaction } from './band'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
@@ -103,6 +103,11 @@ export async function band($: Engine, e: RenderInput<'AbovePrompt'>) {
 /** The meter's resting offer, below every alarm (inbox-batcher's included): the context gauge and "≈ N calls to the line". */
 export async function bandRest($: Engine, e: RenderInput<'AbovePrompt'>) {
   return restTree($, e)
+}
+
+/** The entry hook's note, after each draw of the band, that what it drew may have changed: the status follows (statusline.ts). */
+export async function bandMoved($: Engine) {
+  return bandMovedImpl($)
 }
 
 /** What `/meter` answers. Declared at the top of the file so /tare check's Show can call it: a pane button's `$.command.run` skips tare's own hooks. */

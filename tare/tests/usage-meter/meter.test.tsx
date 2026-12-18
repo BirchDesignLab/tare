@@ -346,9 +346,8 @@ test('a model call is priced, shown and written to the ledger', solo('usage-mete
   while (read.done !== true) read = await stream.next()
   expect(read.value.answer).toBe('ok')
   await clock.settle()
-  expect(statuses.at(-1)).toContain('$0.06/call · session $0.06')
-  // the band shows the context: the status entry does not say it again
-  expect(statuses.at(-1)).not.toContain('ctx')
+  // no band is drawn here, so the status entry keeps the context
+  expect(statuses.at(-1)).toContain('152k ctx · $0.06/call · session $0.06')
 
   await clock.advance(15_000)
   // $.fs hands its hooks the path with the platform's separators.

@@ -2,8 +2,10 @@
 
 import { atom, read, update } from 'claude-code'
 
+import { bandDrawn } from '../../shared/band'
+import { guard } from '../../shared/guard'
 import { status } from '../../shared/status'
-import { evaluateAlerts } from './band'
+import { alarmSaysContext, evaluateAlerts } from './band'
 import { keeperOf } from './cache'
 import { readHold } from './disk'
 import { statusEtas } from './forecast'
@@ -18,6 +20,26 @@ const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['h
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
 const monthAtom = atom({ plugin: 'tare', key: 'month' } as const, null as State['month'])
 
+/** The band says the context: the gauge is drawn, or an alarm row that says it (over the line). Nothing drawn: the status keeps it. */
+const isContextInBand = (): boolean => {
+  const drawn = bandDrawn()
+
+  return drawn === 'usage-meter/rest' || (drawn === 'usage-meter' && alarmSaysContext())
+}
+
+/** What the band had drawn when the status last read it. */
+let seenDrawn: string | undefined
+
+/**
+ * The entry hook calls this after each draw of the band. What holds the gauge's place changed (an inbox row, a cooling
+ * row, the gauge back): the footer follows at once, not at the next tick.
+ */
+export async function bandMoved($: Engine): Promise<void> {
+  if (bandDrawn() === seenDrawn) return
+  seenDrawn = bandDrawn()
+  $.clock.after(0, () => void guard($, S.ctx, 'status', async () => showStatus($, await $.clock.now())))
+}
+
 export async function showStatus($: Engine, now: number): Promise<void> {
   const l = await read($, ledgerAtom)
   if (l === null) {
@@ -26,9 +48,10 @@ export async function showStatus($: Engine, now: number): Promise<void> {
   }
   const t = ttl()
   const month = await read($, monthAtom)
+  seenDrawn = bandDrawn()
   const parts = statusParts({
-    // The band (its gauge and words) says the context whenever there is one to say (restTree in band.tsx).
-    hasBand: (mainContext(l) ?? 0) > 0,
+    // The band says the context while its gauge, or an alarm that says it, is what is drawn (shared/band.ts).
+    hasBand: (mainContext(l) ?? 0) > 0 && isContextInBand(),
     ledger: l,
     month,
     monthKey: monthKey(now, S.tzOffset),

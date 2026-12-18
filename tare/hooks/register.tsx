@@ -16,6 +16,7 @@ import { gateFleetSkills } from './features/lean-gate/fleet'
 import { SKILLS as FLEET_SKILLS } from './features/fleet-skills/index'
 import { enabled, levelOf, ownOptions, prefixed } from './levels'
 import type { CatalogEntry } from './levels'
+import { drawn, noBand, resetBand } from './shared/band'
 import { makeCtx } from './shared/feature'
 import type { Ctx } from './shared/feature'
 import { log } from './shared/guard'
@@ -24,6 +25,7 @@ import { resetStatus, statusOrder } from './shared/status'
 import { welcomeOnce } from './shared/welcome'
 import { HELP, VERSION, levelByHand, overviewText, parseArgs, setLevel } from './tare'
 import { answerTheme } from './features/look/index'
+import { bandMoved as usageMeterBandMoved } from './features/usage-meter/index'
 
 // <generated imports: scripts/build/manifest.mjs>
 import { band as lookBand, register as lookFeature } from './features/look/index'
@@ -77,6 +79,7 @@ const isManualRow = (key: string): boolean => {
 export const register: Register = (on, options) => {
   const level = levelOf(options)
   resetStatus(statusOrder(CATALOG.map(f => f.name)))
+  resetBand()
   const isOn = (name: string): boolean => {
     const entry = CATALOG.find(f => f.name === name)
     return entry !== undefined && enabled(entry, options)
@@ -169,12 +172,15 @@ export const register: Register = (on, options) => {
 
   // The band above the prompt: one row for the plugin, the highest-priority offer that has something to show
   // (shared/band.ts). A feature that is off is not asked.
+  // The band's last draw is noted (shared/band.ts), and the footer told once the hook has answered: usage-meter's status
+  // leaves the context out only while its gauge is what the band shows.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+   try {
     // <generated bands: scripts/build/manifest.mjs>
     if (isOn('usage-meter')) {
       try {
         const row = await usageMeterBand($, e)
-        if (row !== undefined) return row
+        if (row !== undefined) return drawn('usage-meter', row)
       } catch (err) {
         log($, 'usage-meter', `band: ${String(err)}`)
       }
@@ -182,7 +188,7 @@ export const register: Register = (on, options) => {
     if (isOn('inbox-batcher')) {
       try {
         const row = await inboxBatcherBand($, e)
-        if (row !== undefined) return row
+        if (row !== undefined) return drawn('inbox-batcher', row)
       } catch (err) {
         log($, 'inbox-batcher', `band: ${String(err)}`)
       }
@@ -190,7 +196,7 @@ export const register: Register = (on, options) => {
     if (isOn('look')) {
       try {
         const row = await lookBand($, e)
-        if (row !== undefined) return row
+        if (row !== undefined) return drawn('look', row)
       } catch (err) {
         log($, 'look', `band: ${String(err)}`)
       }
@@ -198,13 +204,17 @@ export const register: Register = (on, options) => {
     if (isOn('usage-meter')) {
       try {
         const row = await usageMeterBandRest($, e)
-        if (row !== undefined) return row
+        if (row !== undefined) return drawn('usage-meter/rest', row)
       } catch (err) {
         log($, 'usage-meter', `band: ${String(err)}`)
       }
     }
     // </generated bands>
+    noBand()
     return next(e)
+   } finally {
+    if (isOn('usage-meter')) await usageMeterBandMoved($)
+   }
   }).catch(($, e, next) => next(e))
 
   // tare's fleet skills load whatever the level (a plugin's skills/ always do): hidden while fleet-skills is off,

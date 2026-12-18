@@ -283,15 +283,15 @@ export const composeImports = features =>
 export const composeBands = features =>
   features
     .flatMap(f => [
-      ...(hasBand(f) ? [{ f, priority: f.band, call: bandName(f) }] : []),
-      ...(hasRest(f) ? [{ f, priority: f.bandRest, call: restName(f) }] : []),
+      ...(hasBand(f) ? [{ f, priority: f.band, call: bandName(f), key: f.name }] : []),
+      ...(hasRest(f) ? [{ f, priority: f.bandRest, call: restName(f), key: `${f.name}/rest` }] : []),
     ])
     .sort((a, b) => b.priority - a.priority || a.f.name.localeCompare(b.f.name) || a.call.localeCompare(b.call))
-    .flatMap(({ f, call }) => [
+    .flatMap(({ f, call, key }) => [
       `if (isOn(${q(f.name)})) {`,
       '  try {',
       `    const row = await ${call}($, e)`,
-      '    if (row !== undefined) return row',
+      `    if (row !== undefined) return drawn(${q(key)}, row)`,
       '  } catch (err) {',
       `    log($, ${q(f.name)}, \`band: \${String(err)}\`)`,
       '  }',

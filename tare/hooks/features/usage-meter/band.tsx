@@ -335,6 +335,10 @@ function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: n
   )
 }
 
+/** Whether the alarm row last built says the context itself (over the line, or over it with the cache cooling). */
+let isCtxInAlarm = false
+export const alarmSaysContext = (): boolean => isCtxInAlarm
+
 /** The alarm row, or undefined when there is none to show (the hook then lets a lower offer draw). */
 export async function bandTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   const alerts = await read($, alertsAtom)
@@ -343,6 +347,7 @@ export async function bandTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   const shown = [...(demoRow === null ? [] : [demoRow]), ...alerts.filter(alert => !dismissed.includes(alert.id))]
   const first = shown[0]
   if (e.props.hasSurvey || first === undefined) return undefined
+  isCtxInAlarm = first.row?.kind === 'line' || first.row?.kind === 'combined'
   const { Box } = $.ui.resolve(e)
 
   // One row at a time, in place of the gauge.

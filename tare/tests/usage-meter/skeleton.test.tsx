@@ -35,7 +35,7 @@ const BAND = {
 const PANE_PROPS = { title: 'Usage meter', isFocused: false, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } as const
 const BESIDE = { plugin: 'tare', component: 'BesidePrompt', requestId: 'beside', props: { maxColumns: 30, floatRows: 5, floatColumns: 30, isWorking: false, view: {} } } as const
 
-const world = (on: On, files = new Map<string, string>(), toasts: string[] = [], logs: string[] = []) => {
+const world = (on: On, files = new Map<string, string>(), toasts: string[] = [], logs: string[] = [], statuses: string[] = []) => {
   mock.store(on)
   mock.env(on, { USERPROFILE: 'C:\\Users\\dev' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -63,7 +63,11 @@ const world = (on: On, files = new Map<string, string>(), toasts: string[] = [],
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('command.list', () => ({ value: [{ name: 'handoff', description: 'Hand off', source: 'plugin' as const }] }))
   on('model.fork', () => ({ value: { isAnswered: false, reason: 'nothing-to-fork' as const } }))
-  on('ui.status', () => ({ value: undefined }))
+  on('ui.status', (_, e) => {
+    statuses.push(e.text ?? '')
+
+    return { value: undefined }
+  })
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
 
@@ -271,6 +275,89 @@ describe('at rest the band is the gauge', () => {
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /beneath/ })).toBeDefined()
+    await ui.unmount()
+  })
+})
+
+describe('the status says the context only where the band does not', () => {
+  const CMD = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
+  const climbed = async ($: Engine, on: On, statuses: string[]) => {
+    world(on, new Map(), [], [], statuses)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, Array.from({ length: 9 }, (_, i) => usageOf(214_000 - (8 - i) * 9_500)))
+    await $.session.start(START)
+    await climb($, clock, 214_000, 9_500)
+    await clock.advance(10_000)
+
+    return clock
+  }
+
+  test('no band drawn yet: the status keeps the context', solo('usage-meter'), async ($, on) => {
+    const statuses: string[] = []
+    await climbed($, on, statuses)
+    expect(statuses.at(-1)).toContain('214k ctx')
+  })
+
+  test('the gauge drawn: the context leaves the status at once; the band gone, it comes back', solo('usage-meter'), async ($, on) => {
+    const statuses: string[] = []
+    const clock = await climbed($, on, statuses)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Svg' })).toBeDefined()
+    await clock.advance(10)
+    expect(statuses.at(-1)).not.toContain('ctx')
+    expect(statuses.at(-1)).toContain('$')
+    await ui.unmount()
+  })
+
+  test('the gauge drawn, then an alarm that does not say the context takes its place: the context is back', also(solo('usage-meter'), 'handoff'), async ($, on) => {
+    const statuses: string[] = []
+    world(on, new Map(), [], [], statuses)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(268_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    const rest = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await rest.find({ type: 'Svg' })).toBeDefined()
+    await clock.advance(10)
+    expect(statuses.at(-1)).not.toContain('ctx')
+    await rest.unmount()
+    // 52 minutes on a 1h cache: the cooling row, which says the cache and not the context
+    await clock.advance(52 * MINUTE)
+    const cooling = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await cooling.find({ type: 'Svg' })).toBeUndefined()
+    await clock.advance(10)
+    expect(statuses.at(-1)).toContain('268k ctx')
+    await cooling.unmount()
+  })
+
+  test('an alarm that says the context (over the line) is the band: the status leaves it out', also(solo('usage-meter'), 'handoff'), async ($, on) => {
+    const statuses: string[] = []
+    world(on, new Map(), [], [], statuses)
+    const clock = mock.clock(on, { now: DEC_2 })
+    answering(on, [usageOf(332_000)])
+    await $.session.start(START)
+    await turn($, 't1')
+    await clock.advance(20_000)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /^32k past the line$/ })).toBeDefined()
+    await clock.advance(10)
+    expect(statuses.at(-1)).not.toContain('ctx')
+    await ui.unmount()
+  })
+
+  test('inbox-batcher draws its row in the gauge place: the status says the context', also(solo('usage-meter'), 'inbox-batcher'), async ($, on) => {
+    const statuses: string[] = []
+    const clock = await climbed($, on, statuses)
+    const rest = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await clock.advance(10)
+    expect(statuses.at(-1)).not.toContain('ctx')
+    await rest.unmount()
+    await $.command.run({ command: 'inbox', args: 'demo band', ...CMD })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ key: 'inbox-now' })).toBeDefined()
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await clock.advance(10)
+    expect(statuses.at(-1)).toContain('214k ctx')
     await ui.unmount()
   })
 })
