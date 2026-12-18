@@ -66,6 +66,9 @@ async function condensed($: EngineInterface, e: ToolCallInput, ran: Ran): Promis
   log($, who, `${e.tool} run of ${total} lines condensed; full output in ${path}`)
   return {
     result: { ...r, stdout: stdout ?? r.stdout, stderr: stderr ?? r.stderr },
+    // Core's read-only flag rides along (a hook's own answer carries none): radar, outside this hook, counts a call
+    // without it as a write. Core's other markers (ref, text) name the record it made and do not.
+    ...(ran.isReadOnly === undefined ? {} : { isReadOnly: ran.isReadOnly }),
     context: [...(ran.context ?? []), contextLine({ tool: e.tool, total, both: stdout !== undefined && stderr !== undefined, path })],
   } as Ran
 }
