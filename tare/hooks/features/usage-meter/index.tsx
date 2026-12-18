@@ -38,7 +38,7 @@ import { receipt, recordStep } from './receipts'
 import { coldSend, priceTag } from './sentinel'
 import { besideCell, costRow, spinnerSuffix, withChip } from './skeleton'
 import { showStatus, tick } from './statusline'
-import { compactNow, evaluateAlerts } from './band'
+import { compactNow, evaluateAlerts, sawCompaction } from './band'
 
 const ledgerAtom = atom({ plugin: 'tare', key: 'ledger' } as const, null as State['ledger'])
 const holdAtom = atom({ plugin: 'tare', key: 'hold' } as const, null as State['hold'])
@@ -322,6 +322,7 @@ export const register: Feature = (on, options, ctx) => {
 
   on('session.compact', {}, async ($, e, next) => {
     const compacted = await next(e)
+    if (e.agentId === undefined && e.trigger !== 'precompute') sawCompaction('skip' in compacted ? compacted.skip : undefined)
     if (e.agentId === undefined && !('skip' in compacted && compacted.skip !== undefined)) {
       S.compactions += 1
       await update($, ledgerAtom, l => (l === null ? l : { ...l, waste: dropCarry(wasteOf(l)) }))

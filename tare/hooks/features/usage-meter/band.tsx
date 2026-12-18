@@ -133,27 +133,36 @@ export async function alertsFor($: Engine, l: Ledger, now: number): Promise<Aler
   return alerts
 }
 
+/** Compactions this plugin asked for and has not heard back from: the session.compact hook marks them. */
+const asked = new Set<{ seen: boolean; skip?: string }>()
+
+/** The usage-meter's session.compact hook reports a main-thread compaction (`skip` is a hook's veto) to the buttons waiting on one. */
+export function sawCompaction(skip: string | undefined): void {
+  for (const a of asked) {
+    if (a.seen) continue
+    a.seen = true
+    if (skip !== undefined) a.skip = skip
+  }
+}
+
 /** Compacts the main thread and says how it went in a toast: `Compacted.` or `Compact refused: <why>` (#29: a refusal
  * used to show nothing, so the button looked dead). Never throws.
  *
- * Where the engine rejects a plugin's compaction outright (the desktop app is an SDK session, where compaction runs only
- * as a /compact prompt; or a turn is running), it sends `/compact` as if typed, which the engine queues until idle. A
- * hook's veto (`skip`) stands: that is a refusal, not a missing door. */
+ * It sends `/compact` as if typed, on every surface. `$.session.compact()` is not the same compaction: the engine runs it
+ * with trigger `plugin` (a typed /compact is `manual`), passes it no instructions, and refuses it in the desktop app (an
+ * SDK session) and while a turn runs. A queued `/compact` waits for idle, takes the same road as a typed one, and a
+ * hook's veto (`skip`) stands. The session.compact hook (`sawCompaction`) says whether it compacted or was vetoed. */
 export async function compactNow($: Engine, what: string): Promise<void> {
-  const tried = await $.session.compact().then(
-    done => ({ why: 'skip' in done && done.skip !== undefined ? done.skip : undefined, rejected: false }),
-    err => ({ why: String(err), rejected: true }),
+  const mine: { seen: boolean; skip?: string } = { seen: false }
+  asked.add(mine)
+  const ran = await $.command.run({ command: 'compact', args: '' }).then(
+    () => undefined,
+    err => String(err),
   )
-  let said = tried.why === undefined ? 'Compacted.' : `Compact refused: ${tried.why}`
-  if (tried.rejected) {
-    log($, S.ctx, `${what}: ${tried.why}; sending /compact instead`)
-    const ran = await $.command.run({ command: 'compact', args: '' }).then(
-      () => undefined,
-      err => String(err),
-    )
-    said = ran === undefined ? 'Compacting: sent /compact.' : `Compact refused: ${ran}`
-  }
-  if (said !== 'Compacted.' && said !== 'Compacting: sent /compact.') log($, S.ctx, `${what}: ${said}`)
+  asked.delete(mine)
+  const said =
+    ran !== undefined ? `Compact refused: ${ran}` : mine.skip !== undefined ? `Compact refused: ${mine.skip}` : mine.seen ? 'Compacted.' : 'Sent /compact.'
+  if (said !== 'Compacted.') log($, S.ctx, `${what}: ${said}`)
   try {
     await $.ui.toast(said)
   } catch {

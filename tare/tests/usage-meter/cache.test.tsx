@@ -586,64 +586,74 @@ test('with the handoff feature off, the handover row offers Hide alone and the c
   expect(options[0]).toEqual(['Send', 'Compact first', 'Cancel'])
 })
 
-// #29: a refused compaction looked like a dead button, and "Compact first" sent the prompt cold anyway.
-test('the band Compact says when it finishes and why when it is refused', solo('usage-meter', {}, WALK), async ($, on) => {
-  const files = new Map<string, string>()
-  const toasts: string[] = []
-  const clock = mock.clock(on, { now: OCT_22 })
-  world(on, files, toasts)
-  answering(on, [COLD])
-  let refuse = true
-  on('session.compact', () => (refuse ? { skip: 'nothing to compact yet' } : { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
-
-  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
-  await step($, 't1')
-  await clock.advance(20_000)
-  for (const shouldRefuse of [true, false]) {
-    refuse = shouldRefuse
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    await ui.press({ key: 'compact-handover' })
-    await ui.unmount()
-    await clock.advance(1)
-  }
-  expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
-})
-
-// Desktop app (an SDK session): the engine refuses $.session.compact() and compacts only as a /compact prompt, so the
-// button said "Compact refused: HooksError: ... not available in a headless (-p / SDK) session yet".
-test('where the engine refuses a plugin compaction (the desktop app), Compact runs /compact instead', solo('usage-meter', {}, WALK), async ($, on) => {
-  const files = new Map<string, string>()
-  const toasts: string[] = []
-  const clock = mock.clock(on, { now: OCT_22 })
-  world(on, files, toasts)
-  answering(on, [COLD])
-  on('session.compact', () => {
-    throw new Error('$.session.compact: not available in a headless (-p / SDK) session yet: compaction here runs inside a turn (a /compact prompt)')
-  })
+// What /compact does in the engine, as far as a plugin sees it: a main-thread session.compact event whose trigger is
+// `manual` (a plugin's own $.session.compact() runs with trigger `plugin` and no instructions, and is refused in the
+// desktop app). `ran` collects what was sent; `events` what the session.compact hooks saw.
+const typedCompact = ($: Engine, on: On, summary: () => unknown) => {
   const ran: string[] = []
-  let failRun = false
-  on('command.run', { command: 'compact' }, (_, e) => {
-    if (failRun) throw new Error('past a Stop')
+  const events: { trigger: unknown; instructions: unknown }[] = []
+  on('session.compact', (_, e) => {
+    events.push({ trigger: e.trigger, instructions: e.instructions })
+    return summary() as never
+  })
+  on('command.run', { command: 'compact' }, async (_, e) => {
     ran.push(`/${e.command} ${e.args}`.trim())
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)
     return { text: '' }
   })
+  return { ran, events }
+}
+const SUMMARY = { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }
 
-  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true })
+// #29: a refused compaction looked like a dead button, and "Compact first" sent the prompt cold anyway.
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`the band Compact (${surface}) sends /compact as typed, says when it finishes and why when it is refused`, solo('usage-meter', {}, WALK), async ($, on) => {
+    const files = new Map<string, string>()
+    const toasts: string[] = []
+    const clock = mock.clock(on, { now: OCT_22 })
+    world(on, files, toasts)
+    answering(on, [COLD])
+    let refuse = true
+    const { ran, events } = typedCompact($, on, () => (refuse ? { skip: 'nothing to compact yet' } : SUMMARY))
+
+    await $.session.start({ cwd: 'C:\\git\\demo', surface, isInteractive: true })
+    await step($, 't1')
+    await clock.advance(20_000)
+    for (const shouldRefuse of [true, false]) {
+      refuse = shouldRefuse
+      const ui = await $.ui.mount({ ...BAND, surface })
+      await ui.press({ key: 'compact-handover' })
+      await ui.unmount()
+      await clock.advance(1)
+    }
+    expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
+    // #29: the same /compact on both surfaces, not $.session.compact() (trigger plugin, refused in the desktop app)
+    expect(ran).toEqual(['/compact', '/compact'])
+    expect(events.map(e => e.trigger)).toEqual(['manual', 'manual'])
+  })
+}
+
+// A /compact the engine will not run (no command, a turn guard) says why in the toast.
+test('when the engine refuses the /compact itself, the toast says why', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  on('command.run', { command: 'compact' }, () => {
+    throw new Error('past a Stop')
+  })
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
   await step($, 't1')
   await clock.advance(20_000)
-  for (const shouldFail of [false, true]) {
-    failRun = shouldFail
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    await ui.press({ key: 'compact-handover' })
-    await ui.unmount()
-    await clock.advance(1)
-  }
-  expect(ran).toEqual(['/compact'])
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'compact-handover' })
+  await ui.unmount()
+  await clock.advance(1)
   const said = toasts.filter(t => t.startsWith('Compact'))
-  expect(said[0]).toBe('Compacting: sent /compact.')
-  // the second press: /compact itself rejected (the test's throwing hook is skipped and nothing answers beneath it)
-  expect(said[1]).toMatch(/^Compact refused: .*command\.run/)
-  expect(said.some(t => t.includes('headless'))).toBe(false)
+  expect(said).toHaveLength(1)
+  expect(said[0]).toMatch(/^Compact refused: .*command\.run/)
 })
 
 // Desktop app: it draws its own prompt box, which $.prompt.fill cannot write (no_composer), so Cancel and Compact first
@@ -682,7 +692,7 @@ test('"Compact first" holds the prompt back, compacts once the hook returns, and
   world(on, files, toasts)
   answering(on, [COLD])
   let refuse = true
-  on('session.compact', () => (refuse ? { skip: 'nothing to compact yet' } : { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }) as never)
+  const { ran, events } = typedCompact($, on, () => (refuse ? { skip: 'nothing to compact yet' } : SUMMARY))
   on('prompt.submit', (_, e) => ({ text: e.text }))
   const filled: string[] = []
   on('prompt.fill', (_, e) => {
@@ -705,4 +715,6 @@ test('"Compact first" holds the prompt back, compacts once the hook returns, and
   }
   expect(filled).toEqual(['carry on', 'carry on'])
   expect(toasts.filter(t => t.startsWith('Compact'))).toEqual(['Compact refused: nothing to compact yet', 'Compacted.'])
+  expect(ran).toEqual(['/compact', '/compact'])
+  expect(events.map(e => e.trigger)).toEqual(['manual', 'manual'])
 })

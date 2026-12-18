@@ -49,7 +49,7 @@ const begin = async ($: Engine, on: On, notify?: 'sent' | 'no-surface') => {
   const w = world(on, notify)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await $.turn.start({ text: 'go', turnId: 't1' })
-  const compact = async (trigger: 'auto' | 'manual' = 'auto', agentId?: string) => {
+  const compact = async (trigger: 'auto' | 'manual' | 'plugin' = 'auto', agentId?: string) => {
     await $.session.compact({ trigger, messages: [{ role: 'user', text: 'build radar', toolUses: [] }], ...(agentId === undefined ? {} : { agentId }) } as never)
     await clock.advance(1)
   }
@@ -78,6 +78,18 @@ test('with no surface for a notification, a toast says it instead', solo('handof
   for (let i = 0; i < 3; i++) await compact()
   expect(w.aborts).toEqual(['t1'])
   expect(w.toasts.at(-1)).toContain('/handoff transcript')
+})
+
+// #29: a compaction a plugin asks for ($.session.compact()) carries trigger `plugin`; /compact typed, or sent by
+// $.command.run, carries `manual`. Neither is the engine compacting a full context on its own.
+test('a plugin or a manual compaction never counts toward the loop, however close together', solo('handoff', { loopCompactions: 3 }), async ($, on) => {
+  const { w, compact } = await begin($, on)
+  for (const trigger of ['plugin', 'manual', 'plugin', 'manual', 'plugin', 'plugin'] as const) await compact(trigger)
+  expect(w.aborts).toEqual([])
+  expect(w.notes).toEqual([])
+  await compact()
+  await compact()
+  expect(w.aborts).toEqual([])
 })
 
 test('ten calls between compactions, a manual compaction, or a subagent compaction do not count', solo('handoff', { loopCompactions: 3 }), async ($, on) => {
