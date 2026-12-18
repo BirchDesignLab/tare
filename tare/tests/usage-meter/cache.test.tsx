@@ -2,7 +2,7 @@ import type { ModelUsage, On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { also, solo } from '../solo'
+import { also, MOUNT_MS, solo } from '../solo'
 
 import type { Hold, Ledger } from '../../hooks/features/usage-meter/state'
 import { STOPPED, chargeCarry, dropCarry, emptyWaste, holdCarry, isUsualHour, missOf, planPing, toolKey } from '../../hooks/features/usage-meter/cache'
@@ -300,7 +300,7 @@ test('Keep warm (a hold file) is what makes the by-hand keeper ping', solo('usag
 
 // A turn nobody typed (a plugin's wake-up, a digest) is a real call: it ends the idle gap, but the person is not
 // back, so the hold stays and its pings keep counting. On a 5m cache so the test walks minutes, not hours.
-const FIVE_MINUTE_CACHE = { options: { ...solo('usage-meter').options, cacheTtl: '5m' } }
+const FIVE_MINUTE_CACHE = { timeoutMs: MOUNT_MS, options: { ...solo('usage-meter').options, cacheTtl: '5m' } }
 
 test('a call nobody typed ends the gap but not the count of pings on a Keep warm', FIVE_MINUTE_CACHE, async ($, on) => {
   const files = new Map<string, string>()

@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.17] 2026-12-18: mounted tests get 15 s, so three suites at once pass
+
+### Changed
+
+- tests (#45): a mounted test's time limit is 15 s (`MOUNT_MS` in `tare/tests/solo.ts`; `solo()`, `levelOptions()` and the helpers that build their own options), up from the kit's 5 s. A profile found nothing slow in tare itself. Each test's mount reloads the plugin's whole module graph (142 files, about 1 MB, not cached between tests): about 0.35 s on a quiet machine, but 3–6 s with a dozen test processes beside it. That is where three parallel suites used to fail 265–270 tests each on the 5 s limit. Now each passes 992/992; the slowest test took 10.9 s. No assertion changed. The per-test reload is the engine's; only smaller code would cut it. Runtime behaviour is unchanged.
+
 ## [1.7.16] 2026-12-18: the inbox keeps every message through a kill; a condensed read stays read-only
 
 ### Fixed

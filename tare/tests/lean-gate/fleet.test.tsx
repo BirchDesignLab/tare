@@ -9,7 +9,7 @@ import type { On } from 'claude-code'
 
 import { FLEET_SKILLS, gateFleetSkills, isFleetSkillHidden } from '../../hooks/features/lean-gate/fleet'
 import { agentGroup, mcpGroup, modGroup, skillGroup } from '../../hooks/features/lean-gate/policy'
-import { solo } from '../solo'
+import { MOUNT_MS, solo } from '../solo'
 import { COMMANDS, SKILLS, START, lean, world } from './world'
 
 const FLEET_LINES = FLEET_SKILLS.map(name => `- tare:${name}: The ${name} template.`)
@@ -20,6 +20,7 @@ const TARE_TOOL = { tool: 'mcp__tare__recall', description: 'Recall a handoff.',
 
 /** tare with lean-gate on or off, every other feature off but fleet-skills as asked. */
 const mount = (isLeanGateOn: boolean, isFleetOn: boolean): TestOptions => ({
+  timeoutMs: MOUNT_MS,
   options: { ...solo('lean-gate').options, leanGate: isLeanGateOn ? 'on' : 'off', fleetSkills: isFleetOn ? 'on' : 'off' },
 })
 

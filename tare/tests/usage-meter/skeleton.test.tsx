@@ -6,7 +6,7 @@ import type { ModelUsage, On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { also, solo } from '../solo'
+import { also, MOUNT_MS, solo } from '../solo'
 
 import { WIDTH, linesAt, countdownAt } from '../../hooks/features/usage-meter/cacheclock'
 import { statusText } from '../../hooks/features/usage-meter/format'
@@ -112,7 +112,7 @@ const turn = async ($: Engine, turnId: string, n = 1, open = false, effort: 'hig
 }
 
 // No TTL setting wins over the learned one: the cache is a 5m one.
-const FIVE_MINUTE_CACHE = { options: { ...solo('usage-meter').options, cacheTtl: '5m' } }
+const FIVE_MINUTE_CACHE = { timeoutMs: MOUNT_MS, options: { ...solo('usage-meter').options, cacheTtl: '5m' } }
 
 const START = { cwd: 'C:\\git\\demo', surface: 'desktop', isInteractive: true } as const
 

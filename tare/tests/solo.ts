@@ -10,6 +10,17 @@ import { prefixed } from '../hooks/levels'
 type Value = PluginOptions[string]
 
 /**
+ * A mounted test's time limit. The kit's own 5 s is a plain-machine figure: each test loads the plugin's whole module
+ * graph again (about 0.35 s on a quiet machine, 3 to 5 s with a dozen test processes beside it), so under load a sound
+ * test ran into the limit (issue #45). The limit is not an assertion; a hung test still fails, 15 s later. A test
+ * that walks hours of timers passes its own, and `extra` wins.
+ */
+export const MOUNT_MS = 15_000
+
+/** The limit alone, for a mounted test that has no options of its own. */
+export const TIMED: TestOptions = { timeoutMs: MOUNT_MS }
+
+/**
  * Test options that load tare with `feature` (its folder name) on and every other feature off, whatever the level.
  * `opts` are the feature's own options by the names its code reads (`gitSeconds`, not `radarGitSeconds`).
  *
@@ -24,7 +35,7 @@ export const solo = (feature: string, opts: Readonly<Record<string, Value>> = {}
     if (!entry.options.includes(field)) throw new Error(`solo: ${feature} has no option ${field}`)
     options[prefixed(entry.id, field)] = value
   }
-  return { ...extra, options }
+  return { timeoutMs: MOUNT_MS, ...extra, options }
 }
 
 /** `opts` (from solo) with more features on beside the solo one: also(solo('usage-meter'), 'handoff'). */
@@ -46,7 +57,7 @@ export const levelOptions = (level: string, overrides: Readonly<Record<string, '
     if (entry === undefined) throw new Error(`levelOptions: no feature ${name}`)
     options[entry.id] = value
   }
-  return { options }
+  return { timeoutMs: MOUNT_MS, options }
 }
 
 export const START = { cwd: 'C:/repo', surface: 'terminal', isInteractive: true } as const

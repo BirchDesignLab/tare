@@ -6,7 +6,7 @@ import type { ConfigSetResult, On } from 'claude-code'
 
 import { CATALOG } from '../hooks/catalog'
 import { HELP, LEVEL_KEY, overviewText, parseArgs, VERSION } from '../hooks/tare'
-import { CMD, levelOptions, solo, START, world } from './solo'
+import { CMD, levelOptions, solo, START, TIMED, world } from './solo'
 
 const run = async ($: Engine, args: string): Promise<string> => (await $.command.run({ command: 'tare', args, ...CMD })).text ?? ''
 
@@ -38,7 +38,7 @@ describe('parseArgs', () => {
 })
 
 describe('/tare', () => {
-  test('shows the level and each feature with why it is on or off', async ($, on) => {
+  test('shows the level and each feature with why it is on or off', TIMED, async ($, on) => {
     world(on)
     await $.session.start(START)
     const text = await run($, '')
@@ -80,7 +80,7 @@ describe('/tare', () => {
 })
 
 describe('/tare level', () => {
-  test('sets the option through the config API', async ($, on) => {
+  test('sets the option through the config API', TIMED, async ($, on) => {
     world(on)
     const calls = configSet(on, (_, value) => ({ value: value as string }))
     await $.session.start(START)
@@ -96,7 +96,7 @@ describe('/tare level', () => {
     expect(calls).toEqual([])
   })
 
-  test('a deny says what to run by hand', async ($, on) => {
+  test('a deny says what to run by hand', TIMED, async ($, on) => {
     world(on)
     configSet(on, () => ({ deny: 'a managed setting owns it' }))
     await $.session.start(START)
@@ -105,7 +105,7 @@ describe('/tare level', () => {
     )
   })
 
-  test('a config API that throws says what to run by hand', async ($, on) => {
+  test('a config API that throws says what to run by hand', TIMED, async ($, on) => {
     world(on)
     configSet(on, () => {
       throw new Error('no row tare.level')
@@ -116,7 +116,7 @@ describe('/tare level', () => {
     expect(text).toContain('Run /config tare.level=flow')
   })
 
-  test('a word that is no level is refused with the help', async ($, on) => {
+  test('a word that is no level is refused with the help', TIMED, async ($, on) => {
     world(on)
     await $.session.start(START)
     expect(await run($, 'level turbo')).toBe(`"turbo" is not a level. ${HELP}`)
