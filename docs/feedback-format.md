@@ -1,6 +1,6 @@
 # Feedback format
 
-**DRAFT v1, reviewed by the Centimanus side on 2026-12-18. Nothing builds against it until the developer says go.**
+**Format v1.** Agreed by the tare and Centimanus sides on 2026-12-18. A change to a field or its meaning bumps `v`.
 
 Tare and Centimanus each write what went wrong (and what went right, where it is measured) as signal records. One digest, in tare, reads both, groups the records, proposes issues for the developer to approve, and checks whether a fix moved its count. This page is the only contract between the two tools: neither imports the other, and either one works without the other.
 
@@ -110,10 +110,3 @@ The starting set. Either side adds its own under its own area prefixes; the dige
 5. **Verify.** A fix adds one line to its issue: `fixed-in: <version>` for a tool that releases versions (tare), or `fixed-at: <ISO time the fix PR merged>` for one that does not (Centimanus ships by merging to main). Each later digest reports that signature's rate before and after that point, by version or by `at`. Records after the fix put the issue on a "not fixed" list for the developer.
 
 The digest writes its report to `~/.claude/tare/feedback/digests/YYYY-MM-DD.md` and never posts anything without approval. Tare may show the latest digest's headline in a radar line or a board post.
-
-## Decided in review
-
-- Month folders use UTC.
-- One file per run for Centimanus; one per session and emitter for tare.
-- Thresholds default in the digest's code; `feedback.json` overrides them.
-- `vendor` is optional for both tools (tare may see Codex sessions later).

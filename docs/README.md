@@ -51,6 +51,7 @@ One page each: what it does, what you see, its command, options and limits.
 | File | What it is |
 |---|---|
 | [desktop-check-steps.md](desktop-check-steps.md) | What each row of the `/tare check` pane tests in the Claude desktop app, and when to mark it Wrong. |
+| [feedback-format.md](feedback-format.md) | The signal records tare and Centimanus write, and the digest that turns them into issues and checks the fixes. |
 | [../scripts/probes/handoff-fork/RESULTS.md](../scripts/probes/handoff-fork/RESULTS.md) | The measured run behind handoff's cache-written handoff. |
 
 Repo-level pages live at the root: [README](../README.md), [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [CHANGELOG](../CHANGELOG.md).
