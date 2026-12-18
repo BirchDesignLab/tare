@@ -4,7 +4,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { solo } from '../solo'
 
 import type { Ledger } from '../../hooks/features/usage-meter/state'
-import { dur, paneRows, paneSections, rowText, statusText, usd, versus } from '../../hooks/features/usage-meter/format'
+import { dur, paneRows, paneSections, rowText, statusParts, statusText, usd, versus } from '../../hooks/features/usage-meter/format'
 import { applyStep, buildMonthView, dayKey, familyOf, latestBySession, newLedger, pace, withAgent, withEngine } from '../../hooks/features/usage-meter/ledger'
 import { LIST_PRICES, callCost, isPriced, parseOverrides, rebuildCost } from '../../hooks/features/usage-meter/pricing'
 import { buildReport, countPrs, parseShortstat } from '../../hooks/features/usage-meter/report'
@@ -143,7 +143,14 @@ describe('format and report', () => {
     const l = { ...ledgerWith(3), engine: { costUsd: 4.1, rateLimits: [{ kind: 'five_hour', percentUsed: 41 }], rateLimitKinds: ['five_hour'] } }
     const month = buildMonthView('2026-10', [], OCT_22)
     const text = statusText({ ledger: l, month: { ...month, cost: 300 }, monthKey: '2026-10', budget: 500, isWorking: false, cacheLeftMs: 180_000 })
-    expect(text).toBe('152k ctx · $0.06/call · session $4.10 · Oct $300 of $500 · 5h 41% · cache 3m')
+    expect(text).toBe('5h 41% · 152k ctx · $0.06/call · session $4.10 · Oct $300 of $500 · cache 3m')
+    // with the band showing the context, the status leaves it out
+    const withBand = statusText({ ledger: l, month: { ...month, cost: 300 }, monthKey: '2026-10', budget: 500, isWorking: false, cacheLeftMs: 180_000, hasBand: true })
+    expect(withBand).toBe('5h 41% · $0.06/call · session $4.10 · Oct $300 of $500 · cache 3m')
+    expect(statusParts({ ledger: l, month: { ...month, cost: 300 }, monthKey: '2026-10', budget: 500, isWorking: false, cacheLeftMs: 180_000, hasBand: true })).toEqual({
+      limits: '5h 41%',
+      rest: '$0.06/call · session $4.10 · Oct $300 of $500 · cache 3m',
+    })
     expect(usd(1234.5)).toBe('$1,235')
   })
 
@@ -163,7 +170,7 @@ describe('format and report', () => {
     const month = buildMonthView('2026-10', [other], OCT_22)
     // The seven-day window has reset since: it is left out.
     expect(month.rateLimits).toEqual([other.engine.rateLimits[0]])
-    expect(statusText({ ledger: fresh, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('session $0.00 · Oct $0.06 · 5h 23%')
+    expect(statusText({ ledger: fresh, month, monthKey: '2026-10', budget: 0, isWorking: false })).toBe('5h 23% · session $0.00 · Oct $0.06')
   })
 
   test('once its own measure reports no limits (no subscription), the status shows none, not another session\'s', solo('usage-meter'), () => {
@@ -339,6 +346,7 @@ test('a model call is priced, shown and written to the ledger', solo('usage-mete
   while (read.done !== true) read = await stream.next()
   expect(read.value.answer).toBe('ok')
   await clock.settle()
+  // no band is drawn here, so the status entry keeps the context
   expect(statuses.at(-1)).toContain('152k ctx · $0.06/call · session $0.06')
 
   await clock.advance(15_000)

@@ -21,8 +21,8 @@ A look is judged in four states, which `/tare theme demo` forces so no real 300k
 
 ## usage-meter
 
-7. **Status segment** (no Show): first in tare's footer entry, `…k ctx · $…/call · session $… · <month> $… · 5h …% · 7d …% · cache …`, whole, with your own figures (for example `44k ctx · $0.02/call · session $0.05 · Nov $4.10 · 5h 22% · 7d 13% · cache 1h`). Past 300k the context reads `332k ctx ▲ line`.
-8. **Band at rest: the context gauge** (no Show): after a turn, the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red and a pip for each recent call, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`. **Meter** opens the pane. In a terminal the gauge is text.
+7. **Status segment** (no Show): the limits lead tare's footer entry, then radar's state and branch, then the rest of this one: `5h …% · 7d …% · … · $…/call · session $… · <month> $… · cache …`, with your own figures (for example `5h 22% · 7d 13% · $0.02/call · session $0.05 · Nov $4.10 · cache 1h`). The context is in the band, so it is not said again here; without a band it leads the rest as `44k ctx` (past 300k `332k ctx ▲ line`).
+8. **Band at rest: the context gauge** (no Show): after a turn, the band above the prompt box is a gauge on a 0-400k scale with the 300k line in red and a pip for each recent call, and the words `214k of 300k · 86k to the line · ≈ 9 calls to the line`. One row: no label beneath it. `/meter` opens the pane (a terminal also shows a **Meter** button). In a terminal the gauge is text.
 9. **Cache clock beside the prompt** (no Show): after a turn on a context over 20k, `cache 52m` over `next $0.11` beside the prompt box. The clock counts down by itself; within the last 10 minutes of a 1h cache (the last 2 of a 5m one) it reads `cache 3:39` over `cold $2.10`. Nothing shows while a turn runs.
 10. **Tool-row weight chip** (no Show): ask Claude to read a big file. Its row carries a weight such as `7.8k` from 5k tokens up, and no price. An agent's row says `report 2.4k`.
 11. **Right-click, What did this cost?** (no Show, desktop app): right-click a reply: a row `What did this cost?` with `Last turn: ≈ $0.31 · 9 calls · 205k read from cache` under it (main-thread calls only). Pressing it opens the Meter.
@@ -42,14 +42,14 @@ A look is judged in four states, which `/tare theme demo` forces so no real 300k
 
 ## lean-gate
 
-25. **Status segment** (no Show): last in tare's footer entry, `N off · ~Xk tok kept out`. lean-gate draws no band row at a session's open; the same figure is priced in the `/meter` pane's kept-cold list.
+25. **Status segment** (no Show): last in tare's footer entry, `N off · Xk kept`. lean-gate draws no band row at a session's open; the same figure is priced in the `/meter` pane's kept-cold list.
 26. **`/lean` pane and its buttons**: groups, biggest first, with their buttons. The buttons are real: flip something harmless and back.
 27. **Instruction audit pane, sample files** (`/lean demo audit`): files biggest first, with findings beneath each and a total, `(demo)`.
 28. **`/lean audit` pane, your files**: your own instruction files, biggest first, with findings and a total. It reads and changes nothing.
 
 ## tiering-guard
 
-29. **Status segment and routed tag** (no Show): ask Claude to dispatch an Explore agent with no model (to find any file). The footer entry gains `agents haiku 1`, the agent row a tag like `[lookup: haiku]`. A real, cheap Haiku run.
+29. **Status segment and routed tag** (no Show): ask Claude to dispatch an Explore agent with no model (to find any file). The footer entry gains `haiku×1`, the agent row a tag like `[lookup: haiku]`. A real, cheap Haiku run.
 30. **Effort dialog with the price line**: **Use high** first, Run at xhigh, Refuse, and a price line ending `(demo)`. A pick toasts `demo: would …`.
 
 ## sessions
@@ -60,7 +60,7 @@ A look is judged in four states, which `/tare theme demo` forces so no real 300k
 ## radar
 
 33. **Native notification**: the answer says whether it showed (`notify: sent via …` or `not sent (…)`); if not sent, a toast with the same news. Note which.
-34. **Status entry with a PR and CI**: radar's segment becomes `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed (demo)`, back to the real one after 2 minutes.
+34. **Status entry with a PR and CI**: radar's segment becomes `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed (demo)` (the real one reads state first: `3 dirty · PR #41 checks 4/6 3m · feat/x +2 -1`), back to the real one after 2 minutes.
 35. **`/radar`**: a few lines: the repo, when git and the PR were last read, whether gh is on.
 
 ## turf

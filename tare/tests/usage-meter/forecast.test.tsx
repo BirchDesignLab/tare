@@ -88,8 +88,8 @@ describe('forecast surfaces', () => {
   test('the status segment carries the fill time after the window', solo('usage-meter'), () => {
     const l = measured([FIVE], RISING)
     const etas = statusEtas(l, null, NOW, 0)
-    expect(statusText({ ledger: l, month: null, monthKey: '2026-12', budget: 0, isWorking: false, etas })).toBe('session $0.00 · 5h 26%→14:13')
-    expect(statusText({ ledger: l, month: null, monthKey: '2026-12', budget: 0, isWorking: false })).toBe('session $0.00 · 5h 26%')
+    expect(statusText({ ledger: l, month: null, monthKey: '2026-12', budget: 0, isWorking: false, etas })).toBe('5h 26%→14:13 · session $0.00')
+    expect(statusText({ ledger: l, month: null, monthKey: '2026-12', budget: 0, isWorking: false })).toBe('5h 26% · session $0.00')
   })
 
   test('/meter shows both windows and each live session\'s share of the last hour', solo('usage-meter'), () => {
@@ -192,7 +192,7 @@ test('a measure adds a reading; the status and the limit alert show a fill under
   await call($ as never)
   await measure66($ as never)
   await clock.settle()
-  expect(statuses.at(-1)).toMatch(/ · 5h 66%→\d\d:\d\d$/)
+  expect(statuses.at(-1)).toMatch(/^5h 66%→\d\d:\d\d · /)
   expect(toasts.filter(t => t.startsWith('5h limit at 66%, full about '))).toHaveLength(1)
   await clock.advance(15_000)
   const l = JSON.parse(files.get(LEDGER) ?? '{}') as Ledger
@@ -211,7 +211,7 @@ test('forecast off: no reading or spend is kept and the status and alerts are as
   await call($ as never)
   await measure66($ as never)
   await clock.settle()
-  expect(statuses.at(-1)).toMatch(/ · 5h 66%$/)
+  expect(statuses.at(-1)).toMatch(/^5h 66% · /)
   expect(toasts.filter(t => t.includes('limit at'))).toEqual([])
   await clock.advance(15_000)
   const l = JSON.parse(files.get(LEDGER) ?? '{}') as Ledger

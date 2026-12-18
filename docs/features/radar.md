@@ -14,7 +14,7 @@
 
 | Surface | What it shows |
 |---|---|
-| Status segment | Its part of Tare's one status entry: `feat/x +2 -1 · 3 dirty · PR #41 checks 4/6 3m · 1 failed` and a short summary for each watched lane, such as `lane/y PR #52 checks 0/1` |
+| Status segment | Its part of Tare's one status entry: `3 dirty · PR #41 checks 4/6 3m · 1 failed` and then `feat/x +2 -1` (two segments: the state leads, so a narrow footer keeps it), and a short summary for each watched lane, such as `lane/y PR #52 checks 0/1` |
 | Line beside your next prompt | For the model, only when something changed: `radar, repo now: feat/x · clean · PR #41 merged · lane/y CI running.` |
 | Line on a tool result | What finished while the model worked: `CI on PR #41 (feat/x at c81aad2) finished: 1 failed (test), 5 passed.` |
 | Turn of its own | Only in the session with a stake (it pushed, opened the PR, or ran `/radar watch`): when idle and watched CI finishes or a review lands; at most one per 2 minutes. Never for a merge. |
@@ -118,7 +118,7 @@ For a GitHub lane radar passes the repository to `gh` explicitly. It checks up t
 - A session without a stake gets no turn and no notification: the news waits for its next prompt or tool result.
 - Everything goes in prompt context or a tool result's context, after the cached prefix, so the prompt cache stays intact.
 
-**The status segment** comes second in Tare's one status entry, after usage-meter's, so a footer that cuts a long entry keeps it.
+**The status segment** comes after the usage-meter's limits in Tare's one status entry, so a footer that cuts a long entry keeps it: the state (dirty, conflicts, PR and CI) first, the branch after it, then the meter's cost figures.
 
 **Native notification**: news on the stake when you have been idle `radarAwayMinutes` or more (`$.ui.notify`), in the session with a stake only, so several open sessions do not each send one. Where none is sent, a toast carries it instead.
 

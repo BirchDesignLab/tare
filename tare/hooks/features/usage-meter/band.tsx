@@ -335,6 +335,10 @@ function alarmRow($: Engine, e: RenderInput<'AbovePrompt'>, alert: Alert, now: n
   )
 }
 
+/** Whether the alarm row last built says the context itself (over the line, or over it with the cache cooling). */
+let isCtxInAlarm = false
+export const alarmSaysContext = (): boolean => isCtxInAlarm
+
 /** The alarm row, or undefined when there is none to show (the hook then lets a lower offer draw). */
 export async function bandTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   const alerts = await read($, alertsAtom)
@@ -343,6 +347,7 @@ export async function bandTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   const shown = [...(demoRow === null ? [] : [demoRow]), ...alerts.filter(alert => !dismissed.includes(alert.id))]
   const first = shown[0]
   if (e.props.hasSurvey || first === undefined) return undefined
+  isCtxInAlarm = first.row?.kind === 'line' || first.row?.kind === 'combined'
   const { Box } = $.ui.resolve(e)
 
   // One row at a time, in place of the gauge.
@@ -367,8 +372,9 @@ export async function restTree($: Engine, e: RenderInput<'AbovePrompt'>) {
   const { Box, Button, Text } = els
   const words = restText(ctx, calls)
   let gauge
+  const isDesktop = e.surface !== 'terminal' && 'Svg' in els
   // The terminal draws no Svg: its gauge is Text.
-  if (e.surface !== 'terminal' && 'Svg' in els) {
+  if (isDesktop) {
     const { Svg } = els
     // The showing look's own gauge (a hairline, posterized bands, a dial), else the shared ruler in the look's colors.
     const own = await themeGauge($, { ...(await lookState($)), ctx, calls: pips })
@@ -390,7 +396,8 @@ export async function restTree($: Engine, e: RenderInput<'AbovePrompt'>) {
     <Box flexDirection="row" gap={1}>
       {gauge}
       <Text wrap="wrap">{words}</Text>
-      <Button key="meter" label="Meter" plain dimColor onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))} />
+      {/* The desktop's panes sit side by side, 490 px wide: the label wrapped onto a row of its own. There /meter and "What did this cost?" open the Meter. */}
+      {!isDesktop && <Button key="meter" label="Meter" plain dimColor onPress={() => openPane($).then(text => (text === 'pane opened.' ? undefined : $.ui.toast(text)))} />}
     </Box>
   )
 }

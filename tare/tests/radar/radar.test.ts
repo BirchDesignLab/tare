@@ -21,6 +21,7 @@ import {
   renderShort,
   stakeLive,
   stakeMatches,
+  statusParts,
   statusText,
 } from '../../hooks/features/radar/watch'
 import type { Check, Pr, Remote } from '../../hooks/features/radar/watch'
@@ -81,6 +82,14 @@ describe('watch', () => {
     )
     expect(renderShort(parseGit(`# branch.oid ${OID}\n# branch.head main\n`), false)).toBe('')
     expect(statusText(g, null, T0)).toBe('feat/x +2 -1 · 4 dirty')
+  })
+
+  test('the status is two parts: the state (dirty, conflicts, CI) leads the branch', solo('radar'), () => {
+    const g = parseGit(GIT_OUT)
+    expect(statusParts(g, null, T0)).toEqual({ branch: 'feat/x +2 -1', state: '4 dirty' })
+    expect(statusParts({ ...g, conflicts: 1 }, null, T0)?.state).toBe('4 dirty · 1 conflicted')
+    expect(statusParts(parseGit(`# branch.oid ${OID}\n# branch.head main\n`), null, T0)).toEqual({ branch: 'main', state: 'clean' })
+    expect(statusParts(null, null, T0)).toBeUndefined()
   })
 
   test('only a plain git status or gh pr checks matches', solo('radar'), () => {
@@ -429,7 +438,7 @@ test('watches git and the PR at no tokens; with a stake, the first prompt gets t
   await $.session.start(START)
   await clock.advance(5_000)
   expect(w.argvs.map(a => a.slice(0, 3).join(' '))).toEqual(['git --no-optional-locks status', 'git remote get-url', 'gh api user', 'gh pr view'])
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 4 dirty · PR #41 checks 1/2 0m')
+  expect(w.statuses.at(-1)).toBe('4 dirty · PR #41 checks 1/2 0m · feat/x +2 -1')
   await $.command.run(radarCmd('watch'))
 
   const sent = await $.prompt.submit(PROMPT)
@@ -799,7 +808,7 @@ test('without gh, or signed out, radar watches git only', solo('radar'), async (
   await $.session.start(START)
   await clock.advance(10 * 60_000)
   expect(w.argvs.filter(a => a[0] === 'gh').map(a => a[1])).toEqual(['api'])
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 4 dirty')
+  expect(w.statuses.at(-1)).toBe('4 dirty · feat/x +2 -1')
   expect((await $.command.run({ command: 'radar', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })).text).toContain(
     'gh off (gh not signed in): git only',
   )
@@ -830,7 +839,7 @@ test('gh missing does not break the watch', solo('radar'), async ($, on) => {
   const w = world(on, { gh: 'missing' })
   await $.session.start(START)
   await clock.advance(3 * 60_000)
-  expect(w.statuses.at(-1)).toBe('feat/x +2 -1 · 4 dirty')
+  expect(w.statuses.at(-1)).toBe('4 dirty · feat/x +2 -1')
   expect(w.argvs.filter(a => a[0] === 'git').length).toBeGreaterThan(1)
 })
 
@@ -1236,7 +1245,7 @@ test('demo status shows a sample entry for two minutes or until demo off, then t
   await $.session.start(START)
   await clock.advance(5_000)
   const real = w.statuses.at(-1)
-  expect(real).toBe('feat/x +2 -1 · 4 dirty · PR #41 checks 1/2 0m')
+  expect(real).toBe('4 dirty · PR #41 checks 1/2 0m · feat/x +2 -1')
 
   const submitsBefore = w.submits.length
   const argvsBefore = w.argvs.length
@@ -1249,7 +1258,7 @@ test('demo status shows a sample entry for two minutes or until demo off, then t
   // Self-clears.
   await clock.advance(61_000)
   expect(w.statuses.at(-1)).not.toContain('(demo)')
-  expect(w.statuses.at(-1)).toContain('feat/x +2 -1 · 4 dirty · PR #41')
+  expect(w.statuses.at(-1)).toContain('4 dirty · PR #41 checks 1/2')
 
   // And off, early.
   await $.command.run(radarCmd('demo status'))

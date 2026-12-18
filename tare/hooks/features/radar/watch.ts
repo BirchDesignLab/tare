@@ -105,12 +105,18 @@ export const dirtyOf = (g: Git): number => g.entries.filter(l => l[0] !== '!').l
 export const gitKey = (g: Git): string =>
   `${g.branch ?? 'detached'}@${g.oid ?? 'none'} +${g.ahead}-${g.behind} ${g.staged}/${g.unstaged}/${g.untracked}/${g.conflicts}`
 
-export const gitText = (g: Git): string => {
+/** The branch (`feat/x +2 -1`) and the working tree's state (`4 dirty · 1 conflicted`, or `clean`), apart. */
+export const gitParts = (g: Git): { branch: string; state: string } => {
   const head = g.branch ?? `detached ${g.oid?.slice(0, 7) ?? ''}`.trim()
   const ab = `${g.ahead > 0 ? ` +${g.ahead}` : ''}${g.behind > 0 ? ` -${g.behind}` : ''}`
   const dirty = dirtyOf(g)
   const conflicts = g.conflicts > 0 ? ` · ${g.conflicts} conflicted` : ''
-  return `${head}${ab} · ${dirty === 0 ? 'clean' : `${dirty} dirty`}${conflicts}`
+  return { branch: `${head}${ab}`, state: `${dirty === 0 ? 'clean' : `${dirty} dirty`}${conflicts}` }
+}
+
+export const gitText = (g: Git): string => {
+  const { branch, state } = gitParts(g)
+  return `${branch} · ${state}`
 }
 
 // One porcelain v2 entry as `git status --short` prints it. Paths stay as porcelain gives them: from the repo root.
@@ -359,6 +365,17 @@ export const remoteKey = (r: Remote | null): string => {
     return `pr ${p.number} ${p.state} ${p.isDraft ? 'd' : ''} ${p.headOid.slice(0, 12)} ${p.reviewDecision} ${buckets} ${p.notes.length}`
   }
   return `runs ${r.oid.slice(0, 12)} ${r.runs.map(x => `${x.status}:${x.conclusion}`).sort().join(',')}`
+}
+
+/**
+ * The status entry in two parts, which the footer places apart (the state leads, so a narrow pane still shows dirty and
+ * CI before a long branch name): `{ branch: 'feat/x +2 -1', state: '4 dirty · PR #41 checks 1/2 0m' }`.
+ */
+export const statusParts = (g: Git | null, r: Remote | null, now: number): { branch: string; state: string } | undefined => {
+  if (g === null) return undefined
+  const { branch, state } = gitParts(g)
+  const remote = remoteText(r, now)
+  return { branch, state: remote === '' ? state : `${state} · ${remote}` }
 }
 
 export const statusText = (g: Git | null, r: Remote | null, now: number): string | undefined => {

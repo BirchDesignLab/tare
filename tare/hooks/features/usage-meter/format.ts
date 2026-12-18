@@ -94,14 +94,20 @@ export type Glance = {
   isKept?: boolean
   /** The forecast's fill time per window kind (`15:40`), shown as `5h 22%→15:40`. */
   etas?: Readonly<Record<string, string>>
+  /** The band above the prompt shows the context (the gauge and its words), so the status leaves it out. Off: it leads the rest. */
+  hasBand?: boolean
 }
 
-/** The status entry: `182k ctx · $0.07/call · session $4.10 · Oct $312 of $500 · 5h 41% · cache 3m`; past 300k `332k ctx ▲ line · ...`. */
-export const statusText = (g: Glance): string => {
+/**
+ * The status entry in its two segments (shared/status.ts places them apart): `limits` (`5h 41% · 7d 19%`, first in the
+ * footer, because one number is shared by every session) and `rest` (`$0.08/call · session $4.10 · Oct $312 of $500 ·
+ * cache 3m`). The context (`182k ctx`, past 300k `332k ctx ▲ line`) leads `rest` only without the band, which says it.
+ */
+export const statusParts = (g: Glance): { limits: string; rest: string } => {
   const l = g.ledger
   const parts: string[] = []
   const ctx = mainContext(l)
-  if (ctx !== undefined) parts.push(`${tok(ctx)} ctx${ctx > LINE ? ' ▲ line' : ''}`)
+  if (ctx !== undefined && g.hasBand !== true) parts.push(`${tok(ctx)} ctx${ctx > LINE ? ' ▲ line' : ''}`)
   const recent = l.last.mainCosts.slice(-5)
   if (recent.length > 0) parts.push(`${usd(average(recent))}/call`)
   parts.push(`session ${usd(l.engine.costUsd ?? l.totals.cost)}`)
@@ -113,12 +119,19 @@ export const statusText = (g: Glance): string => {
   // session's own: none off a subscription, where another session's figures would be someone else's or stale.
   const isMeasured = l.engine.ctxWindow !== undefined
   const limits = isMeasured || l.engine.rateLimits.length > 0 ? l.engine.rateLimits : (g.month?.rateLimits ?? [])
-  for (const r of limits) parts.push(`${rateLabel(r.kind)} ${pct(r.percentUsed)}${g.etas?.[r.kind] === undefined ? '' : `→${g.etas[r.kind]}`}`)
+  const rates = limits.map(r => `${rateLabel(r.kind)} ${pct(r.percentUsed)}${g.etas?.[r.kind] === undefined ? '' : `→${g.etas[r.kind]}`}`)
   if (!g.isWorking && g.cacheLeftMs !== undefined && (ctx ?? 0) >= 20_000) {
     parts.push(g.cacheLeftMs > 0 ? `cache ${dur(g.cacheLeftMs)}${g.isKept === true ? ' kept' : ''}` : 'cache cold')
   }
 
-  return parts.join(' · ')
+  return { limits: rates.join(' · '), rest: parts.join(' · ') }
+}
+
+/** The status entry whole: `5h 41% · 7d 19% · 182k ctx · $0.07/call · session $4.10 · Oct $312 of $500 · cache 3m`. */
+export const statusText = (g: Glance): string => {
+  const { limits, rest } = statusParts(g)
+
+  return [limits, rest].filter(part => part !== '').join(' · ')
 }
 
 /** Two month views summed: other sessions' from disk and this one's, live. */

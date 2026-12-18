@@ -107,29 +107,48 @@ describe('status', () => {
 })
 
 describe('the fixed order', () => {
-  test('most important first: the meter, radar, the inbox, tiering, lean-gate; the rest after in catalog order', () => {
+  test('limits, then the repo state, the branch, the meter, the inbox, tiering, lean-gate; the rest after in catalog order', () => {
     const order = statusOrder(CATALOG.map(f => f.name))
-    expect(order.slice(0, 5)).toEqual(['usage-meter', 'radar', 'inbox-batcher', 'tiering-guard', 'lean-gate'])
-    expect([...order].sort()).toEqual(CATALOG.map(f => f.name).sort())
-    expect(order.slice(5)).toEqual(CATALOG.map(f => f.name).filter(name => !STATUS_RANK.includes(name)))
+    expect(order.slice(0, 7)).toEqual(['usage-meter/limits', 'radar/state', 'radar', 'usage-meter', 'inbox-batcher', 'tiering-guard', 'lean-gate'])
+    expect([...order.filter(name => !name.includes('/'))].sort()).toEqual(CATALOG.map(f => f.name).sort())
+    expect(order.slice(7)).toEqual(CATALOG.map(f => f.name).filter(name => !STATUS_RANK.includes(name)))
   })
 
-  test('a long entry keeps the meter whole and loses lean-gate first', () => {
+  test('a slot of a feature that is not on is left out', () => {
+    expect(statusOrder(['lean-gate', 'radar'])).toEqual(['radar/state', 'radar', 'lean-gate'])
+  })
+
+  test('a feature sets a slot of its own: the limits lead, the repo state and the branch follow, the cost after', () => {
+    resetStatus(statusOrder(['usage-meter', 'radar', 'lean-gate']))
+    const { $ } = fakeUi()
+    status($, { feature: 'lean-gate' }, '13 off · 4.4k kept')
+    status($, { feature: 'radar' }, 'master')
+    status($, { feature: 'usage-meter' }, '$0.08/call · session $62.2')
+    status($, { feature: 'radar' }, '1 dirty · CI passed', 'state')
+    status($, { feature: 'usage-meter' }, '5h 41% · 7d 19%', 'limits')
+    expect(statusLine()).toBe('5h 41% · 7d 19% · 1 dirty · CI passed · master · $0.08/call · session $62.2 · 13 off · 4.4k kept')
+    status($, { feature: 'radar' }, undefined, 'state')
+    expect(statusLine()).not.toContain('CI passed')
+  })
+
+  test('a long entry keeps the limits, the repo state and the meter whole and loses lean-gate first', () => {
     const order = statusOrder(CATALOG.map(f => f.name))
-    const meter = 'ctx 182k · $4.10 · month $310 · 5h 62% · cache 41m'
+    const meter = '$4.10 · month $310 · cache 41m'
     const line = compose(
       segs([
-        ['lean-gate', '5 off · ~8.2k tok kept out'],
-        ['tiering-guard', 'agents haiku 3 · sonnet 2 · opus 1'],
-        ['radar', 'feat/tare · 3 dirty · PR #12 checks running 4/9'],
+        ['lean-gate', '5 off · 8.2k kept'],
+        ['tiering-guard', 'haiku×3 · sonnet×2 · opus×1'],
+        ['radar/state', '3 dirty · PR #12 checks running 4/9'],
+        ['radar', 'feat/tare'],
+        ['usage-meter/limits', '5h 62% · 7d 20%'],
         ['usage-meter', meter],
         ['inbox-batcher', 'inbox 2 held · digest 7m'],
       ]),
       order,
       140,
     )
-    expect(line).toStartWith(`${meter}${SEPARATOR}feat/tare`)
-    expect(line).not.toContain('kept out')
+    expect(line).toStartWith(`5h 62% · 7d 20%${SEPARATOR}3 dirty · PR #12 checks running 4/9${SEPARATOR}feat/tare${SEPARATOR}${meter}`)
+    expect(line).not.toContain('kept')
     expect(line?.length).toBeLessThanOrEqual(140)
     expect(line).toMatch(/ \+\d$/)
   })

@@ -149,6 +149,8 @@ test('a feature with a band is imported with it; the bands go highest priority f
   assert.equal(lines[2], '    const row = await usageMeterBand($, e)')
   assert.equal(lines[8], "if (isOn('lean-gate')) {")
   assert.equal(lines.length, 16)
+  // the band drawn is noted, so the footer knows what the gauge's place holds
+  assert.equal(lines[3], "    if (row !== undefined) return drawn('usage-meter', row)")
 })
 
 test('a feature may offer a second, resting band at its own priority: below inbox-batcher, above nothing', () => {
@@ -156,6 +158,8 @@ test('a feature may offer a second, resting band at its own priority: below inbo
   assert.equal(composeImports(fs)[0], "import { band as usageMeterBand, bandRest as usageMeterBandRest, register as usageMeterFeature } from './features/usage-meter/index'")
   const calls = composeBands(fs).filter(line => line.includes('await'))
   assert.deepEqual(calls, ['    const row = await usageMeterBand($, e)', '    const row = await inboxBatcherBand($, e)', '    const row = await lookBand($, e)', '    const row = await usageMeterBandRest($, e)'])
+  const noted = composeBands(fs).filter(line => line.includes('drawn('))
+  assert.deepEqual(noted, ["    if (row !== undefined) return drawn('usage-meter', row)", "    if (row !== undefined) return drawn('inbox-batcher', row)", "    if (row !== undefined) return drawn('look', row)", "    if (row !== undefined) return drawn('usage-meter/rest', row)"])
 })
 
 test('one naming rule: a field that already starts with the feature id is refused (it would double)', () => {

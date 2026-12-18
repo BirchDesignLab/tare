@@ -76,6 +76,7 @@ import {
   renderChecks,
   stakeLive,
   stakeMatches,
+  statusParts,
   statusText,
 } from './watch'
 import type { Ask, Git, Lane, Note, Pr, RadarEvent, Remote, Run, Stake } from './watch'
@@ -220,10 +221,15 @@ const snapshots = (now: number) => stakeLive(stake, now)
   : []
 const pending = (now: number): boolean => isPending(remote) || snapshots(now).some(x => isPending(x.r))
 const newsKey = (now: number): string => [remoteKey(remote), ...snapshots(now).map(({ r }) => `${r.branch} ${remoteKey(r)}`)].join('|')
+/** The status entry in its two parts: the state (with the other watched branches' news) and the branch. */
+const summaryParts = (now: number): { branch: string; state: string } | undefined => {
+  const parts = statusParts(git, remote, now)
+  if (!parts) return undefined
+  return { branch: parts.branch, state: [parts.state, ...snapshots(now).map(({ r }) => `${r.branch} ${remoteText(r, now)}`.trim())].join(' · ') }
+}
 const summary = (now: number): string | undefined => {
-  const base = statusText(git, remote, now)
-  if (!base) return base
-  return [base, ...snapshots(now).map(({ r }) => `${r.branch} ${remoteText(r, now)}`.trim())].join(' · ')
+  const parts = summaryParts(now)
+  return parts === undefined ? undefined : `${parts.branch} · ${parts.state}`
 }
 
 let hostBusy = false
@@ -291,7 +297,15 @@ let selfEnded: number[] = []
 
 async function showStatus($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  status($, me, demoStatusUntil > now ? demoStatusText(now) : summary(now))
+  // The state (dirty, CI) and the branch are two segments, so the footer puts the state first (shared/status.ts).
+  if (demoStatusUntil > now) {
+    status($, me, demoStatusText(now))
+    status($, me, undefined, 'state')
+  } else {
+    const parts = summaryParts(now)
+    status($, me, parts?.branch)
+    status($, me, parts?.state, 'state')
+  }
   publishRemote(remote, now)
 }
 

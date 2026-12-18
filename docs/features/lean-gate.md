@@ -14,7 +14,7 @@
 
 | Surface | What it shows |
 |---|---|
-| Status line | Its part of Tare's one status entry: `9 off · ~6.1k tok kept out` |
+| Status line | Its part of Tare's one status entry: `9 off · 6.1k kept` |
 | `/meter` pane, kept cold | What lean-gate keeps out of every call, priced: `lean-gate · 6.1k tok a call · ≈ $3.80` |
 | Toast, once | What it hid: `lean-gate hid Gmail (MCP), Slack (MCP), caveman (plugin) and 2 more: off until you turn it on.` |
 | `/lean` pane | Each group, biggest first, with state, size and four buttons, from `On here` to `Off everywhere`. |
