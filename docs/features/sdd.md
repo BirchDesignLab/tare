@@ -87,7 +87,7 @@ Every workflow is stamped: the profile and `KIT` (version, profile name, absolut
 | `tiers` | Named risk tiers: `{ focus, guarded, budget, roles, rulerRule }` |
 | `noRemote` | Commands every agent is told never to run (default: git push, gh pr, gh api writes, glab mr, az repos pr) |
 | `review` | For branch-review: `{ roles, artifactDir, fastPathMaxLines (50), budget }` |
-| `globalConstraints`, `trailer`, `roles` | Defaults for the matching args |
+| `globalConstraints`, `trailer`, `roles` | Defaults for the matching args. `trailer` is optional: with none in the args or the profile, every committing seat is told to add no Co-Authored-By or other attribution line, whatever its session asks |
 
 `args.profile` overrides the stamped profile for one run: objects merge, lists and strings replace, `null` removes a field.
 

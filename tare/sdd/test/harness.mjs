@@ -806,7 +806,6 @@ scenario('argument and profile validation throws before any agent', async () => 
   await assert.rejects(run(task, baseArgs({ profile: undefined }), none), /profile.verify needs at least one command/)
   await assert.rejects(run(task, baseArgs({ budget: 'cheap' }), none), /budget must be one of lean, standard, strict/)
   await assert.rejects(run(task, baseArgs({ title: '' }), none), /required arg "title"/)
-  await assert.rejects(run(task, baseArgs({ profile: Object.assign({}, TS, { trailer: undefined }) }), none), /trailer is missing/)
   await assert.rejects(run(task, baseArgs({ profile: { verify: { build: 'x' } } }), none), /not a verify step/)
   await assert.rejects(run(task, baseArgs({ roles: { critic: { model: 'opus', effort: 'low' } } }), none), /unknown role "critic"/)
   await assert.rejects(run(task, baseArgs({ roles: { reviewer: { model: 'fable', effort: 'low' } } }), none), /not one of haiku, sonnet, opus/)
@@ -1735,7 +1734,29 @@ scenario('review: argument and profile validation throws before any agent', asyn
   await bad({ tier: 'nope' }, /tier "nope" is not in profile.tiers/)
   await bad({ answers: [{ at: 'nowhere', text: 'x' }] }, /is not a stop point/)
   await bad({ profile: { trailer: 'T' } }, /profile.verify needs at least one command/)
-  await bad({ profile: Object.assign({}, TS, { trailer: undefined }) }, /trailer is missing/)
+})
+
+// mambo w4: a public repo bans email addresses in history, and a reviewer flagged a seat's Co-Authored-By line. With no
+// trailer set, every committing seat is told to add none: not the session reminder's, never a literal "undefined".
+const NO_TRAILER = 'add no Co-Authored-By or other attribution line'
+scenario('trailer: none set means no attribution line in any commit prompt; one set keeps the reminder rule', async () => {
+  const bare = Object.assign({}, TS, { trailer: undefined })
+  const lacks = (p, l) => {
+    assert.ok(p.includes(NO_TRAILER), `${l} lacks the no-trailer rule`)
+    assert.ok(!p.includes('system reminder gives') && !p.includes('then the trailer'), `${l} still asks for a trailer`)
+  }
+  const a = await run(task, baseArgs({ profile: bare }), responder(new Git(), { review: () => ({ verdict: 'fail', findings: [finding('Q1')], cannotVerify: [] }) }))
+  for (const l of ['implementer', 'fixer-r1']) lacks(a.find(l).prompt, l)
+  const c = await run(task, baseArgs({ profile: bare, commit: 'controller' }), responder(new Git(), {
+    implementer: () => ({ status: 'DONE', commits: [], head: BASE, testSummary: '3/3', concerns: [], questions: [], files: ['src/a.ts'], commitMessage: 'feat(task-7): add the widget' }),
+    committer: (p, g) => committed(g, ['src/a.ts'], { subject: 'feat(task-7): add the widget' }),
+  }))
+  lacks(c.find('committer').prompt, 'committer')
+  const r = await run(await mod('branch-review.js'), reviewArgs({ profile: bare }), responder(atHead(), { reviewer: fixesWith(bfinding('Q1')) }))
+  lacks(r.find('fixer').prompt, 'branch-review fixer')
+  // a trailer set keeps today's rule
+  const t = await run(task, baseArgs(), responder(new Git()))
+  assert.ok(t.find('implementer').prompt.includes('system reminder gives') && !t.find('implementer').prompt.includes(NO_TRAILER))
 })
 
 scenario('review: a fixer that commits nothing is caught from git, not from its report', async () => {
