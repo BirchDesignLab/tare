@@ -12,8 +12,11 @@ import {
   ghFinding,
   MIN_ENGINE,
   oldPluginsFinding,
+  sessionVersionFindings,
   ttlFinding,
 } from '../hooks/doctor'
+import { monthOf } from '../hooks/shared/peers'
+import type { Peer } from '../hooks/shared/peers'
 import { PRICES_AS_OF } from '../hooks/shared/prices'
 import { CMD, levelOptions, START } from './solo'
 
@@ -68,6 +71,28 @@ describe('findings', () => {
   })
 })
 
+describe('open sessions on older plugin code', () => {
+  const NOW = 1_792_700_000_000
+  const peer = (o: Partial<Peer> & { sessionId: string }): Peer => ({ v: 1, startedAt: NOW - 3_600_000, aliveAt: NOW - 60_000, cwd: 'C:/git/demo', tree: 'C:/git/demo', repo: null, label: '', lastPrompt: '', lastPromptAt: 0, lastSay: '', turn: 'idle', turnAt: NOW, pub: {}, ...o })
+
+  test('a peer on older code is a warn naming it and the fix; one with no version is named as possibly old; level peers say nothing', () => {
+    const found = sessionVersionFindings('1.7.13', [peer({ sessionId: 'a', label: 'old lane', version: '1.0.0' }), peer({ sessionId: 'b', label: 'bare lane' }), peer({ sessionId: 'c', version: '1.7.13' }), peer({ sessionId: 'd', version: '1.0.0', endedAt: NOW - 1 })], NOW)
+    expect(found.map(f => f.level)).toEqual(['warn', 'warn'])
+    expect(found[0]?.text).toContain('old lane')
+    expect(found[0]?.text).toContain('1.0.0')
+    expect(found[0]?.text).toContain('restart')
+    expect(found[1]?.text).toContain('bare lane')
+    expect(found[1]?.text).toContain('no version')
+    expect(sessionVersionFindings('1.7.13', [peer({ sessionId: 'c', version: '1.7.13' })], NOW)).toEqual([])
+  })
+
+  test('this session is named when it is the one behind', () => {
+    const [f] = sessionVersionFindings('1.0.0', [peer({ sessionId: 'a', version: '1.7.13' })], NOW)
+    expect(f?.text).toContain('This session')
+    expect(f?.text).toContain('restart')
+  })
+})
+
 describe('az findings (an Azure DevOps remote)', () => {
   const repo = { org: 'contoso', orgUrl: 'https://dev.azure.com/contoso', project: 'Fabrikam Web', repo: 'web-app' }
   test('az missing, the extension missing, signed out, signed in', () => {
@@ -102,6 +127,8 @@ type Machine = {
   /** What `git remote get-url origin` prints; absent, git answers its version as for any call. */
   remote?: string
   az?: 'missing' | 'no-ext' | 'signed-out' | 'ok'
+  /** Other sessions' presence records, this month. */
+  peers?: Record<string, unknown>[]
 }
 
 const machine = (on: On, m: Machine, store: Record<string, unknown> = {}): string[] => {
@@ -132,10 +159,18 @@ const machine = (on: On, m: Machine, store: Record<string, unknown> = {}): strin
     return { value: undefined }
   })
   on('fs.read', (_, e) => {
-    if (e.path.replace(/\\/g, '/').endsWith('/plugins/installed_plugins.json')) return { value: JSON.stringify({ version: 2, plugins: m.installed }) }
+    const path = e.path.replace(/\\/g, '/')
+    if (path.endsWith('/plugins/installed_plugins.json')) return { value: JSON.stringify({ version: 2, plugins: m.installed }) }
+    const seen = (m.peers ?? []).find(p => path.endsWith(`/tare/sessions/${monthOf(1_792_700_000_000)}/${String(p.sessionId)}.json`))
+    if (seen !== undefined) return { value: JSON.stringify(seen) }
     throw new Error(`ENOENT ${e.path}`)
   })
-  on('fs.list', () => ({ value: [] }))
+  on('session.id', () => ({ value: 'me' }))
+  on('fs.list', (_, e) =>
+    e.path.replace(/\\/g, '/').endsWith(`/tare/sessions/${monthOf(1_792_700_000_000)}`)
+      ? { value: (m.peers ?? []).map(p => ({ name: `${String(p.sessionId)}.json`, kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })) }
+      : { value: [] },
+  )
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
@@ -202,4 +237,25 @@ test('/tare doctor names what is wrong: no gh while radar is on, no git, no TTL,
   expect(text).toContain('  FAIL ledger: C:/Users/dev/.claude/usage-meter is not writable: ')
   expect(text.split('\n').find(line => line.includes('FAIL ledger'))).toContain('EACCES')
   expect(text).toContain('  warn old plugins: enabled beside tare, so their hooks run twice: usage-meter@generic-build-tools.')
+})
+
+test('/tare doctor warns about an open session on older code, and reads a record with no version without an error', NONE, async ($, on) => {
+  const at = 1_792_700_000_000
+  const rec = (sessionId: string, o: Record<string, unknown>) => ({ v: 1, sessionId, startedAt: at - 3_600_000, aliveAt: at - 60_000, cwd: 'C:/git/demo', tree: 'C:/git/demo', repo: null, label: sessionId, lastPrompt: '', lastPromptAt: 0, lastSay: '', turn: 'idle', turnAt: at, pub: {}, ...o })
+  machine(on, {
+    gh: true,
+    ghAuth: true,
+    git: true,
+    writable: true,
+    installed: {},
+    enabled: {},
+    peers: [rec('old-lane', { version: '1.0.0' }), rec('bare-lane', {}), rec('level-lane', { version: VERSION })],
+  }, { learnedTtl: { ttl: '1h', at: 1 } })
+  await $.session.start(START)
+  const lines = ((await $.command.run(doctor)).text ?? '').split('\n')
+  expect(lines[0]).toBe(`tare ${VERSION} doctor: 2 to look at.`)
+  expect(lines.filter(l => l.startsWith('  warn session version:'))).toHaveLength(2)
+  expect(lines.join('\n')).toMatch(/old-lane.*1\.0\.0.*restart/)
+  expect(lines.join('\n')).toMatch(/bare-lane.*no version/)
+  expect(lines.join('\n')).not.toContain('level-lane')
 })

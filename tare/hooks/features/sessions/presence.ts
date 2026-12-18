@@ -2,11 +2,13 @@
 
 import { LINE, ttlMs, warmthOf } from '../../shared/scale'
 import type { Ttl } from '../../shared/scale'
+import { VERSION } from '../../catalog'
 import { isLive, monthOf } from '../../shared/peers'
 import type { Peer } from '../../shared/peers'
 import { handoffCost, nextCallCost } from '../usage-meter/format'
 import { LIST_PRICES } from '../usage-meter/pricing'
 import type { PriceRow } from '../../shared/prices'
+import { compareVersions, folderOf, newestSeen, versionNotes } from '../../shared/version'
 import type { SessionsRow, SessionsView } from './state'
 
 export { monthOf }
@@ -29,8 +31,9 @@ export const parseRev = (stdout: string): { tree: string | null; branch?: string
 /** What a resumed session needs typed: PowerShell and bash both take it. */
 export const resumeLine = (cwd: string, id: string): string => `cd ${/\s/.test(cwd) ? `"${cwd}"` : cwd}; claude --resume ${id}`
 
-export const freshPeer = (o: { sessionId: string; now: number; cwd: string; repo: string | null }): Peer => ({
+export const freshPeer = (o: { sessionId: string; now: number; cwd: string; repo: string | null; version?: string }): Peer => ({
   v: 1,
+  ...(o.version === undefined ? {} : { version: o.version }),
   sessionId: o.sessionId,
   startedAt: o.now,
   aliveAt: o.now,
@@ -51,8 +54,6 @@ const ago = (ms: number): string => {
   if (m < 60) return `${m}m`
   return m < 48 * 60 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`
 }
-
-const folderOf = (p: Peer): string => (p.tree ?? p.cwd).replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? p.cwd
 
 const ciOf = (pub: Record<string, unknown>): string | undefined => {
   const r = pub.radar as { pr?: unknown; checks?: unknown; failed?: unknown } | undefined
@@ -89,8 +90,8 @@ export const standing = (ctx: number | undefined, cache: CacheInfo | undefined, 
   return { urgency: 'cold' }
 }
 
-/** A live row: label (or the folder while prompts are off) · branch · ctx · cache · idle · CI · last say. */
-export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo, prices: readonly PriceRow[] = LIST_PRICES): SessionsRow => {
+/** A live row: label (or the folder while prompts are off) · branch · ctx · cache · idle · CI · plugin version when behind · last say. */
+export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo, prices: readonly PriceRow[] = LIST_PRICES, behind?: string): SessionsRow => {
   const ctx = cache?.ctx ?? p.ctx
   const stand = standing(ctx, cache, now)
   const line = [
@@ -100,6 +101,7 @@ export const liveRow = (p: Peer, now: number, isSelf = false, cache?: CacheInfo,
     stand.words,
     `${p.turn} ${ago(now - p.turnAt)}`,
     ciOf(p.pub),
+    behind,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -145,7 +147,18 @@ export const viewOf = (
   prices: readonly PriceRow[] = LIST_PRICES,
 ): SessionsView => {
   const byNewest = [...peers].sort((a, b) => b.aliveAt - a.aliveAt)
-  const live = [...(self === null ? [] : [liveRow(self, now, true, cacheOf(self.sessionId), prices)]), ...byNewest.filter(p => isLive(p, now)).map(p => liveRow(p, now, false, cacheOf(p.sessionId), prices))]
+  const mine = self?.version
+  const newest = newestSeen(mine, peers, now)
+  // Words for a row on older code (the notes name a record with no version; its row stays as it was).
+  const behind = (p: Peer, isSelf: boolean): string | undefined => {
+    if (mine === undefined) return undefined
+    if (isSelf) return newest !== undefined && compareVersions(mine, newest) < 0 ? `tare ${mine} (behind ${newest})` : undefined
+    return p.version !== undefined && compareVersions(p.version, mine) < 0 ? `tare ${p.version} (old)` : undefined
+  }
+  const live = [
+    ...(self === null ? [] : [liveRow(self, now, true, cacheOf(self.sessionId), prices, behind(self, true))]),
+    ...byNewest.filter(p => isLive(p, now)).map(p => liveRow(p, now, false, cacheOf(p.sessionId), prices, behind(p, false))),
+  ]
   const order = live
     .map((row, at) => ({ row, at }))
     .sort((a, b) => {
@@ -162,19 +175,21 @@ export const viewOf = (
   return {
     at: now,
     live: order,
+    notes: versionNotes(mine, peers, now),
     recent: byNewest.filter(p => !isLive(p, now)).slice(0, RECENT_ROWS).map(p => recentRow(p, now)),
   }
 }
 
 /** How many rows the pane needs. */
 export const paneRows = (v: SessionsView): number =>
-  Math.min(40, Math.max(8, 6 + v.live.reduce((n, r) => n + (r.say === undefined ? 1 : 2), 0) + v.recent.reduce((n, r) => n + (r.handoff === undefined ? 2 : 3), 0)))
+  Math.min(40, Math.max(8, 6 + 2 * v.notes.length + v.live.reduce((n, r) => n + (r.say === undefined ? 1 : 2), 0) + v.recent.reduce((n, r) => n + (r.handoff === undefined ? 2 : 3), 0)))
 
 /** The view as text, for a surface that placed no pane. */
 export const viewText = (v: SessionsView): string =>
   [
     `${v.live.length} live, ${v.recent.length} recent`,
     ...v.live.map(r => `  ${r.line}`),
+    ...v.notes.map(n => `  note: ${n}`),
     ...(v.recent.length === 0 ? [] : ['Recent:', ...v.recent.flatMap(r => [`  ${r.line}`, `    ${r.resume ?? ''}`, ...(r.handoff === undefined ? [] : [`    handoff: ${r.handoff}`])])]),
   ].join('\n')
 
