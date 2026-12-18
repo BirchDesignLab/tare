@@ -322,7 +322,7 @@ export const register: Feature = (on, options, ctx) => {
 
   on('session.compact', {}, async ($, e, next) => {
     const compacted = await next(e)
-    if (e.agentId === undefined && e.trigger !== 'precompute') sawCompaction('skip' in compacted ? compacted.skip : undefined)
+    if (e.agentId === undefined && e.trigger !== 'precompute') await sawCompaction($, 'skip' in compacted ? compacted.skip : undefined)
     if (e.agentId === undefined && !('skip' in compacted && compacted.skip !== undefined)) {
       S.compactions += 1
       await update($, ledgerAtom, l => (l === null ? l : { ...l, waste: dropCarry(wasteOf(l)) }))

@@ -589,7 +589,7 @@ test('with the handoff feature off, the handover row offers Hide alone and the c
 // What /compact does in the engine, as far as a plugin sees it: a main-thread session.compact event whose trigger is
 // `manual` (a plugin's own $.session.compact() runs with trigger `plugin` and no instructions, and is refused in the
 // desktop app). `ran` collects what was sent; `events` what the session.compact hooks saw.
-const typedCompact = ($: Engine, on: On, summary: () => unknown) => {
+const typedCompact = ($: Engine, on: On, summary: () => unknown, inline = true) => {
   const ran: string[] = []
   const events: { trigger: unknown; instructions: unknown }[] = []
   on('session.compact', (_, e) => {
@@ -598,10 +598,14 @@ const typedCompact = ($: Engine, on: On, summary: () => unknown) => {
   })
   on('command.run', { command: 'compact' }, async (_, e) => {
     ran.push(`/${e.command} ${e.args}`.trim())
-    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)
+    if (inline) await fire()
     return { text: '' }
   })
-  return { ran, events }
+  // The engine runs a queued /compact later, at idle; `fire` is that moment, or a /compact the person typed.
+  const fire = async () => {
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] } as never)
+  }
+  return { ran, events, fire }
 }
 const SUMMARY = { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] }
 
@@ -632,6 +636,63 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(events.map(e => e.trigger)).toEqual(['manual', 'manual'])
   })
 }
+
+// $.command.run settles when /compact is queued; the compaction runs later. The toast comes when it does, once.
+test('a queued /compact that runs after the button returned says Compacted. once; a typed /compact says nothing', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  let veto: string | undefined
+  const { ran, fire } = typedCompact($, on, () => (veto === undefined ? SUMMARY : { skip: veto }), false)
+  const said = () => toasts.filter(t => t.startsWith('Compact'))
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  const press = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await ui.press({ key: 'compact-handover' })
+    await ui.unmount()
+    await clock.advance(1)
+  }
+
+  await fire() // typed, nothing pending
+  expect(said()).toEqual([])
+  await press()
+  expect(ran).toEqual(['/compact'])
+  expect(said()).toEqual([]) // queued, not run yet
+  await fire()
+  expect(said()).toEqual(['Compacted.'])
+  await fire() // a typed /compact afterwards: the ask is spent
+  expect(said()).toEqual(['Compacted.'])
+
+  veto = 'nothing to compact yet'
+  await press()
+  await fire()
+  await fire()
+  expect(said()).toEqual(['Compacted.', 'Compact refused: nothing to compact yet'])
+})
+
+test('an ask no compaction answers expires: a typed /compact later says nothing', solo('usage-meter', {}, WALK), async ($, on) => {
+  const files = new Map<string, string>()
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: OCT_22 })
+  world(on, files, toasts)
+  answering(on, [COLD])
+  const { fire } = typedCompact($, on, () => SUMMARY, false)
+
+  await $.session.start({ cwd: 'C:\\git\\demo', surface: 'terminal', isInteractive: true })
+  await step($, 't1')
+  await clock.advance(20_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'compact-handover' })
+  await ui.unmount()
+  await clock.advance(11 * MINUTE)
+  await fire()
+  expect(toasts.filter(t => t.startsWith('Compact'))).toEqual([])
+})
 
 // A /compact the engine will not run (no command, a turn guard) says why in the toast.
 test('when the engine refuses the /compact itself, the toast says why', solo('usage-meter', {}, WALK), async ($, on) => {
