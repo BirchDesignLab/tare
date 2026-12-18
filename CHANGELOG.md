@@ -4,6 +4,12 @@ All notable changes to this repository. From 1.0.0 there is one plugin, `tare`, 
 
 ## [Unreleased]
 
+## [1.7.21] 2026-12-18: the Compact button no longer spins at idle
+
+### Fixed
+
+- Pressing the band's **Compact** in an idle session showed a spinner and nothing ran: the engine holds a queued `/compact` until your next message, and the button waited on it. It now returns at once with a toast, `Queued: /compact runs with your next message.`, in place of `Sent /compact.`. When the compaction does run, `Compacted.` or `Compact refused: <why>` is still said (an ask unanswered after 10 minutes is dropped). Nothing at idle runs a queued command, so send any message, or type `/compact`, to run it now.
+
 ## [1.7.20] 2026-12-18: nothing said twice, no radar noise after a merge
 
 ### Changed

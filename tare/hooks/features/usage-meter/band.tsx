@@ -163,29 +163,31 @@ export async function sawCompaction($: Engine, skip: string | undefined): Promis
  *
  * `$.session.compact()` is not the same compaction: the engine runs it with trigger `plugin` (a typed /compact is
  * `manual`), passes it no instructions, and refuses it in the desktop app (an SDK session) and while a turn runs. A queued
- * `/compact` waits for idle, takes the same road as a typed one, and a hook's veto (`skip`) stands.
+ * `/compact` takes the same road as a typed one, and a hook's veto (`skip`) stands.
  *
- * `$.command.run` settles when the command is queued, not when it has run. So this returns once it is queued, with the
- * ask left waiting: the session.compact hook (`sawCompaction`) says how the compaction went when it runs. Only a
- * rejection of the queueing is toasted here. An ask no compaction answers within ten minutes is dropped. */
+ * The engine holds a queued command until the session's next submit, so `$.command.run` may not settle at idle
+ * (owner test 2026-12-18: the button spun and nothing ran). This does not wait on it: it says `Queued: ...` and
+ * returns, with the ask left waiting. The session.compact hook (`sawCompaction`) says how the compaction went when it
+ * runs, and a rejection of the queueing is toasted when it comes. An ask no compaction answers within ten minutes is dropped. */
 export async function compactNow($: Engine, what: string): Promise<void> {
   const mine = { what }
   asked.add(mine)
-  const ran = await $.command.run({ command: 'compact', args: '' }).then(
+  void $.command.run({ command: 'compact', args: '' }).then(
     () => undefined,
-    err => String(err),
-  )
-  if (ran !== undefined) {
-    if (asked.delete(mine)) {
-      const said = `Compact refused: ${ran}`
+    async err => {
+      if (!asked.delete(mine)) return
+      const said = `Compact refused: ${String(err)}`
       log($, S.ctx, `${what}: ${said}`)
       await say($, said)
-    }
-    return
-  }
-  if (!asked.has(mine)) return // the compaction already ran and said so
-  await say($, 'Sent /compact.')
-  $.clock.after(ASK_EXPIRES_MS, () => void asked.delete(mine))
+    },
+  )
+  // Returns now, so the button never spins. A refusal the engine gives at once, and a compaction that ran inline, come
+  // before the "Queued" word: it is said from the clock's next turn.
+  $.clock.after(0, () => {
+    if (!asked.has(mine)) return // refused or already ran, and said so
+    void say($, 'Queued: /compact runs with your next message.')
+    $.clock.after(ASK_EXPIRES_MS, () => void asked.delete(mine))
+  })
 }
 
 export async function evaluateAlerts($: Engine, now: number): Promise<void> {
